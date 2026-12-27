@@ -19,8 +19,8 @@ describe("login footer", () => {
   it("does not claim that nothing leaves the machine", () => {
     render(<LoginView onLogin={vi.fn()} connected />);
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
-    expect(screen.getByText(/When Claude is switched on/)).toBeInTheDocument();
-    expect(screen.getByText(/stored on this machine/)).toBeInTheDocument();
+    expect(screen.getByText(/The AI reads the parts of/)).toBeInTheDocument();
+    expect(screen.queryByText(/stored on this machine|stays on this/)).toBeNull(); // never said while text goes out
   });
 });
 

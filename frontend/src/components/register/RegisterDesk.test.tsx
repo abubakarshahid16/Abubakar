@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
+import { groups } from "./foldedRows";
 import { RegisterDesk, searchOf, viewFrom, type RegisterDeskProps } from "./RegisterDesk";
 import { decideTile, fromFileName, kindWords, listWords, readTile, standing, titleLine } from "./needWords";
 
@@ -326,6 +327,16 @@ it("the app's suggestion is one press, never a choice already made; what tells s
   await waitFor(() => expect(props.onRole).toHaveBeenCalledWith("c", "CONTRACT_DOCUMENT"));
 });
 
+it("a paper held twice shows its copy, what differs, and still opens it", async () => {
+  extra = [row("c", { copies: [{ id: "old", filename: "GATE-1 old.pdf", difference: "manager, coordinator", set_at: "2026-12-24T10:00:00+00:00" }] })];
+  const props = show();
+  const record = await screen.findByRole("complementary", { name: "The chosen paper" });
+  expect(record).toHaveTextContent("The same paper, held twice");
+  expect(record).toHaveTextContent("Different words: manager, coordinator");
+  fireEvent.click(screen.getByRole("button", { name: /GATE-1 old\.pdf/ }));
+  expect(props.onOpen).toHaveBeenCalledWith("old");
+});
+
 it("the paper just settled stays in view, but a save that ends late never takes the place of the paper chosen since", async () => {
   const use = { role: "CONTRACT_DOCUMENT", label: "Contract document", reason: "an invented reason" };
   extra = [row("a", { role: null, needs: ["role"], role_suggestion: use }), row("b", { role: null, needs: ["role"], role_suggestion: use })];
@@ -484,4 +495,47 @@ it("a value the app saw and did not take is never called not found: its record g
   expect(screen.getAllByText("Not certain").length).toBeGreaterThan(0);
   expect(screen.getByText(/^Not seen in the file name or on the first pages: revision\./)).toBeInTheDocument();
   expect(screen.getByText(/^The app has not looked for these yet: /)).toHaveTextContent("discipline");
+});
+
+it("one contract paper stands once: its other files are folded under it, counted, and open with one press", async () => {
+  const part = (id: string, also_held: string[], over: Partial<RegisterRow> = {}) => row(id, { part: "Schedule B", also_held, ...over });
+  extra = [part("new1", ["new2"]), part("new2", ["new1"]), part("old", [], { older_than: { document_id: "new1", revision: "2" } }), row("alone")];
+  show();
+  const more = await screen.findByRole("button", { name: "1 more file of this part" });
+  expect(listed()).toBe(3);
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("1 to 4 of 4, 1 of them folded under the same part")).toBeInTheDocument();
+  expect(screen.getByText("Older revision")).toBeInTheDocument();
+  fireEvent.click(more);
+  expect(listed()).toBe(4);
+  expect(screen.getByText("1 to 4 of 4")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Hide 1 more file of this part" }));
+  expect(listed()).toBe(3);
+  fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+  expect(await screen.findByText("Showing 1 to 4 of 4, 1 of them folded under the same part.")).toBeInTheDocument();
+  expect(listed()).toBe(3);
+});
+
+it("a chosen file is never folded out of sight, and a list to settle shows every file", async () => {
+  extra = [row("x", { also_held: ["y"], needs: ["same_number"] }), row("y", { also_held: ["x"], needs: ["same_number"] })];
+  expect(groups(extra).map((g) => g.map((r) => r.document_id))).toEqual([["x", "y"]]);
+  show({ initialSearch: "?open=y" });
+  await screen.findByRole("button", { name: "Hide 1 more file of this part" });
+  expect(listed()).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Hide 1 more file of this part" })); // a press of a person is kept
+  expect(listed()).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: /Title x/ }));
+  expect(listed()).toBe(1);
+  fireEvent.click(screen.getByTestId("need-same_number"));
+  await waitFor(() => expect(listed()).toBe(2));
+  expect(screen.queryByRole("button", { name: /more file/ })).toBeNull();
+});
+
+it("an older revision leads to the newer one, and a contract part is not said to miss a number", async () => {
+  extra = [row("old", { number: null, part: "Schedule B", older_than: { document_id: "new", revision: "07" } }), row("new", { number: null, part: "Schedule B", title: "The newer one", revision: "07" })];
+  show();
+  expect(await screen.findByText(/A newer revision \(07\) of Schedule B is in the library/)).toBeInTheDocument();
+  expect(screen.queryByText(/No number found/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show the newer one" }));
+  expect(await screen.findByRole("heading", { name: "The newer one" })).toBeInTheDocument();
 });

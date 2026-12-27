@@ -46,7 +46,7 @@ describe("AgentReviewPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Open the trace of Point/ }));
     expect(api.trace).toHaveBeenCalledWith("r1", "L1");
     const trace = await screen.findByTestId("agent-trace");
-    for (const t of ["PQ text", "RQ text", "Book A", "5.1", "model-x", "because"]) expect(trace).toHaveTextContent(t);
+    for (const t of ["PQ text", "RQ text", "Book A", "5.1", "the AI on this computer", "because"]) expect(trace).toHaveTextContent(t);
     expect(trace).toHaveTextContent("quote check: found (page 2)");
     await userEvent.click(screen.getByRole("button", { name: "Close trace" }));
     expect(screen.queryByTestId("agent-trace")).toBeNull();

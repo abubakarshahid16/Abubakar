@@ -51,6 +51,8 @@ _WEIGHT = {"kind": 5, "number": 5, "title": 4, "tags": 4, "name": 2}
 _WHOLE, _START, _INSIDE = 3, 2, 1
 _ABOUT = 1
 _PHRASE = 6
+#: Fewer standards than this with every word: those with all but one, in their own name, follow them.
+_FEW = 10
 
 
 class Text(NamedTuple):
@@ -66,6 +68,7 @@ class Found(NamedTuple):
     scores: dict[str, float]  #: {document id: how well it matches}
     partial: bool = False  #: they miss one of the words
     read_as: tuple[tuple[str, str], ...] = ()  #: (word as typed, the word it was read as)
+    missing: dict[str, str] = {}  # noqa: RUF012 - never written to. When `partial`: {document id: the word it misses}
 
 
 class Word(NamedTuple):
@@ -310,8 +313,9 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
     recorded = _recorded_tags(conn)
     full: dict[str, float] = {}
     nearly: dict[str, float] = {}
+    misses: dict[str, str] = {}
     by_name: dict[str, float] = {}  # all words but one, every one of them in the paper's own name
-    named = False  # a paper has every word without the help of `about`
+    whole: set[str] = set()  # the papers that have every word without the help of `about`
     begun: dict[int, bool] = {}  # {word found: a printed word begins with it}
     for row in rows:
         doc = row["document_id"]
@@ -320,6 +324,8 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
         places += [
             (_WEIGHT[c], str(row[c])) for c in ("number", "title", "name") if row.get(c)
         ]
+        # found by the file name of its copy too (`document_copies`)
+        places += [(_WEIGHT["name"], c["filename"]) for c in row.get("copies") or ()]
         places += [(_WEIGHT["tags"], tag) for tag in recorded.get(doc, ())]
 
         long = _about_words(about[doc]) if about.get(doc) else None
@@ -365,12 +371,16 @@ def _rank(conn, rows: list[dict], words: list[Word], raw: str, kind_words: dict[
             score += _PHRASE / 2
         if not missing or _as_typed(row, raw):
             full[doc] = score
-            named = named or not left_out(own)
+            if not left_out(own):
+                whole.add(doc)
         elif all_but_one(missing):
-            nearly[doc] = score
+            nearly[doc], misses[doc] = score, missing[0].typed
         if about and all_but_one(left_out(own)):
             by_name[doc] = score
     unknown = {w: i in begun for i, w in enumerate(words) if not begun.get(i) and not w.extra}
-    if full and not named:
+    if full and not whole:
         full = {**by_name, **full}
-    return (Found(full) if full or not nearly else Found(nearly, True)), unknown
+    elif full and about and len(full) < _FEW:  # one form with every word does not hide the standards on the subject: they follow it
+        least = min(full[d] for d in whole)
+        full = {**{d: min(s, least - 1 + s / 1000) for d, s in by_name.items()}, **full}
+    return (Found(full) if full or not nearly else Found(nearly, True, (), misses)), unknown

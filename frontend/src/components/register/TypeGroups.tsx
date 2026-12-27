@@ -32,9 +32,9 @@ export function TypeGroups({ buttons, chosen, onChoose }: { buttons: readonly Ty
   );
   const [every, setEvery] = useState(false);
   const held = buttons.filter((b) => b.id !== "all" && (b.count > 0 || b.hidden_by_team > 0 || b.id === chosen));
-  // the types with the most papers; the chosen one and what is unclear are never put away
+  // the types with the most papers; the contract, the chosen type and what is unclear are never put away
   const most = [...held].sort((a, b) => b.count - a.count).slice(0, FIRST);
-  const near = held.length <= FIRST + 2 ? held : held.filter((b) => most.includes(b) || b.id === chosen || b.id === "other");
+  const near = held.length <= FIRST + 2 ? held : held.filter((b) => most.includes(b) || b.id === chosen || b.id === "other" || b.id === "contract");
   const shown = every ? held : near;
   return (
     <ChipGroups label="Types of paper" first={buttons.filter((b) => b.id === "all").map(chip)}

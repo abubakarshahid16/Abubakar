@@ -52,7 +52,7 @@ const query = {
   ready: { question: "Which class?", question_source: "proposed", evidence: "ready", evidence_fresh: true, draft: "ready", draft_fresh: true, marks: [], position: { line: LINE, hint: null } },
 };
 const api = vi.hoisted(() => ({
-  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(),
+  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), keepAndReject: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(),
   routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(), gmailLabels: vi.fn(),
   activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(), startGmail: vi.fn(),
   testSend: vi.fn(), decide: vi.fn(), createDraft: vi.fn(),

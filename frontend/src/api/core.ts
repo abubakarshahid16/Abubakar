@@ -387,7 +387,10 @@ export async function failureOf(response: Response): Promise<Result<never>> {
   // reachable, which is the same condition as a network failure and must
   // read as one. Reported as an API error it produced an amber "backend is
   // not running" banner and a red "HTTP 502" card on screen together.
-  if (GATEWAY_STATUSES.has(response.status)) {
+  // UNLESS the backend itself wrote the answer (a code in the body): "Claude is
+  // away" came as a 503 and was shown as "The backend is not running".
+  const served = await servedError(response);
+  if (GATEWAY_STATUSES.has(response.status) && !served) {
     return disconnected("Nothing answered on the API port.");
   }
 
@@ -397,21 +400,25 @@ export async function failureOf(response: Response): Promise<Result<never>> {
   // revoked session is a loop that hides the reason from the reader.
   signOutOn401(response.status);
 
-  let error: ApiError = {
+  const error: ApiError = served ?? {
     code: "internal",
     // Never a bare status code on a client-facing screen. A reader cannot
     // act on "HTTP 500" and should not have to.
     message: humanMessage(response.status),
   };
+  return { ok: false, disconnected: false, error };
+}
+
+/** The error the backend wrote in a refused answer; null when it wrote none. */
+async function servedError(response: Response): Promise<ApiError | null> {
   try {
     const body = await response.json();
     // FastAPI wraps HTTPException detail; both shapes are handled
     const raw = body?.detail ?? body;
-    if (raw && typeof raw === "object" && "code" in raw) error = raw as ApiError;
+    return raw && typeof raw === "object" && "code" in raw ? (raw as ApiError) : null;
   } catch {
-    /* keep the fallback */
+    return null;
   }
-  return { ok: false, disconnected: false, error };
 }
 
 /** What one fetch-and-parse produced: a failure every caller renders the same

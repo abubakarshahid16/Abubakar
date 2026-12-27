@@ -366,6 +366,6 @@ def test_the_greeting_reply_is_natural():
     body = ask(client, "hi")
     assert body["answer_type"] == "guidance"
     assert body["input_kind"] == "greeting"
-    assert body["answer"].startswith("Hi!")
+    assert body["answer"].startswith("Hello!")
     assert "I answer questions about your documents" not in body["answer"]
     assert body["passages"] == []

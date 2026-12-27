@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { APP_NAME } from "./brand";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 
 import { auth, onSignedOut, setCookieSession, setToken } from "./api/client";
 import {
@@ -11,11 +12,13 @@ import {
 import { DisconnectedState, Spinner } from "./components/states";
 import { AppFileLinks } from "./components/AppFileLinks";
 import { CommandPalette } from "./components/CommandPalette";
-import { AssistantDock } from "./components/assistant/AssistantDock";
+import type { AssistantDockProps } from "./components/assistant/AssistantDock";
 import { RecentChats } from "./components/chat/RecentChats";
 import { DashboardView } from "./views/DashboardView";
 import { LoginView, RoleBadge, type LoginOutcome } from "./views/LoginView";
 import { useSessionExpiry } from "./hooks/useSessionExpiry";
+import { useFreshPages } from "./hooks/useFreshPages";
+import { NewVersionLine } from "./components/NewVersionLine";
 import type { AuthStatus, Me } from "./types/api";
 import { FinishedReviewNotice } from "./components/review/workspace/FinishedReviewNotice";
 import { clearWatchedReviews, setWatchOwner } from "./components/review/workspace/reviewWatch";
@@ -38,13 +41,16 @@ const DeliverablesView = lazy(() => import("./views/DeliverablesView").then((m) 
 // The three largest screens load when opened (lead-4, 26 Nov 2026: the bundle gate now counts what a user downloads FIRST, so a screen
 // nobody has opened yet is not part of every first visit).
 const ChatView = lazy(() => import("./views/ChatView").then((m) => ({ default: m.ChatView })));
-const TechnicalQueriesView = lazy(() => import("./views/TechnicalQueriesView").then((m) => ({ default: m.TechnicalQueriesView })));
+const QuestionsAndLetters = lazy(() => import("./views/QuestionsAndLetters").then((m) => ({ default: m.QuestionsAndLetters })));
 const SubmittalsLandingView = lazy(() => import("./views/SubmittalsLandingView").then((m) => ({ default: m.SubmittalsLandingView })));
 // The give-back for the shared kit (27 Nov 2026, lead 4: trim, do not raise the budget again): Documents and Ingestion load when
 // opened too. The first screen is the Dashboard; these two were the last whole pages in every first visit (first load -11,207 gzip).
 const DocumentsView = lazy(() => import("./views/DocumentsView").then((m) => ({ default: m.DocumentsView })));
 const IngestionView = lazy(() => import("./views/IngestionView").then((m) => ({ default: m.IngestionView })));
 const ReviewWorkspace = lazy(() => import("./components/review/workspace/ReviewWorkspace").then((m) => ({ default: m.ReviewWorkspace })));
+// The assistant beside every page draws Chat's answers: it comes right after the first screen, not with it (25 Dec 2026). A tab left open over an
+// install may not find it any more: the page goes on without its icon until it is loaded again.
+const AssistantDock = lazy<ComponentType<AssistantDockProps>>(() => import("./components/assistant/AssistantDock").then((m) => ({ default: m.AssistantDock }), () => ({ default: () => null })));
 
 //: One key, named once. A typo in a second literal is a preference that
 //: silently never persists.
@@ -170,8 +176,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     () => (workspaceSaver.current ? workspaceSaver.current() : Promise.resolve(false)), []);
   const leaveGuard = useLeaveGuard(() => workspaceUnsaved.current, saveWorkspace);
   const { guard } = leaveGuard;
-  const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
-    guard("navigate", () => onNavigate(next, recordId, panel));
+  const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string, nextSearch?: string) => {
+    guard("navigate", () => onNavigate(next, recordId, panel, nextSearch));
   }, [guard, onNavigate]);
   // An address of the app opened from the assistant's panel: a page, one record, or a list with its filter (`?show=overdue`).
   const [visit, setVisit] = useState(0);
@@ -229,12 +235,14 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
       // Test renders mount/unmount the whole app repeatedly. Do not let a
       // previous in-memory navigation change the next independent render;
       // real browser refreshes and pasted links still use their URL normally.
-      if (window.history.state?.__epcRoute) window.history.replaceState({}, "", "/");
+      // Tests only: React's development mode, which also serves the installed app, runs this once at every load, and a reload of
+      // /admin then left "/" in the address, so the next reload opened another page (25 Dec 2026).
+      if (import.meta.env.MODE === "test" && window.history.state?.__epcRoute) window.history.replaceState({}, "", "/");
     };
   }, []);
   useEffect(() => {
-    document.title = route.kind === "forbidden" ? "Access denied · RAG Intelligence System" : titleForView(route.view);
-  }, [route]);
+    document.title = route.kind === "forbidden" ? `Access denied · ${APP_NAME}` : titleForView(route.view, route.recordId ? "" : search);
+  }, [route, search]);
   const { connection, recheck } = useConnection();
   const readUnsaved = useCallback(() => workspaceUnsaved.current, []);
   const expiry = useSessionExpiry(readUnsaved);
@@ -396,7 +404,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   const resetPassword = useCallback(async (resetToken: string, password: string) => {
     const result = await auth.resetPassword(resetToken, password);
     if (result.ok) return { ok: true as const };
-    if (result.disconnected) return { ok: false as const, message: "The backend is not running." };
+    if (result.disconnected) return { ok: false as const, message: "The app is not answering at the moment." };
     return { ok: false as const, message: result.error.message };
   }, []);
 
@@ -465,15 +473,20 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   // without the other.
   const canAdmin = hasAdminCapability(authStatus);
 
-  if (session.s === "required" && session.me === null) {
+  const signedOut = session.s === "required" && session.me === null;
+  const newer = useFreshPages(signedOut, () => workspaceUnsaved.current > 0 || tokenRef.current !== null);
+
+  if (signedOut) {
     return <LoginView onLogin={signIn} onResetPassword={resetPassword}
       connected={connection.state !== "offline"} expired={expiry.expired} />;
   }
 
   return (
     <NavigationContext.Provider value={guardedNavigate}>
+    {newer ? <NewVersionLine onLoad={() => guard("navigate", () => window.location.reload())} /> : null}
     <Shell
       view={view}
+      search={route.kind === "view" && !route.recordId ? search : ""}
       onNavigate={guardedNavigate}
       connection={connection}
       auth={authStatus}
@@ -500,6 +513,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <RoleBadge
             me={session.s === "required" ? session.me : null}
             onLogout={guardedSignOut}
+            named={!NEW_LOOK}
           />
         )
       }
@@ -525,6 +539,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         <div className="contents" hidden={connection.state === "offline"}>
           <Suspense fallback={<Spinner />}>
           <ChatView
+            person={person}
             connection={connection}
             isAdmin={canAdmin}
             technicalQueries={technicalQueries}
@@ -538,7 +553,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
         </div>
       )}
       {connection.state === "offline" ? (
-        <DisconnectedState onRetry={recheck} />
+        <DisconnectedState onRetry={recheck} returns />
       ) : route.kind === "forbidden" ? (
         <section className="mx-auto w-full max-w-3xl px-4 py-10" role="alert" aria-labelledby="forbidden-title">
           <h1 id="forbidden-title" className="text-2xl font-semibold text-slateish-100">This address cannot be opened</h1>
@@ -560,7 +575,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
             <IngestionView connection={connection} onRetryConnection={recheck} />
           )}
           {view === "technicalQueries" && (
-            <TechnicalQueriesView key={visit} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
+            <QuestionsAndLetters key={visit} search={search} onSearch={(next) => onNavigate("technicalQueries", undefined, undefined, next)} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
               onShow={(id) => onNavigate("technicalQueries", id)} />
           )}
           {view === "dashboard" && (
@@ -618,8 +633,10 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     </Shell>
     {/* The assistant beside every page, for whoever is signed in; a new person starts with an empty panel. */}
     {person !== undefined && route.kind === "view" && (
-      <AssistantDock key={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} onOpen={openAddress}
-        onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
+      <Suspense fallback={null}>
+        <AssistantDock key={person} person={person} view={route.view} recordId={route.recordId} technicalQueries={technicalQueries} isAdmin={canAdmin} onOpen={openAddress}
+          onOpenChat={(id) => { setChatId(id); guardedNavigate("chat"); }} />
+      </Suspense>
     )}
     </NavigationContext.Provider>
   );

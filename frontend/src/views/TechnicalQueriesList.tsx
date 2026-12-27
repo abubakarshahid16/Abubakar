@@ -12,7 +12,7 @@ import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { evenTag, listSubject, numberWidth, queryTag, replyChip } from "./technicalQueryQuestion";
-import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, quickMatch, chipStatus, type QuickView } from "./technicalQueryInbox";
+import { CHIPS, asksDeadline, recordWords, countLine, dayHeading, daysWords, deadlineWords, inboxOf, newestFirst, answerFirst, stillOwed, quickMatch, chipStatus, type QuickView } from "./technicalQueryInbox";
 import { DeadlineEditor } from "./TechnicalQueryDeadline";
 import { approvalChipWords, type ApprovalMode } from "../api/replyApproval";
 
@@ -56,6 +56,7 @@ export function mailboxWords(words: string): { word: string; detail?: string } {
 /** The kind named in the address; one that no question has is not a filter. */
 const kindFromAddress = () => new URLSearchParams(window.location.search).get("kind");
 const kindOf = (item: TechnicalQuery): string => item.ref_type?.toUpperCase() || "other";
+const IN_SIGHT: readonly QuickView[] = ["due", "overdue", "waiting", "compare", "held", "ready"]; // what a manager looks for; the rest is under Filters
 const FIRST_KINDS = ["TQ", "CFC"]; // then every other kind the questions have, those without one last
 
 export function TechnicalQueriesList(props: {
@@ -83,7 +84,8 @@ export function TechnicalQueriesList(props: {
   const [kind, setKind] = useState<string | null>(kindFromAddress); // "?kind=TQ": the Dashboard opens the kind that was pressed
   const [byNumber, setByNumber] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
-  const ofKind = (k: string) => items.filter((item) => kindOf(item) === k).length;
+  const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
+  const ofKind = (k: string) => real.filter((item) => kindOf(item) === k).length;
   const held = [...new Set(items.map(kindOf))];
   const kinds = [...FIRST_KINDS.filter((k) => held.includes(k)), ...held.filter((k) => !FIRST_KINDS.includes(k) && k !== "other").sort(), ...held.filter((k) => k === "other")];
   const mixed = kinds.length > 1;
@@ -92,12 +94,14 @@ export function TechnicalQueriesList(props: {
   const line = countLine(pool);
   const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
   const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
-    .sort((a, b) => (byNumber ? 0 : newestFirst(a, b)) || byNumberOrder(a, b));
+    .sort((a, b) => (byNumber ? 0 : firstThings(a, b)) || byNumberOrder(a, b));
   const width = numberWidth(items);
-  const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
   const noContractor = real.filter((item) => !item.contractor_name).length;
   const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
   const toggle = (view: QuickView) => props.onQuick(quick === view ? null : view);
+  const chipOf = ({ view, words }: { view: QuickView; words: string }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>;
+  const otherWords = (view: QuickView) => ({ soon: "Due within a week", record: "Reply on record", confirm: "Deadline to confirm", person: "Needs a query number" } as Partial<Record<QuickView, string>>)[view]
+    ?? line.parts.find((part) => part.view === view)?.words.replace(/^./, (c) => c.toUpperCase()) ?? "Chosen";
   const row = (item: TechnicalQuery) => {
     const said = inboxOf(item);
     const tag = evenTag(queryTag(item), width);
@@ -127,7 +131,7 @@ export function TechnicalQueriesList(props: {
   };
   return (
     <Stack gap={3}>
-      <PageHeader column={props.shortList} title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Questions and change requests from contractors, each with a drafted reply for an engineer to check." />
+      <PageHeader column={props.shortList} title="Technical Queries and CFCs" titleId="technical-queries-title" lead="Technical questions and reports of conflicts between papers, sent by the contractor, each with a drafted reply for an engineer to check." />
       {chip ? (() => { const m = mailboxWords(chip.words); return (
         <div>
           <ChipButton word={m.word} detail={m.detail} expanded={props.mailboxOpen} controls="mailbox-panel" onClick={props.onToggleMailbox} testId="mailbox-chip" />
@@ -145,23 +149,16 @@ export function TechnicalQueriesList(props: {
       {props.panels.messages}
       {props.loading ? <Small>Loading queries</Small> : <>
         {mixed ? <div role="group" aria-label="Show TQs or CFCs" className="kit-row kit-gap-2">
-          {([[null, `All ${items.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
-            <Button key={words} size="sm" variant={kind === k ? "primary" : "secondary"} aria-pressed={kind === k} onClick={() => setKind(k)}>{words}</Button>))}
+          {([[null, `All ${real.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
+            <Button key={words} size="sm" variant={kind === k && !(k === null && quick) ? "primary" : "secondary"} aria-pressed={kind === k && !(k === null && quick)} onClick={() => { setKind(k); if (k === null) props.onQuick(null); }}>{words}</Button>))}
         </div> : null}
+        {/* A FEW BY SIGHT, THE REST BEHIND "FILTERS" (owner, 25 Dec 2026: the rows of counters were confusing): the work that waits; every other
+            figure is one press away, and a filter that is on always stays in sight */}
         {items.length > 0 ? <Filters label="Inbox filters">
-          {CHIPS.map(({ view, words }) => <Button key={view} size="sm" aria-pressed={quick === view} onClick={() => toggle(view)}>{words} {count(view)}</Button>)}
-          {quick === "soon" ? <Button size="sm" aria-pressed onClick={() => toggle("soon")}>Due within a week {count("soon")}</Button> : null}
-          {count("record") > 0 || quick === "record" ? <Button size="sm" aria-pressed={quick === "record"} onClick={() => toggle("record")}>Reply on record {count("record")}</Button> : null}
-          {count("confirm") > 0 || quick === "confirm" ? <Button size="sm" data-tone="check" aria-pressed={quick === "confirm"} onClick={() => toggle("confirm")}>Deadline to confirm {count("confirm")}</Button> : null}
+          {CHIPS.filter(({ view }) => quick === view || (IN_SIGHT.includes(view) && count(view) > 0)).map(chipOf)}
+          {quick && !CHIPS.some(({ view }) => view === quick) ? <Button size="sm" aria-pressed onClick={() => toggle(quick)}>{otherWords(quick)} {count(quick)}</Button> : null}
+          {quick ? <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton> : null}
         </Filters> : null}
-        {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
-        <p data-testid="count-line" className="kit-small">
-          <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
-          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
-          {line.tests ? `. ${line.tests} test record${line.tests === 1 ? " is" : "s are"} not counted` : null}
-          {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
-          {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
-        </p>
       </>}
       <div role="toolbar" aria-label="Query actions" className="kit-row kit-gap-2">
           <Button size="sm" onClick={props.onHand} aria-expanded={props.handOpen}>New query</Button>
@@ -170,6 +167,19 @@ export function TechnicalQueriesList(props: {
           {props.panels.more !== null ? <MoreMenu testId="more-menu">{props.panels.more}</MoreMenu> : null}
       </div>
       {props.panels.handForm}
+      {props.filtersOpen && !props.loading && items.length > 0 ? <div data-testid="more-filters" className="kit-stack kit-gap-2">
+        <Filters label="More filters">
+          {CHIPS.filter(({ view }) => !IN_SIGHT.includes(view) && (view === "today" || count(view) > 0)).map(chipOf)}
+          {(["soon", "record", "confirm"] as const).filter((view) => count(view) > 0).map((view) => <Button key={view} size="sm" data-tone={view === "confirm" ? "check" : undefined} aria-pressed={quick === view} onClick={() => toggle(view)}>{otherWords(view)} {count(view)}</Button>)}
+        </Filters>
+        {/* EVERY STATUS WITH ITS NUMBER, EACH A FILTER: the parts add up to the total; "of them" is said apart, never added */}
+        <p data-testid="count-line" className="kit-small">
+          <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
+          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
+          {line.tests ? `. ${line.tests} test record${line.tests === 1 ? " is" : "s are"} not counted` : null}
+          {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
+        </p>
+      </div> : null}
       {props.panels.filters}
       {/* a problem every query shares is said ONCE, never as a chip on every row (H's audit, 27 Nov 2026, (d)); setup advice sits
           UNDER the list as quiet lines, not as boxes above the work (walk of 22 Dec 2026) */}
@@ -177,10 +187,10 @@ export function TechnicalQueriesList(props: {
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 && !props.loading ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
         {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
-        {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs, the newest e-mail first. Times are Saudi time." columns={COLUMNS}
+        {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs: late or due within a week first, then the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
             key: day ?? "none",
-            title: byNumber ? undefined : <span data-testid="day-heading">{dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
+            title: byNumber ? undefined : <span data-testid="day-heading">{day === FIRST ? "Do first: late or due within a week" : dayHeading(day, today)} <span className="kit-grouped__count">({rows.length})</span></span>,
             rows: rows.map((item) => row(item)),
           }))} /> : null}
       </div>}
@@ -208,12 +218,25 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
   );
 }
 
-/** The rows under each day, in the order given; one group when they stand by number. */
+/** The key of the group above the days. */
+const FIRST = "answer-first";
+const groupOf = (item: TechnicalQuery) => (answerFirst(item) ? FIRST : inboxOf(item).day);
+
+/** What to answer first, the most overdue on top; then the days, the newest first, and in a day what is still owed before what is done. */
+function firstThings(a: TechnicalQuery, b: TechnicalQuery): number {
+  const [x, y] = [answerFirst(a), answerFirst(b)];
+  if (x !== y) return x ? -1 : 1;
+  if (x) return (inboxOf(a).days_left ?? 0) - (inboxOf(b).days_left ?? 0) || newestFirst(a, b);
+  const sameDay = inboxOf(a).day === inboxOf(b).day;
+  return (sameDay ? Number(!stillOwed(a)) - Number(!stillOwed(b)) : 0) || newestFirst(a, b);
+}
+
+/** The rows under each heading, in the order given; one group when they stand by number. */
 function groups(shown: TechnicalQuery[], byNumber: boolean): Array<{ day: string | null; rows: TechnicalQuery[] }> {
   if (byNumber) return [{ day: null, rows: shown }];
   const out: Array<{ day: string | null; rows: TechnicalQuery[] }> = [];
   for (const item of shown) {
-    const day = inboxOf(item).day;
+    const day = groupOf(item);
     if (out.at(-1)?.day === day && out.length) out.at(-1)!.rows.push(item);
     else out.push({ day, rows: [item] });
   }

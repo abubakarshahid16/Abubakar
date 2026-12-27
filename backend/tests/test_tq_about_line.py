@@ -83,3 +83,32 @@ def test_the_list_gives_no_line_from_an_attachment_the_person_may_not_read(monke
     rows = [{"id": n, "subject": "TQ-1", "proposed_question": "Please confirm the invented rating."} for n in "abc"]
     assert set(about.lines(rows, frozenset({"doc_open"}))) == {"a", "c"}
     assert set(about.lines(rows, None)) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize(("question", "title"), [
+    ("About Pump-seal-size-for-water, the contractor asks for the following:\n1. Please confirm our understanding.", "Pump seal size for water"),
+    ("About Lid colour, round tank, the contractor asks for the following:\n1. Confirm.", "Lid colour, round tank"),
+    ("About TQ-00012 - 90000-ABC-TQ-00012.pdf, the contractor asks for the following:\n1. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("About 90000-ABC-XYZ-PKG-3-TQ-00012, the contractor asks for the following:\n1. Please confirm the lid colour.", "Confirm the lid colour"),
+    ("The contractor asks if the lid can be moved.", "The contractor asks if the lid can be moved"),
+    ("Please confirm the rating in 90000-DS-0002 Page 2 of 5 is correct.", "Confirm the rating in 90000-DS-0002 Page 2 of 5 is correct"),
+    ("XX001YY24 LID-FORM-02-Tmp03_REV01 Page 2 of 2 Company General Use CONTRACTOR kindly requests COMPANY\u2019s approval of the lid.", "Approval of the lid"),
+    ("COMPANY is therefore requested to confirm the lid colour.", "Confirm the lid colour"),
+    ("Consultant requests confirmation of the lid colour.", "Confirmation of the lid colour"),
+    ("COMPANY to confirm the lid colour.", "Confirm the lid colour"), ("1. 1. Confirmation of the lid colour.\n2. 2. The seal.", "Confirmation of the lid colour"),
+    ("The company standard names a lid colour. Is it held?", "Is it held?"),
+])
+def test_the_forms_own_title_stands_before_its_request(question, title):
+    assert about.line({"id": "q", "subject": "TQ-00012", "proposed_question": question}) == title
+
+
+def test_a_subject_that_is_only_the_projects_code_is_no_title():
+    row = {"id": "q", "subject": "FW: 90000-ABC-XYZ-PKG-3-CFC-00008", "proposed_question": "Please confirm the lid colour."}
+    assert about.line(row) == "Confirm the lid colour"
+    assert about.line({**row, "subject": "TQ-00012 - 600 class valve"}) is None
+
+
+@pytest.mark.parametrize("name", ("Technical query", "Conflict Finding Clarification form", "New TQ from the contractor", "Request for information 12"))
+def test_the_name_of_the_form_itself_is_no_title(name):
+    asked = f"About {name}, the contractor asks for the following: What is the minimum coating thickness for the tank?"
+    assert "coating thickness" in about.line({"subject": "TQ-00012", "proposed_question": asked})

@@ -199,7 +199,8 @@ def _fragments_in_order(fragments: list[str], page: str, line_starts: tuple[int,
                 return False  # a later place of this fragment only widens the skipped stretch
         return False
 
-    return rest(0, 0)
+    # A part that stands nowhere on the page ends it at once, instead of once for each place of the part before it.
+    return all(p.search(page) for p in patterns) and rest(0, 0)
 
 
 

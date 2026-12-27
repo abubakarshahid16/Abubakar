@@ -73,6 +73,12 @@ UNPROVEN = ".unproven"
 #: its rows ("no such module: vec0"), so copying it made every backup fail.
 DERIVED_MODULES = {"vec0": "derived vector index, rebuilt from chunk_vectors at startup"}
 
+#: Folders of files made again by the app from the database, and why.
+DERIVED_FOLDERS = {
+    "vector_table": "derived search table, written again from chunk_vectors by the server",
+    "acronym_maps": "derived abbreviation lists, read again from the passages by the server",
+}
+
 
 def _derived(path: Path) -> str | None:
     """Why this database is a derived index (not backed up), or None. Read
@@ -156,7 +162,10 @@ def _to_copy(source: Path, *, databases: bool) -> list[Path]:
     for path in sorted(source.rglob("*")):
         rel = path.relative_to(source)
         try:
-            if path.is_file() and not _skipped(path) and rel.parts[0] not in SKIP_FOLDERS and _is_sqlite(path) == databases:
+            # the folders by name first: the server may be removing an old one right now
+            if rel.parts[0] in SKIP_FOLDERS or rel.parts[0] in DERIVED_FOLDERS or not path.is_file() or _skipped(path):
+                continue
+            if _is_sqlite(path) == databases:
                 found.append(path)
         except FileNotFoundError:
             continue
@@ -192,7 +201,8 @@ def backup(data_dir: str | os.PathLike, backup_root: str | os.PathLike) -> Path:
 
 def _fill(source: Path, dest: Path) -> None:
     """Everything of `source` that a backup holds, copied to `dest`, and the manifest."""
-    files, databases, derived, gone = [], {}, [], 0
+    files, databases, gone = [], {}, 0
+    derived = [{"path": name, "why": why} for name, why in DERIVED_FOLDERS.items() if (source / name).is_dir()]
     for path in _to_copy(source, databases=True):
         why = _derived(path)
         if why:

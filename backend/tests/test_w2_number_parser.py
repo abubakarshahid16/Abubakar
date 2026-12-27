@@ -401,6 +401,7 @@ _NAMED_PATTERNS = {
     "claims.py": "the lexical shape of a number in the measurement regex; sign is numparse's",
     "corpus.py": "number WORDS for count questions",
     "fts_index.py": "joins digit groups inside identifiers for the keyword index",
+    "money_terms.py": "the shape of a figure directly beside its unit in a contract quote; its value is numparse's",
     "numparse.py": "the parser",
 }
 _NAMED = re.compile(r"^(?:_NUMBER|_THOUSANDS)\s*=", re.MULTILINE)

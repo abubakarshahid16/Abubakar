@@ -48,8 +48,8 @@ function mockReview(over: Partial<GeneralReview> = {}): GeneralReview {
     books: [], not_held: [], unlisted_books: { count: 0, sentence: null },
     checklist: { key: null, items: null, reused: null, built_from: null },
     cost: { usd: 0 }, completeness: { ok: true, page: 45, database: 45, file_rows: 45, sentence: null },
-    engine: { local: false, written_by: { sentence: "Written by Claude (claude-opus-5-5) through the Claude app. Steps: invented.", steps: [
-      { step: "name", words: "Claude (claude-opus-5-5) through the Claude app" }, { step: "judge", words: "Claude (claude-opus-5-5) through the Claude app" }, { step: "checklist", words: "code" },
+    engine: { local: false, written_by: { sentence: "Written by the AI. Steps: invented.", steps: [
+      { step: "name", words: "the AI" }, { step: "judge", words: "the AI" }, { step: "checklist", words: "code" },
     ] } },
     steps_not_applied: [{ step: "aim_edit", why: "timeout", sentence: "The editor did not run." }],
     pages_not_read: [{ where: "page 9", why: "no_text", sentence: "Page 9 was not read." }],
@@ -96,7 +96,7 @@ describe("plain words on the general review page", () => {
     mountResults(mockReview());
     expectPlain(screen.getByTestId("general-results"));
     expect(screen.getByTestId("general-verdict").textContent).toBe("8 comments and 2 items to confirm need your decision.");
-    expect(screen.getByTestId("general-written-by-short").textContent).toBe("Written by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
+    expect(screen.getByTestId("general-written-by-short").textContent).toBe("Written by the AI. Numbers and quotes checked by code.");
     expect(screen.getByTestId("general-measured-plain").textContent).toBe("On 2 test copies it found 5 of 10 known mistakes per copy, on average (goal 9). A strict reader checked 127 of its comments on those copies: 10 were wrong, 8%, within the 10% limit.");
   });
 
@@ -159,18 +159,18 @@ describe("the check itself catches a fault (planted)", () => {
 });
 
 describe("readability: the summary card says each engine once (owner, 17 Dec 2026)", () => {
-  const ENGINE = "Claude (claude-opus-5-5) through the Claude app";
+  const ENGINE = "the AI";
   const nine = Array.from({ length: 9 }, (_, i) => ({ step: `invented step ${i + 1}`, words: ENGINE }));
 
   it("nine steps on one engine: the engine is said once, the fold says all nine", () => {
     const written_by = { sentence: `Written by ${ENGINE}. Steps: invented.`, steps: [...nine, { step: "invented count", words: "code" }] };
     mountResults(mockReview({ engine: { local: false, written_by } } as Partial<GeneralReview>));
     const line = screen.getByTestId("general-written-by").textContent ?? "";
-    expect(line).toBe("Written by Claude Opus 5.5 through the Claude app. Numbers and quotes checked by code.");
-    expect(line.match(/Claude Opus/g)).toHaveLength(1);
+    expect(line).toBe("Written by the AI. Numbers and quotes checked by code.");
+    expect(line.match(/AI/g)).toHaveLength(1);
     fireEvent.click(screen.getByRole("tab", { name: "How it was made" })); // round 3: which AI did each step is on that tab
     const fold = screen.getByTestId("general-written-by-steps");
-    expect(fold).toHaveTextContent("Claude Opus 5.5 through the Claude app (9 steps): invented step 1, invented step 2, invented step 3");
+    expect(fold).toHaveTextContent("The AI (9 steps): invented step 1, invented step 2, invented step 3");
     expect(fold).toHaveTextContent("invented step 9.");
     expect(fold).toHaveTextContent("Code: invented count.");
     expect(screen.getByTestId("general-issued-sentence")).toHaveTextContent("45 points reviewed. 15 in the contractor's file. 30 not issued.");
@@ -179,13 +179,13 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
   it("a step on the computer's own model is named on the VISIBLE line, never only under the fold (review of #2321)", () => {
     const steps = [...nine.slice(0, 8), { step: "invented reader", words: "the AI on this computer (invented-small:9b)" }];
     const sum = writtenBySummary({ sentence: "Written by invented.", steps })!;
-    expect(sum.line).toBe("Written by Claude Opus 5.5 through the Claude app. Invented reader: the AI on this computer (invented-small:9b). Numbers and quotes checked by code.");
+    expect(sum.line).toBe("Written by the AI. Invented reader: the AI on this computer (invented-small:9b). Numbers and quotes checked by code.");
     expect(sum.groups.map((g) => g.steps.length)).toEqual([8, 1]);
   });
 
-  it("only the exact Claude id is renamed, other engines keep the server's words", () => {
-    expect(engineWords("Claude (claude-sonnet-4-6) through the Claude API")).toBe("Claude Sonnet 4.6 through the Claude API");
-    expect(engineWords("Claude (inv-app-1) through the Claude app")).toBe("Claude (inv-app-1) through the Claude app");
+  it("the engine's own name is never shown, other engines keep the server's words", () => {
+    expect(engineWords("Claude (claude-opus-5-5) through the Claude API")).toBe("the AI"); // a server on the way back still shows no name
+    expect(engineWords("Claude (inv-app-1) through the Claude app")).toBe("the AI");
     expect(engineWords("the AI on this computer (invented-small:9b)")).toBe("the AI on this computer (invented-small:9b)");
   });
 
@@ -201,14 +201,14 @@ describe("readability: the summary card says each engine once (owner, 17 Dec 202
 describe("readability round 3: the summary card (owner, 22 Dec 2026)", () => {
   const local = { step: "invented picture reader", words: "the AI on this computer (invented-vision:7b)" };
   const withLocal = () => mockReview({ engine: { local: false, written_by: { sentence: "Written by invented.", steps: [
-    { step: "name", words: "Claude (claude-opus-5-5) through the Claude app" }, { step: "judge", words: "Claude (claude-opus-5-5) through the Claude app" }, local,
+    { step: "name", words: "the AI" }, { step: "judge", words: "the AI" }, local,
   ] } } } as Partial<GeneralReview>);
 
   it("verdict, ONE status line that names every engine, ONE short contractor line, ONE Download menu, ONE warning row", () => {
     mountResults(withLocal());
     const card = screen.getByTestId("general-mark");
     expect(screen.getByTestId("general-status-line")).toHaveTextContent(
-      "AI draft, to be checked by an engineer. Nothing is signed or sent yet. Written by Claude Opus 5.5 through the Claude app. Invented picture reader: the AI on this computer (invented-vision:7b).");
+      "AI draft, to be checked by an engineer. Nothing is signed or sent yet. Written by the AI. Invented picture reader: the AI on this computer (invented-vision:7b).");
     // the draft label is body text, not secondary grey (owner's complaint)
     expect(screen.getByTestId("general-draft-line").className).toContain("text-slateish-200");
     expect(within(card).getByTestId("general-issued")).toHaveTextContent("4 rows for the contractor copy, after sign-off. See the counts");

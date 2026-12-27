@@ -28,7 +28,7 @@ export const statusWords = (status: string): string => (status === "Awaiting app
 export const chipStatus = (status: string): string => (status === "Awaiting approval" ? "Engineer to check" : status);
 
 /** The filters, by the name each has in the address (`?show=today`). */
-export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
+export type QuickView = "today" | "yesterday" | "week" | "due" | "overdue" | "waiting" | "approved" | "ready" | "compare" | "held" | "sent" | "record" | "soon" | "confirm" | "progress" | "draft" | "stopped" | "closed" | "person";
 
 const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
   progress: "In progress", draft: "Draft", waiting: "Awaiting approval", approved: "Approved", record: "Reply on record", sent: "Sent", stopped: "Failed", closed: "Closed",
@@ -38,9 +38,9 @@ const OF_STATUS: Partial<Record<QuickView, InboxStatus>> = {
 export const CHIPS: ReadonlyArray<{ view: QuickView; words: string }> = [
   { view: "today", words: "Received Today" }, { view: "yesterday", words: "Yesterday" }, { view: "week", words: "Last 7 Days" },
   { view: "due", words: "Due Today" }, { view: "overdue", words: "Overdue" }, { view: "waiting", words: "Awaiting Review" },
-  { view: "approved", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
+  { view: "compare", words: "Approved, compare with COMPANY\u2019s text first" }, { view: "held", words: "Approved, but on hold" }, { view: "ready", words: "Approved and Ready to Send" }, { view: "sent", words: "Sent" },
 ];
-export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "record", "soon", "confirm", "progress", "draft", "stopped", "closed", "person"];
+export const QUICK_VIEWS: readonly QuickView[] = [...CHIPS.map((c) => c.view), "approved", "record", "soon", "confirm", "progress", "draft", "stopped", "closed", "person"];
 
 /** `day` ("2026-12-23") moved by whole days. */
 export function dayPlus(day: string, days: number): string {
@@ -61,6 +61,10 @@ export function quickMatch(view: QuickView, q: Partial<Row>, today: string): boo
     case "soon": return line.days_left !== null && line.days_left >= 0 && line.days_left <= 7; // the Dashboard's "due within a week"
     case "overdue": return line.days_left !== null && line.days_left < 0;
     case "confirm": return asksDeadline(line);
+    // an approved reply is ready to send only when COMPANY's own text in the form does not wait for a comparison
+    case "ready": return line.status === "Approved" && !line.compare_first && !line.on_hold;
+    case "compare": return line.status === "Approved" && Boolean(line.compare_first);
+    case "held": return line.status === "Approved" && Boolean(line.on_hold);
     case "person": return Boolean(q.needs_person) || !q.ref_type;
     default: return line.status === OF_STATUS[view];
   }
@@ -113,4 +117,15 @@ export function dayHeading(day: string | null, today: string): string {
 export function newestFirst(a: Partial<Row>, b: Partial<Row>): number {
   const at = (q: Partial<Row>) => parseWhen(inboxOf(q).latest_at ?? "")?.getTime() ?? 0;
   return at(b) - at(a);
+}
+
+/** An answer is still owed on it: nothing approved, sent, closed, or replied on record; never a record made to try the app. */
+const OWED: readonly InboxStatus[] = ["In progress", "Draft", "Awaiting approval", "Failed"];
+export const stillOwed = (q: Partial<Row>): boolean => !inboxOf(q).test && OWED.includes(inboxOf(q).status);
+
+/** Late, or due within a week, and not with the contractor as far as the app knows: a reply still owed, or an approved one nobody recorded as sent (the
+ *  Dashboard counts both as late). These rows stand above the days: a manager opens the page to see them first. */
+export function answerFirst(q: Partial<Row>): boolean {
+  const left = inboxOf(q).days_left;
+  return (stillOwed(q) || (!inboxOf(q).test && inboxOf(q).status === "Approved")) && left !== null && left <= 7;
 }

@@ -29,14 +29,17 @@ const MODES: { value: AnalysisMode; label: string; description: string }[] = [
   {
     value: "focused",
     label: "Short answer",
-    description: "Claude writes an answer from the pages that fit best. A few minutes.",
+    description: "The AI opens the papers that decide it and writes the answer. A few minutes at most.",
   },
   {
     value: "comprehensive",
     label: "Wide answer",
-    description: "The same, from three times as many parts of pages. Several minutes.",
+    description: "The AI writes a longer answer from 24 parts of pages. Several minutes.",
   },
 ];
+
+/** What a kind of answer is called on the page, in a sentence. */
+export const modeName = (mode: AnalysisMode): string => MODES.find((m) => m.value === mode)!.label.toLowerCase();
 
 const TOGGLES: { key: keyof AnalysisToggles; label: string; hint: string }[] = [
   { key: "gaps", label: "Compare the papers", hint: "Shows where papers differ. You choose which paper counts as the reference." },

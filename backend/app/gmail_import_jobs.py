@@ -329,6 +329,12 @@ def run_job(job_id: str, *, client=None) -> None:
             _poll(job_id, client, box, admin_role)
         else:
             _import(job_id, client, box, job["label_id"] or box["label_id"], admin_role)
+            from . import gmail_worker
+
+            try:
+                gmail_worker.set_aside_gone(client, box["id"])
+            except Exception as exc:  # noqa: BLE001 - the import itself is done; the line stays on the page
+                log.warning("gmail import: given-up messages were not looked at (%s)", type(exc).__name__)
     except Interrupted:  # the server is stopping: the job stays queued, nothing is lost, no try is counted
         _set(job_id, state="queued")
         return
@@ -374,12 +380,22 @@ def _try_again_later(job_id: str, tried: int, mailbox_id: str) -> None:
     _set(job_id, state="queued", error=WAITING_SENTENCE, attempts=attempts, retry_at=_later_than(wait))
 
 
-def _import_one(
+def _import_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None):
+    """One message (`_read_one`). One that is read now, or is none to import, is no e-mail the poll gave up on any more."""
+    from . import gmail_worker
+
+    done = _read_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject)
+    if done is not False:
+        gmail_worker.forget_failure(box["id"], message_id)
+    return done
+
+
+def _read_one(
     job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None
 ) -> bool:
     """One message, in its own transaction(s); returns True when imported (or already imported), the reason (`gmail_worker.skip_reason`) when it is
     not one to import, False when it failed (counted and named)."""
-    from . import gmail_worker
+    from . import gmail_worker, letter_mail
 
     subject = known_subject
     try:
@@ -393,6 +409,8 @@ def _import_one(
             client, message_id, mailbox_id=box["id"], actor_user_id=box["owner_user_id"], admin_role=admin_role,
             label_id=label_id, mailbox_address=box["email"], message=message,
         )  # fmt: skip
+        if (kept or {}).get("letter"):  # a letter: said apart, never counted as a question
+            return letter_mail.IN_LETTERS
         # our own reply: its reason (kept with its query, or no query of it yet), never counted as imported
         if (kept or {}).get("own_reply"):
             return kept["own_reply"]

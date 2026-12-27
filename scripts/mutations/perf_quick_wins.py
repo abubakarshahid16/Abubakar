@@ -132,7 +132,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1341", phase=1330,
         description="no per-document cache: every new scope re-harvests every document",
         path=APP / "acronyms.py",
-        anchor="        cached = _doc_cache.get(key)\n",
+        anchor="        cached = _doc_cache.get(key[:2])\n",
         replacement="        cached = None\n",
         target=_T, keyword="harvest_each_document_once",
     ),
@@ -141,9 +141,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="drop the scope from the per-document signatures: documents "
                     "the caller cannot read supply expansions",
         path=APP / "acronyms.py",
-        anchor='    where += " AND c.document_id IN (%s)" % ",".join("?" * len(allowed_document_ids))\n'
-               "    params.extend(sorted(allowed_document_ids))\n",
-        replacement="",
+        anchor="    return {d: (*counts[d], marks.get(d)) for d in allowed_document_ids if d in counts}\n",
+        replacement="    return {d: (*counts[d], marks.get(d)) for d in counts}\n",
         target=_T, keyword="outside_the_scope",
         tags=("access",),
     ),
@@ -152,17 +151,17 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="a constant document signature: a re-chunked or excluded "
                     "chunk keeps serving its old expansions",
         path=APP / "acronyms.py",
-        anchor="    return {r[0]: (r[1], r[2], r[3], r[4]) for r in rows}",
-        replacement="    return {r[0]: () for r in rows}",
+        anchor="    return {d: (*counts[d], marks.get(d)) for d in allowed_document_ids if d in counts}\n",
+        replacement="    return {d: () for d in allowed_document_ids if d in counts}\n",
         target=_T, keyword="rechunked",
     ),
     Mutation(
         id="M1344", phase=1330,
-        description="an unbounded per-document cache",
+        description="the maps of papers that are gone stay in memory for ever",
         path=APP / "acronyms.py",
-        anchor="            _doc_cache.popitem(last=False)",
-        replacement="            break",
-        target=_T, keyword="bounded",
+        anchor="            del _doc_cache[key]\n",
+        replacement="            pass\n",
+        target=_T, keyword="one_map_a_document",
     ),
     # --------------------------------------------------------------- warm-up
     Mutation(

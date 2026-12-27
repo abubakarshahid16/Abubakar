@@ -449,3 +449,15 @@ def _scope():
     """
     from app.search import every_document_id
     return every_document_id()
+
+
+def test_a_paper_known_only_by_its_file_number_is_no_example():
+    """"What does ZQ2003-SP-4123-0001_00 say about ..." is a question no person asks (tried on real papers, 25 Dec 2026)."""
+    from app import db
+
+    for n, title in enumerate(("ZQ2003-SP-4123-0001_00", "Fire water pump specification")):
+        with db.connect() as conn:
+            conn.execute("INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, page_count, uploaded_at) VALUES (?, ?, ?, 1, '', 'ready', 1, ?)", (f"doc_{n}", f"{title}.pdf", f"sha{n}", f"2031-01-0{n + 1}"))
+            conn.execute("INSERT INTO chunks (id, document_id, filename, ordinal, text, page_start, page_end, section, token_count, content_hash) VALUES (?, ?, ?, 0, 'x', 1, 1, '4.2 Package skid drain', 1, 'h')", (f"c{n}", f"doc_{n}", f"{title}.pdf"))
+    offered = intent.example_questions(allowed_document_ids=frozenset({"doc_0", "doc_1"}))
+    assert any("Fire water pump specification" in q for q in offered) and not any("ZQ2003" in q for q in offered)

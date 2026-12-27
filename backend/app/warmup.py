@@ -64,6 +64,12 @@ def _acronyms() -> None:
     acronyms.warm_all()
 
 
+def _search_table() -> None:
+    from . import vector_table
+
+    vector_table.read_ahead()
+
+
 def _deliverables() -> None:
     from . import deliverables
 
@@ -80,6 +86,7 @@ def _register() -> None:
 STEPS: tuple[tuple[str, object], ...] = (
     ("embedder", _embedder),
     ("reranker", _reranker),
+    ("search_table", _search_table),  # about a second: the vectors every question over the library is compared with
     ("register", _register),  # seconds: Documents, Dashboard and the Standards Library all ask for it
     ("deliverables", _deliverables),  # seconds; the abbreviations can take minutes on a big library
     ("acronyms", _acronyms),

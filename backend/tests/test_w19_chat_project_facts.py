@@ -284,7 +284,7 @@ def test_the_claude_api_lane_gets_no_fact_and_says_so(library, seen, monkeypatch
     out = chat.ask(convo, "when does the work start?", allowed_document_ids=READABLE, model="claude")
     call = seen["claude_first"][0]
     assert "2031-11-01" not in call["history"] and "zqc" not in (call["carried"] or frozenset())
-    assert any("were not given to Claude" in n for n in out["notices"])
+    assert any("typed into the app" in n for n in out["notices"])
     assert out["project_facts"]["fact_ids"] == [] and out["project_facts"]["lane"] == "api"
     assert "2031-11-01" not in json.dumps(out["notices"])  # counted only
 
@@ -455,7 +455,7 @@ def test_given_to_the_ai_is_never_said_when_no_prompt_carried_the_facts(library)
     assert not chat_project_facts.holds_fact(stored) and "2031" not in json.dumps(stored)
     turn.sent = True
     told = " ".join(chat_project_facts.notices(turn, "no date here"))
-    assert "were given to the AI" in told and chat_project_facts.holds_fact(chat_project_facts.record(turn))
+    assert "this answer does not use them" in told and chat_project_facts.holds_fact(chat_project_facts.record(turn))
 
 
 def _revoked(convo):

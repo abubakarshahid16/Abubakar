@@ -276,13 +276,13 @@ def scopes(document_ids, *, allowed) -> dict[str, dict]:
 def clause_texts(document_ids) -> dict[str, str]:
     """{document id: its scope clause} for a search, of papers the caller may open (the caller's own list); one without a clause is left out."""
     from . import paper_covers as covers
-    from .db import connect
+    from .db import connect, rows_at_once
 
     conn = connect()
     if not covers.enabled() or not covers._made(conn):
         return {}
     asked = set(document_ids)
-    return {r[0]: r[1] for r in conn.execute("SELECT document_id, clause FROM paper_governs WHERE clause <> ''") if r[0] in asked}
+    return {d: clause for d, clause in rows_at_once(conn, "SELECT document_id, clause FROM paper_governs WHERE clause <> ''") if d in asked}
 
 
 def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
@@ -306,7 +306,7 @@ def procedures_for(request: str, *, allowed, limit: int = 8) -> list[dict]:
     papers = {r["id"]: r for r in conn.execute(
         "SELECT d.id, d.filename, c.title, c.document_role AS role FROM documents d JOIN document_classification c ON c.document_id = d.id"
         " WHERE c.document_role IN ('COMPANY_STANDARD', 'CONTRACT_DOCUMENT')") if r["id"] in allowed}  # fmt: skip
-    titles = shown.for_documents(conn, {d: r["filename"] for d, r in papers.items()}, allowed)
+    titles = shown.for_documents(conn, {d: r["filename"] for d, r in papers.items()}, allowed, issuer=False)  # the papers' own words
     found: dict[str, dict] = {}
     named: dict[str, dict] = {}  # {paper: {who sends to it, by number: where}}
     headed: dict[str, dict] = {}

@@ -252,6 +252,8 @@ class HelperProcess:
 READING = HelperProcess("reading")
 #: Look-ups over the whole library that a page asks for (the missing standards).
 LOOKUP = HelperProcess("library-lookup")
+#: Writing the table of the search by meaning (`vector_table`).
+TABLE = HelperProcess("search-table")
 
 
 def open_all() -> None:
@@ -262,5 +264,5 @@ def open_all() -> None:
 def close_all() -> None:
     """The server stops: no new work, and the children end now (the callers get `ServerStopping`)."""
     _closing.set()
-    for helper in (READING, LOOKUP):
+    for helper in (READING, LOOKUP, TABLE):
         helper.end_now()

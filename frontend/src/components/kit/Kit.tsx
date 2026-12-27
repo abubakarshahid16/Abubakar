@@ -4,7 +4,7 @@
  * styles none of them itself. The parts take no colour, size or className for their look: a new need is added HERE first.
  * Styling lives in kit.css; status colours are fixed per word in chipWords.ts.
  */
-import { Fragment, forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Fragment, forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 import "./kit.css";
 import { NEW_LOOK } from "../../look";
@@ -158,6 +158,22 @@ export function TextField({ label, hint, id, ...rest }: Omit<InputHTMLAttributes
       {hint ? <span id={`${id}-hint`} className="kit-hint">{hint}</span> : null}
     </div>
   );
+}
+
+/** The one box for longer text, with its label and an optional hint under it. */
+export function TextArea({ label, hint, id, rows = 4, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className" | "style"> & { label: string; hint?: string; id: string }) {
+  return (
+    <div className="kit-field">
+      <label className="kit-label" htmlFor={id}>{label}</label>
+      <textarea id={id} rows={rows} className="kit-input kit-textarea" aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
+      {hint ? <span id={`${id}-hint`} className="kit-hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+/** One yes a person gives, with its words beside it. */
+export function CheckField({ label, id, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "style" | "type"> & { label: string; id: string }) {
+  return <label className="kit-tick" htmlFor={id}><input id={id} type="checkbox" {...rest} /><span>{label}</span></label>;
 }
 
 /** The one select, with its label. */

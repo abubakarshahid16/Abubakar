@@ -4,6 +4,7 @@
  * Documents, Chat and Dashboard are built. Ingestion is listed but visibly
  * marked, so the navigation never implies capability that does not exist.
  */
+import { APP_LINE, APP_NAME } from "../brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type Health } from "../api/client";
@@ -11,7 +12,10 @@ import { claudeConnection, type ClaudeConnection } from "../api/claudeConnection
 import type { AuthStatus } from "../types/api";
 import { NEW_LOOK } from "../look";
 import { useSidebarLayout, SIDEBAR_MIN, SIDEBAR_MAX, clampWidth } from "../layout/layoutPrefs";
+import { MenuAccount } from "./MenuAccount";
 import { InfoFold, NavIcon } from "./look/LookParts";
+import { LettersOpen } from "./letters/LettersOpen";
+import { asksLetters, LETTERS } from "../routing";
 
 export type ViewId =
   | "documents"
@@ -34,6 +38,8 @@ interface NavItem {
   label: string;
   hint: string;
   built: boolean;
+  /** The list of the page this entry opens, where a page has an entry for one of its lists. */
+  search?: string;
 }
 
 export const NAV: NavItem[] = [
@@ -48,6 +54,10 @@ export const NAV: NavItem[] = [
   { id: "ingestion", label: "Files being read", hint: "What the app is reading now, and what waits", built: true },
   { id: "technicalQueries", label: "Technical Queries and CFCs", hint: "Email questions and approvals", built: true },
 ];
+
+/** THE LETTERS HAVE A LINE OF THEIR OWN (owner, 25 Dec 2026: "when I opened the app I can't see letters"). They stand on the page of the
+ *  questions, where a small switch at the top was all that led to them. Not in NAV: the owner's menu items stay as they are. */
+export const LETTERS_NAV: NavItem = { id: "technicalQueries", label: "Letters", hint: "Letters from and to the contractor, and which still need a reply", built: true, search: LETTERS };
 
 /** The one role name that means "may administer". `admin` is a CAPABILITY and
  *  not a discipline: it is a row in `roles` like any other, which is why
@@ -95,7 +105,7 @@ export function hasAdminCapability(auth: AuthStatus | null | undefined): boolean
  *  contain it at all, so there is nothing to un-hide with a devtools edit. */
 export function navFor(auth: AuthStatus | null | undefined): NavItem[] {
   // Technical Queries is switched off by default on the server (`/api/auth/me` says `technical_queries`): no entry in the DOM then.
-  const base = auth?.technical_queries === true ? NAV : NAV.filter((item) => item.id !== "technicalQueries");
+  const base = auth?.technical_queries === true ? NAV.flatMap((item) => (item.id === "technicalQueries" ? [item, LETTERS_NAV] : [item])) : NAV.filter((item) => item.id !== "technicalQueries");
   return hasAdminCapability(auth) ? [...base, ADMIN_NAV] : base;
 }
 
@@ -272,7 +282,7 @@ export function ConnectionBadge({ connection }: { connection: Connection }) {
         aria-live="assertive"
       >
         <span aria-hidden className="h-2 w-2 rounded-full bg-warn-500" />
-        Backend offline
+        Not answering
       </span>
     );
   }
@@ -305,6 +315,7 @@ export function ConnectionBadge({ connection }: { connection: Connection }) {
 
 export function Shell({
   view,
+  search = "",
   onNavigate,
   connection,
   identity,
@@ -315,7 +326,9 @@ export function Shell({
   children,
 }: {
   view: ViewId;
-  onNavigate: (v: ViewId) => void;
+  /** The address's own list ("?kind=LETTER"): it says which of a page's two menu entries is the one open. */
+  search?: string;
+  onNavigate: (v: ViewId, recordId?: string, panel?: string, search?: string) => void;
   connection: Connection;
   /** Who is signed in, or a quiet note that authentication is off. Optional
    *  so every existing test that renders the Shell keeps working unchanged. */
@@ -360,8 +373,82 @@ export function Shell({
     try { localStorage.setItem("rag-intelligence-density", density); } catch { /* memory-only fallback */ }
   }, [density]);
 
+  const foot = (
+    <>
+      {/* Identity sits ABOVE the connection badge on purpose: "who am I"
+          and "is the backend up" are different questions and a reader
+          must not have to disentangle one from the other. */}
+      {identity && <div className={NEW_LOOK ? "mb-2" : "mb-3"}>{identity}</div>}
+      {/* THE FOOT IS SMALL (owner, 25 Dec 2026: the menu had its own scroll bar and the Dark/Light switch was cut): one line each */}
+      <div className={NEW_LOOK ? "flex flex-wrap items-center gap-x-3 gap-y-0.5" : ""}>
+      <ConnectionBadge connection={connection} />
+      {/* The answer model's exact name and version used to sit here,
+          read from /api/health - which is unauthenticated, so it was
+          fingerprinting material available with no login. Health now says
+          only WHETHER a model is configured. The name is on the Dashboard,
+          which reads /api/metrics. That endpoint was described as
+          "scoped" here and in four other places while it was not:
+          it resolved an access scope and discarded it, so every
+          caller saw the whole corpus. Scoped as of the commit that
+          corrected this comment. */}
+      {connection.state === "online" && (
+        <p className={`${NEW_LOOK ? "" : "mt-1.5 "}text-xs text-slateish-500`} data-testid="menu-ai-status">
+          {claudeSeen === null || !claudeSeen.enabled
+            ? "AI: on"
+            : claudeSeen.connected ? "AI: connected" : "AI: waiting for the AI"}
+        </p>
+      )}
+      </div>
+      <div className={NEW_LOOK ? "mt-2" : "mt-4"}>
+        <ThemeToggle theme={theme} onChange={onThemeChange} />
+      </div>
+      {NEW_LOOK || fill ? (
+        <InfoFold title="About this app" className={`${NEW_LOOK ? "mt-2" : "mt-4"} text-xs`}>
+          <PrivacyLine />
+          <dl className="mt-3 space-y-1 text-xs text-slateish-400">
+            <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
+            <div><dt className="inline font-semibold text-slateish-300">Market prices: </dt><dd className="inline">example figures only, until you search for real ones.</dd></div>
+            <div><dt className="inline font-semibold text-slateish-300">Reports: </dt><dd className="inline">saved as a PDF that does not change later.</dd></div>
+          </dl>
+          <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
+            <span>Text spacing</span>
+            <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
+            <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
+          </div>
+        </InfoFold>
+      ) : (
+        <>
+      <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
+        <span>Density</span>
+        <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
+        <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
+      </div>
+      {/* THREE STANDING FACTS ABOUT THE DEPLOYMENT, not live status - which
+          is why they are quieter than the connection badge above and why
+          the amber one is the only coloured word. They earn their place:
+          each is a question a client asks in the first minute, and the
+          middle one is the answer nobody volunteers unprompted. */}
+      <dl className="mt-4 space-y-1 text-xs text-slateish-500">
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Documents</dt>
+          <dd className="text-slateish-400">on this machine</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Market data</dt>
+          <dd className="text-warn-500">sample only until searched</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <dt>Reports</dt>
+          <dd className="text-slateish-400">frozen PDF</dd>
+        </div>
+      </dl>
+        </>
+      )}
+    </>
+  );
+
   return (
-    <div className={`density-${density} flex flex-col bg-ink-900 md:flex-row ${fill ? "md:h-dvh md:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
+    <div className={`density-${density} flex flex-col bg-ink-900 min-[48rem]:flex-row ${fill ? "min-[48rem]:h-dvh min-[48rem]:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--radius-sm)] focus:bg-ink-700 focus:px-3 focus:py-2 focus:text-slateish-200 focus:shadow-[var(--shadow-floating)]"
@@ -369,8 +456,8 @@ export function Shell({
         Skip to content
       </a>
 
-      <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3 md:hidden">
-        <span className="font-semibold tracking-wide text-slateish-200">RAG Intelligence System</span>
+      <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3 min-[48rem]:hidden">
+        <span className="font-semibold tracking-wide text-slateish-200">{APP_NAME}</span>
         <div className="flex items-center gap-2">
           <ThemeToggle theme={theme} onChange={onThemeChange} compact />
           <button
@@ -391,7 +478,7 @@ export function Shell({
         // THE MENU FILLS THE WINDOW'S HEIGHT (owner's 03:30 list, G: it stopped part way down and left a light strip under it); a long
         // menu (Chat's saved chats) scrolls inside it. The new look only; the classic look keeps its own.
         style={fill ? ({ "--side-w": `${side.width}px` } as React.CSSProperties) : undefined}
-        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "md:flex" : "md:hidden"} ${fill ? "tight-targets-md md:relative md:w-[var(--side-w)] md:h-full md:min-h-0 md:overflow-y-auto" : NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto md:self-start md:sticky md:top-0" : "md:w-64 md:self-start md:sticky md:top-0"} md:shrink-0 md:border-b-0 md:border-r`}
+        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "min-[48rem]:flex" : "min-[48rem]:hidden"} ${fill ? "tight-targets-md min-[48rem]:relative min-[48rem]:w-[var(--side-w)] min-[48rem]:h-full min-[48rem]:min-h-0 min-[48rem]:overflow-y-auto" : NEW_LOOK ? "min-[48rem]:w-72 min-[48rem]:h-screen min-[48rem]:overflow-y-auto min-[48rem]:self-start min-[48rem]:sticky min-[48rem]:top-0" : "min-[48rem]:w-64 min-[48rem]:self-start min-[48rem]:sticky min-[48rem]:top-0"} min-[48rem]:shrink-0 min-[48rem]:border-b-0 min-[48rem]:border-r`}
       >
         {fill && (
           <>
@@ -401,7 +488,7 @@ export function Shell({
               aria-label="Hide the menu"
               aria-expanded="true"
               aria-controls="sidebar-nav"
-              className="absolute end-1 top-1 z-10 hidden min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 md:block"
+              className="absolute end-1 top-1 z-10 hidden min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 min-[48rem]:block"
             >
               «
             </button>
@@ -415,17 +502,17 @@ export function Shell({
             name rather than a wrap, and the privacy line - which is the
             product's single best argument and stays - is a sentence rather
             than a boxed callout. */}
-        <div className="hidden px-4 pb-3 pt-5 md:block">
+        <div className="menu-name hidden px-4 pb-3 pt-5 min-[48rem]:block">
           {/* ONE TEXT NODE. A <br/> here set the name on two tidy lines and
-              split it into two nodes, so `getByText("RAG Intelligence System")`
+              split it into two nodes, so `getByText("Sanad")`
               stopped finding it - and a screen reader stopped hearing one
               name. It wraps on its own at this size; the wrap is cosmetic and
               the string must stay whole. */}
-          <span className="block text-base font-semibold leading-tight tracking-tight text-slateish-100">
-            RAG Intelligence System
+          <span className="block text-xl font-semibold leading-tight tracking-tight text-slateish-100">
+            {APP_NAME}
           </span>
-          <span className="mt-1 block text-xs leading-snug text-slateish-400">
-            Cited answers from your own documents
+          <span className="menu-name__line mt-1 block text-xs leading-snug text-slateish-400">
+            {APP_LINE}
           </span>
           {!NEW_LOOK && !fill && <PrivacyLine />}
         </div>
@@ -435,9 +522,9 @@ export function Shell({
             seventh place to do work, when it is the place to decide who may do
             work anywhere else. A non-admin simply has no seventh entry, so
             there is no gap where something was removed. */}
-        <ul className="space-y-0.5 px-3 pb-4">
+        <ul className="menu-list space-y-0.5 px-3 pb-4">
           {items.map((item, i) => {
-            const active = item.id === view;
+            const active = item.id === view && (item.id !== "technicalQueries" || (item.search === LETTERS) === asksLetters(search));
             const startsAdmin = item.id === "admin" && i > 0;
             // A RULE, NOT A HEADING. The first version put an "ADMINISTRATION"
             // label above an item already labelled "Administration", so the
@@ -445,19 +532,19 @@ export function Shell({
             // separator alone carries the meaning - this is a different kind
             // of destination - and the item names itself.
             return (
-              <li key={item.id} className={startsAdmin ? "mt-3 border-t border-ink-700 pt-3" : ""}>
+              <li key={item.label} className={startsAdmin ? "menu-rule mt-3 border-t border-ink-700 pt-3" : ""}>
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
                   aria-disabled={!item.built}
                   onClick={() => {
-                    onNavigate(item.id);
+                    if (item.search) onNavigate(item.id, undefined, undefined, item.search); else onNavigate(item.id);
                     setMenuOpen(false);
                   }}
                   title={NEW_LOOK ? item.hint : undefined}
                   className={[
                     NEW_LOOK
-                      ? "relative flex min-h-11 w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-2 text-left text-[0.95rem] font-medium motion-safe:transition-colors"
+                      ? "menu-item relative flex min-h-11 w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-2 text-left text-[0.95rem] font-medium motion-safe:transition-colors"
                       : "relative flex w-full items-center justify-between overflow-hidden rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm motion-safe:transition-colors",
                     active
                       ? "bg-signal-500/10 text-slateish-100 shadow-[var(--shadow-resting)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-signal-500 before:content-['']"
@@ -467,7 +554,7 @@ export function Shell({
                 >
                   {NEW_LOOK ? (
                     <span className="flex min-w-0 items-center gap-3">
-                      <NavIcon id={item.id} />
+                      <NavIcon id={item.search === LETTERS ? "letters" : item.id} />
                       <span className="leading-snug">{item.label}</span>
                     </span>
                   ) : (
@@ -478,11 +565,12 @@ export function Shell({
                         a size down, so the seven destinations scan as seven
                         destinations rather than fourteen lines of equal
                         weight. */}
-                    <span className={`${fill ? "md:hidden" : ""} block truncate text-xs leading-snug text-slateish-500`}>
+                    <span className={`${fill ? "min-[48rem]:hidden" : ""} block truncate text-xs leading-snug text-slateish-500`}>
                       {item.hint}
                     </span>
                   </span>
                   )}
+                  {item.search === LETTERS && <LettersOpen />}
                   {!item.built && (
                     <span className="ms-2 shrink-0 rounded-[var(--radius-full)] border border-ink-500 px-1.5 py-0.5 text-xs uppercase tracking-wide text-slateish-300">
                       not built
@@ -496,77 +584,8 @@ export function Shell({
 
         {navExtra}
 
-        <div className="mt-auto border-t border-ink-700 px-4 py-4">
-          {/* Identity sits ABOVE the connection badge on purpose: "who am I"
-              and "is the backend up" are different questions and a reader
-              must not have to disentangle one from the other. */}
-          {identity && <div className="mb-3">{identity}</div>}
-          <ConnectionBadge connection={connection} />
-          {/* The answer model's exact name and version used to sit here,
-              read from /api/health - which is unauthenticated, so it was
-              fingerprinting material available with no login. Health now says
-              only WHETHER a model is configured. The name is on the Dashboard,
-              which reads /api/metrics. That endpoint was described as
-              "scoped" here and in four other places while it was not:
-              it resolved an access scope and discarded it, so every
-              caller saw the whole corpus. Scoped as of the commit that
-              corrected this comment. */}
-          {connection.state === "online" && (
-            <p className="mt-1.5 text-xs text-slateish-500" data-testid="menu-ai-status">
-              {claudeSeen === null || !claudeSeen.enabled
-                ? "AI: Claude app"
-                : claudeSeen.connected ? "AI: Claude app (connected)" : "AI: waiting for the Claude app"}
-            </p>
-          )}
-          <div className="mt-4">
-            <ThemeToggle theme={theme} onChange={onThemeChange} />
-          </div>
-          {NEW_LOOK || fill ? (
-            <InfoFold title="About this app" className="mt-4 text-xs">
-              <dl className="space-y-1 text-xs text-slateish-400">
-                <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
-                <div><dt className="inline font-semibold text-slateish-300">Market prices: </dt><dd className="inline">example figures only, until you search for real ones.</dd></div>
-                <div><dt className="inline font-semibold text-slateish-300">Reports: </dt><dd className="inline">saved as a PDF that does not change later.</dd></div>
-              </dl>
-              <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
-                <span>Text spacing</span>
-                <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
-                <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
-              </div>
-            </InfoFold>
-          ) : (
-            <>
-          <div className="mt-3 flex items-center gap-2 text-xs text-slateish-400" aria-label="Density">
-            <span>Density</span>
-            <button type="button" aria-pressed={density === "comfortable"} onClick={() => setDensity("comfortable")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Comfortable</button>
-            <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")} className="min-h-11 rounded-[var(--radius-xs)] border border-ink-600 px-2 py-1">Compact</button>
-          </div>
-          {/* THREE STANDING FACTS ABOUT THE DEPLOYMENT, not live status - which
-              is why they are quieter than the connection badge above and why
-              the amber one is the only coloured word. They earn their place:
-              each is a question a client asks in the first minute, and the
-              middle one is the answer nobody volunteers unprompted. */}
-          <dl className="mt-4 space-y-1 text-xs text-slateish-500">
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Documents</dt>
-              <dd className="text-slateish-400">on this machine</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Market data</dt>
-              <dd className="text-warn-500">sample only until searched</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <dt>Reports</dt>
-              <dd className="text-slateish-400">frozen PDF</dd>
-            </div>
-          </dl>
-            </>
-          )}
-          {(NEW_LOOK || fill) && (
-            <InfoFold title="Private by design" className="mt-4 text-xs">
-              <PrivacyLine />
-            </InfoFold>
-          )}
+        <div className={`mt-auto border-t border-ink-700 px-4 ${NEW_LOOK ? "menu-foot py-3" : "py-4"}`}>
+          {NEW_LOOK ? <MenuAccount me={auth?.user ?? null} connection={connection} ai={connection.state === "online" ? claudeSeen : null}>{foot}</MenuAccount> : foot}
         </div>
       </nav>
 
@@ -577,14 +596,14 @@ export function Shell({
           aria-label="Show the menu"
           aria-expanded="false"
           aria-controls="sidebar-nav"
-          className="hidden shrink-0 border-e border-ink-700 bg-ink-850 px-2 text-sm text-slateish-300 hover:bg-ink-800 md:block"
+          className="hidden shrink-0 border-e border-ink-700 bg-ink-850 px-2 text-sm text-slateish-300 hover:bg-ink-800 min-[48rem]:block"
         >
           »
         </button>
       )}
       <main
         id="main"
-        className={fill ? "relative flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 md:h-full md:overflow-hidden md:px-6" : "min-w-0 flex-1 px-4 py-6 md:px-8"}
+        className={fill ? "app-page relative flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 min-[48rem]:h-full min-[48rem]:overflow-hidden min-[48rem]:px-6" : "app-page min-w-0 flex-1 px-4 py-6 min-[48rem]:px-8"}
       >
         {children}
       </main>
@@ -604,7 +623,7 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
       aria-valuenow={width}
       tabIndex={0}
       data-testid="sidebar-handle"
-      className="group absolute inset-y-0 end-0 z-10 hidden w-3 cursor-col-resize md:block"
+      className="group absolute inset-y-0 end-0 z-10 hidden w-3 cursor-col-resize min-[48rem]:block"
       onPointerDown={(e) => {
         e.preventDefault();
         const startX = e.clientX;
@@ -626,14 +645,12 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
   );
 }
 
-/** The privacy sentence: the product's single best argument, the same words in both looks (the new look folds it at the bottom). */
+/** Where answers come from, the same words in both looks (the new look folds them at the bottom). It never says that text stays here. */
 function PrivacyLine() {
   return (
     <p className="mt-3 border-l-2 border-signal-500/40 ps-2.5 text-xs leading-relaxed text-slateish-400">
-      <span className="font-medium text-slateish-300">Private by design.</span>{" "}
-      Your documents are stored on this machine, and every answer cites
-      its document and page. When Claude is switched on, the passages an
-      answer needs are sent to it.
+      Every answer names its document and page, so you can check it. The AI
+      reads the parts of your documents that an answer needs.
     </p>
   );
 }

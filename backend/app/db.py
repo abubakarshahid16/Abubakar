@@ -1,6 +1,8 @@
 """SQLite storage. WAL mode, foreign keys on, one connection per thread."""
 
+import contextlib
 import functools
+import json
 import sqlite3
 import threading
 import time
@@ -618,6 +620,17 @@ CREATE TABLE IF NOT EXISTS company_standard_confirmations (
     confirmed_by_name TEXT,
     confirmed_at      TEXT NOT NULL
 );
+
+-- The same paper held twice: `document_id` is set aside as the copy of `kept_id` (`document_copies`). Nothing is deleted.
+CREATE TABLE IF NOT EXISTS document_copies (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    kept_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    difference  TEXT NOT NULL DEFAULT '',
+    set_by_name TEXT NOT NULL,
+    set_at      TEXT NOT NULL,
+    CHECK (document_id <> kept_id)
+);
+CREATE INDEX IF NOT EXISTS idx_document_copies_kept ON document_copies(kept_id);
 CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id);
 
 -- Append-only record of who did what. `actor_user_id` is nullable and
@@ -1075,6 +1088,12 @@ class SchemaRetryConnection(sqlite3.Connection):
     untouched. Only `execute` is retried - an `executemany` can fail after
     some rows are in, so re-running it could write them twice. Bounded: past
     the limit the error is raised, never swallowed.
+
+    THE WORD INDEX SAYS IT DIFFERENTLY (25 Dec 2026): a keyword table opened
+    while another connection adds a table answers "vtable constructor failed",
+    because its own inner read was told that the schema changed. That too
+    comes before the statement runs. Reading the list of tables first makes
+    the connection take the new schema; without it every retry meets the old.
     """
 
     def execute(self, sql, parameters=(), /):
@@ -1082,6 +1101,10 @@ class SchemaRetryConnection(sqlite3.Connection):
             try:
                 return super().execute(sql, parameters)
             except sqlite3.OperationalError as exc:
+                if "vtable constructor failed" in str(exc).lower():
+                    with contextlib.suppress(sqlite3.OperationalError):
+                        super().execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+                    continue
                 if "schema has changed" not in str(exc).lower():
                     raise
         return super().execute(sql, parameters)
@@ -1111,6 +1134,7 @@ def connect() -> sqlite3.Connection:
         # can roll back the last few transactions committed before it.
         # `SQLITE_SYNCHRONOUS=FULL` in backend/.env restores the old behaviour.
         conn.execute(f"PRAGMA synchronous = {sqlite_synchronous()}")
+        conn.execute(f"PRAGMA journal_size_limit = {WAL_KEPT_BYTES}")
         _local.conn = conn
     return conn
 
@@ -1139,6 +1163,11 @@ def _enable_wal(conn: sqlite3.Connection) -> None:
                 raise
             time.sleep(0.02)
 
+
+#: A write-ahead file that grew while a long read held it (a copy of a big database) is cut back to this when it starts over. Without a
+#: limit SQLite keeps the largest size it ever had: 5.8 GB on the live app after a night of unfinished copies (25 Dec 2026). Nothing is
+#: lost: SQLite cuts it only after everything in it stands in the database.
+WAL_KEPT_BYTES = 256 * 1024 * 1024
 
 #: The two values `settings.sqlite_synchronous` may take. Anything else would
 #: be interpolated into a PRAGMA, so it is refused rather than passed through.
@@ -1663,6 +1692,27 @@ def init_db(path: Path | None = None) -> None:
         conn.rollback()
         raise
     conn.commit()
+
+
+def rows_at_once(conn, sql: str, params=()) -> list[list]:
+    """The rows of `sql` (text, whole numbers and empty values only), fetched as ONE row, in the order of `sql`.
+
+    FOR EVERY LIST THAT GROWS WITH THE LIBRARY. Python hands its turn to another thread at each row it fetches and gets it back up to 5 ms
+    later, so with one busy thread beside it a list of 6,600 papers took half a minute instead of 0.03 s, and three questions at once
+    stood still for minutes (live, 25 Dec 2026)."""
+    return _at_once(conn, sql, params)[1]
+
+
+def dicts_at_once(conn, sql: str, params=()) -> list[dict]:
+    """`rows_at_once`, each row by its columns' names."""
+    names, rows = _at_once(conn, sql, params)
+    return [dict(zip(names, r, strict=True)) for r in rows]
+
+
+def _at_once(conn, sql: str, params) -> tuple[list[str], list[list]]:
+    names = [c[0] for c in conn.execute(f"SELECT * FROM ({sql}) LIMIT 0", params).description]
+    columns = ", ".join('"' + n.replace('"', '""') + '"' for n in names)
+    return names, json.loads(conn.execute(f"SELECT json_group_array(json_array({columns})) FROM ({sql})", params).fetchone()[0])
 
 
 def close_thread_connection() -> None:

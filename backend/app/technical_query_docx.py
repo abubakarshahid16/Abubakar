@@ -13,6 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from . import document_names
 from . import technical_query_clean as C
 from .aim_review_gate import AI_MARK
+from .brand import APP_NAME
 from .config import settings
 from .technical_query_tables import shown
 from .technical_query_unfinished import stored as unfinished
@@ -191,7 +192,7 @@ def _header_xml(left: str) -> str:
 
 
 def _footer_xml(label: str) -> str:
-    runs = _run(f"{label}  |  Page ") + _field("PAGE") + _run(" of ") + _field("NUMPAGES")
+    runs = _run(f"{label}  |  Page " if label else "Page ") + _field("PAGE") + _run(" of ") + _field("NUMPAGES")
     return f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {_NS}>{_para(runs, "Footer")}</w:ftr>'
 
 
@@ -537,7 +538,7 @@ def render(query: dict, output: Path | None = None, *, release: bool = False) ->
     header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + ("" if approved else "  |  DRAFT - AI, to be checked")
     if release:
         header_left = f"{_query_number(query)}  |  {letter_subject(query)}"[:140] + f"  |  {DRAFT_LINE}"
-    footer = "RAG Intelligence System" + ("" if approved else f" - {DRAFT_LINE}" if release else " - team copy, AI, to be checked")
+    footer = APP_NAME + ("" if approved else f" - {DRAFT_LINE}" if release else " - team copy, AI, to be checked")
     made = io.BytesIO()
     with ZipFile(made, "w", ZIP_DEFLATED) as package:
         package.writestr("[Content_Types].xml", _CONTENT)

@@ -27,7 +27,7 @@ const query = {
 
 const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(),
-  classifyEvidence: vi.fn(),
+  classifyEvidence: vi.fn(), keepAndReject: vi.fn(),
   decide: vi.fn(),
   list: vi.fn(),
   get: vi.fn(),
@@ -56,7 +56,7 @@ describe("Technical Queries screen", () => {
     window.confirm = () => { throw new Error("the browser's own confirm box must never be used"); };
     api.assignees.mockResolvedValue({ ok: false, error: { message: "no" } });
     api.routingRules.mockResolvedValue({ ok: false, error: { message: "no" } });
-    api.generateDraft.mockResolvedValue({ ok: false, error: { message: "Claude for the draft is not enabled on this server." } });
+    api.generateDraft.mockResolvedValue({ ok: false, error: { message: "The AI for the draft is not enabled on this server." } });
   });
 
   it("states how many contracts the evidence search covered", async () => {
@@ -182,7 +182,7 @@ describe("Technical Queries screen", () => {
     ]);
   });
 
-  it("has no send button, and Claude gets only the documents the engineer ticks", async () => {
+  it("has no send button, and the AI gets only the documents the engineer ticks", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, status: "approved", confirmed_question: "What applies?", evidence: [{ id: "e1", document_id: "contract-1", page_start: 1, exact_quote: "x", evidence_state: "verified", supersession_state: "current" }],
       claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
@@ -195,7 +195,7 @@ describe("Technical Queries screen", () => {
     await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("q1", "claude", ["contract-1"]));
   });
 
-  it("shows the server's refusal when Claude is chosen for the draft", async () => {
+  it("shows the server's refusal when the AI is chosen for the draft", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query, confirmed_question: "What applies?" } });
     render(<TechnicalQueriesView queryId="q1" />);
     await screen.findByText("Coating question", { selector: "h2" });
@@ -466,7 +466,7 @@ describe("Technical Queries screen", () => {
     expect(pick.value).toBe("3");
     await screen.findByTestId("redraft-waiting");
     fireEvent.change(pick, { target: { value: "10" } });
-    fireEvent.click(screen.getByRole("button", { name: "Write them with Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Let the AI write them" }));
     await waitFor(() => expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).some(([, init]) => init?.method === "POST")).toBe(true));
     const post = (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(([, init]) => init?.method === "POST") as [string, RequestInit];
     expect(JSON.parse(String(post[1].body))).toEqual({ cap: 10 });
@@ -525,8 +525,8 @@ describe("Technical Queries screen", () => {
     expect(within(screen.getByLabelText("Technical query list")).getByText("Coating question")).toBeTruthy();
     // "No query number" is said once, in the count line, not as a chip on the row (owner's written order, 27 Nov 2026 10:59)
     expect(screen.queryAllByTestId("problem-chip")).toEqual([]);
-    expect(screen.getByTestId("count-line").textContent).toContain("1 of them needs a query number");
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    expect(screen.getByTestId("count-line").textContent).toContain("1 of them needs a query number");
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "CFC" } });
     fireEvent.change(screen.getByLabelText("Discipline code"), { target: { value: "civil" } });
     fireEvent.change(screen.getByLabelText("Running number"), { target: { value: "7" } });
@@ -698,19 +698,19 @@ describe("Technical Queries screen", () => {
     expect((more as HTMLDetailsElement).open).toBe(true);
   });
 
-  it("one click keeps the sources the draft cites and rejects the others, with the same calls, and says what it did", async () => {
+  it("one click keeps the sources the draft cites and rejects the others, in one request, and says what it did", async () => {
     const ev = (id: string, extra: object = {}) => ({ id, document_id: "c1", page_start: 2, exact_quote: `Invented quote ${id}.`, evidence_state: "proposed", supersession_state: "current", for_current_question: true, ...extra });
     const drafted = { ...query, status: "awaiting_review", can_review: true,
       evidence: [ev("e1"), ev("e2"), ev("e3"), ev("e4", { for_current_question: false })],
       drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "x" }]), model: "invented-small:9b", system: true }] };
     api.get.mockResolvedValue({ ok: true, data: drafted });
-    api.classifyEvidence.mockResolvedValue({ ok: true, data: drafted });
+    api.keepAndReject.mockClear(); api.keepAndReject.mockResolvedValue({ ok: true, data: drafted });
     render(<TechnicalQueriesView queryId="q1" />);
     const row = await screen.findByTestId("keep-cited");
     expect(row.textContent).toContain("Keeps 1 the reply cites and marks the other 2 found as not used (they stay listed).");
     fireEvent.click(within(row).getByRole("button", { name: "Keep the sources the reply cites, do not use the others" }));
-    await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledTimes(3));
-    expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"], ["e3", "rejected"]]); // never e4 (an earlier wording)
+    await waitFor(() => expect(api.keepAndReject).toHaveBeenCalledTimes(1));
+    expect(api.keepAndReject.mock.calls.map((c) => [c[0], (c[1] as { id: string }[]).map((e) => e.id), (c[2] as { id: string }[]).map((e) => e.id)])).toEqual([["q1", ["e1"], ["e2", "e3"]]]); // never e4 (an earlier wording)
     expect((await screen.findByTestId("keep-cited-done")).textContent).toBe("Kept 1 source the draft cites and marked 2 others as not used. Each can still be changed below before you approve.");
   });
 
@@ -723,7 +723,7 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
     expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("approve-held").textContent).toBe("First check the clause below: press Keep or Do not use.");
+    expect(screen.getByTestId("approve-held").textContent).toBe("Approve opens when you have pressed Keep or Do not use for the clause above.");
     fireEvent.click(within(screen.getByTestId("suggested-clauses")).getByRole("button", { name: "Keep" }));
     await waitFor(() => expect(api.classifyEvidence).toHaveBeenCalledWith("q1", "e1", "verified", "current"));
     expect(api.decide).not.toHaveBeenCalled();
@@ -734,7 +734,7 @@ describe("Technical Queries screen", () => {
     const drafted = { ...query, status: "awaiting_review", can_review: true, evidence: [ev("e1"), ev("e2"), ev("e9", { for_current_question: false })],
       drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "Invented quote e1." }]), model: "invented-small:9b", system: true }] };
     api.get.mockResolvedValue({ ok: true, data: drafted });
-    api.classifyEvidence.mockResolvedValue({ ok: true, data: drafted });
+    api.keepAndReject.mockClear(); api.keepAndReject.mockResolvedValue({ ok: true, data: drafted });
     api.decide.mockResolvedValue({ ok: true, data: { ...drafted, status: "approved" } });
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
@@ -742,7 +742,7 @@ describe("Technical Queries screen", () => {
     expect(within(screen.getByTestId("reply-sources")).getByText("Invented quote e1.")).toBeTruthy();
     fireEvent.click(within(box).getByRole("button", { name: "Approve the reply" }));
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "d1"));
-    expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"]]); // never e9 (an earlier wording)
+    expect(api.keepAndReject.mock.calls.map((c) => [c[0], (c[1] as { id: string }[]).map((e) => e.id), (c[2] as { id: string }[]).map((e) => e.id)])).toEqual([["q1", ["e1"], ["e2"]]]); // never e9 (an earlier wording)
   });
 
   it.each([["the cited one is kept already", "verified", false], ["a suggested clause still waits", "proposed", true]])("no cited source is left to keep (%s): says only what approving does to the undecided others", async (_name, state, suggested) => {
@@ -760,12 +760,13 @@ describe("Technical Queries screen", () => {
     const held = { ...query, status: "awaiting_review", can_review: true, evidence: [ev], ready: { marks: ["A quote in this reply is not in its source."] },
       drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "x" }]), model: "invented-small:9b", system: true }] };
     api.get.mockResolvedValue({ ok: true, data: held });
-    api.classifyEvidence.mockClear();
+    api.classifyEvidence.mockClear(); api.keepAndReject.mockClear();
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
     expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(box).getByTestId("approve-held").textContent).toContain("A quote is not in its source");
     expect(api.classifyEvidence).not.toHaveBeenCalled();
+    expect(api.keepAndReject).not.toHaveBeenCalled();
   });
 
   it("22 Dec walk: one page for label and button, no 'page page', a source quote stays exactly as the page has it, an old reply shows no raw markdown", async () => {

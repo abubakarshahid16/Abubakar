@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import gc
 import os
+import threading
 
 import pytest
 
@@ -209,8 +210,10 @@ def _every_test_starts_with_an_empty_search_cache():
 @pytest.fixture(autouse=True)
 def _a_test_cannot_leave_the_process_marked_as_a_server():
     """A test that starts and stops the whole app leaves this process marked as THE server and as stopping: a later test's paper
-    would then go to a reading process that is closed (`helper_process`)."""
-    from app import helper_process, live_guard
+    would then go to a reading process that is closed (`helper_process`). The mail job keeps its stop mark too: a later test that runs
+    an import by hand found it "queued" for ever (six tests of test_tq_live_fix, 25 Dec 2026). A helper process that is still up goes
+    on reading the database of the test that began it: a later test on that worker got nothing (test_app_speed_review_list, 25 Dec 2026)."""
+    from app import gmail_import_jobs, helper_process, live_guard, technical_query_check_mail
 
     before = os.environ.get(live_guard.SERVER_ENV)
     yield
@@ -218,7 +221,27 @@ def _a_test_cannot_leave_the_process_marked_as_a_server():
         os.environ.pop(live_guard.SERVER_ENV, None)
     else:
         os.environ[live_guard.SERVER_ENV] = before
+    for helper in (helper_process.READING, helper_process.LOOKUP, helper_process.TABLE):
+        if helper._process is not None:
+            helper.end_now()
+            helper.stop()
     helper_process.open_all()
+    if not any(t.name == "gmail-import" for t in threading.enumerate()):  # one that is still ending must see the mark
+        gmail_import_jobs._stop.clear()
+    if not any(t.name == "technical-query-check-mail" for t in threading.enumerate()):  # the same mark of the check mail
+        technical_query_check_mail._stop.clear()
+
+
+@pytest.fixture(autouse=True)
+def _a_test_cannot_leave_the_keyword_index_marked_as_not_compared():
+    """A test in which the comparison at the start fails (`fts_index.recount_documents`) leaves its mark in the environment, as the
+    app means it to. Every later test on that worker then found its own index "not up to date": 13 tests of the library transfer
+    failed when they ran after test_app_speed_word_search (25 Dec 2026). Each test begins without the mark and leaves none."""
+    from app import fts_index
+
+    os.environ.pop(fts_index.NOT_COMPARED_ENV, None)
+    yield
+    os.environ.pop(fts_index.NOT_COMPARED_ENV, None)
 
 
 @pytest.fixture

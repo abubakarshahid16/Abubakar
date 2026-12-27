@@ -22,6 +22,7 @@ import pymupdf
 
 from . import management_words as W
 from . import pdf_guard
+from .brand import APP_LINE, APP_NAME
 from .config import settings
 from .technical_query_inbox import SAUDI, when
 
@@ -188,7 +189,7 @@ def _cover(s: _Sheet, figures: dict[str, Any], found: list[dict], made: datetime
     high = 82 + len(parts) * size * 1.22 + 14
     s.box(0, 0, WIDE, high, NAVY)
     s.write(LEFT, 38, "Management report", 11, bold=True, colour=WHITE)
-    s.write(RIGHT, 38, "RAG Intelligence System", 9.5, colour=NAVY_TEXT, right=True)
+    s.write(RIGHT, 38, f"{APP_NAME}, {APP_LINE}", 9.5, colour=NAVY_TEXT, right=True)
     s.write(LEFT, 54, f"{W.day_words(made.date())} {made.year}, {made:%H:%M} Saudi time", 9.5, colour=NAVY_TEXT)
     y = 82 + size * 0.75
     for part in parts:
@@ -472,7 +473,7 @@ def render(figures: dict[str, Any]) -> Path:
             s.page = page
             s.write(LEFT, 818, TEAM_COPY, 8, colour=SOFT)
             s.write(RIGHT, 818, f"Page {number} of {total}", 8, colour=SOFT, right=True)
-        s.pdf.set_metadata({"title": "Management report", "author": "RAG Intelligence System"})
+        s.pdf.set_metadata({"title": "Management report", "author": APP_NAME})
         folder = settings.data_dir / "management_reports"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"management-report-{uuid.uuid4()}.pdf"

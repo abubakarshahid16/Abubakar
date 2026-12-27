@@ -340,6 +340,20 @@ def citations_of(
 
 #: A phrase the draft puts in quotation marks (straight or curly double quotes), at least this many characters.
 _QUOTED = re.compile(r'["\u201c]([^"\u201c\u201d\n]{4,}?)["\u201d]')
+#: A short word in quotation marks ("No"): its closing mark never opens the next quote. After a digit the mark is an inch sign and opens nothing.
+_SHORT_WORD = re.compile(r'(?<!\d)["\u201c]([^\W\d_]{1,3})["\u201d]')
+
+
+def _quoted(line: str) -> list[re.Match]:
+    """The quoted phrases of a line of four characters or more, each where it stands."""
+    if re.search(r"\d[\"\u201d]", line):  # an inch sign may stand in it: every reading counts, so that no quote behind it is missed
+        found = {m.span(): m for text in (line, _SHORT_WORD.sub(r" \1 ", line)) for m in _QUOTED.finditer(text)}
+        return [m for _span, m in sorted(found.items()) if m.group(1).strip()]
+    return [m for m in _QUOTED.finditer(_SHORT_WORD.sub(r" \1 ", line)) if m.group(1).strip()]
+
+
+#: The app's own fixed sentences, which a note may suggest for the letter: nobody's quotation.
+_OWN_SENTENCES = "This reply does not decide cost or time. This reply does not decide cost. This reply does not decide time."
 _LABEL = re.compile(r"\[S(\d+)")
 FALSE_QUOTE = (
     "the draft put quotation marks round words that its cited source does not contain, so it is not shown: "
@@ -462,7 +476,7 @@ def _quote_checks(line: str, sources: dict[int, str], question: str = "") -> lis
     credited by the [Sn] of its OWN sentence (the sentences it spans), checked against exactly those passages; a sentence that cites
     none may quote only the contractor's own question or a cited passage (scorer, 16 Dec 2026: a citation of ANOTHER sentence on the
     same line held a quote of the contractor's words, and the label went to the line's last sentence, often a correct one)."""
-    found = [m for m in _QUOTED.finditer(line) if m.group(1).strip()]
+    found = _quoted(line)
     if not found:
         return []
     spans = _sentence_spans(line)
@@ -527,6 +541,23 @@ def label_false_quotes(answer: str, sources: dict[int, str], question: str = "")
     return labelled, {"points": len(RC._points(labelled)), "quotes": found + not_found, "found": found, "not_found": not_found}
 
 
+def label_reply_quotes(reply: str, result: dict[str, Any], question: str) -> tuple[str, dict[str, int]]:
+    """`label_false_quotes` of a whole stored reply. The letter's quotes must stand in the words kept for their source, as the approval counts
+    them again. A note for the engineer is never sent: its quotes may stand anywhere on the cited page (`page_texts`, given by the direct way)."""
+    from .technical_query_reply_format import notes_span
+
+    kept, pages = seen_sources(result), result.get("page_texts") or {}
+    lines = reply.split("\n")
+    first, end = notes_span(lines) if pages else (0, 0)
+    if first == end:
+        return label_false_quotes(reply, kept, question)
+    wide = {n: f"{text}\n{pages.get(n, '')}" for n, text in kept.items()}
+    noted = f"{question}\n{_OWN_SENTENCES}"
+    done = [label_false_quotes("\n".join(part), sources, asked) for part, sources, asked in ((lines[:first], kept, question), (lines[first:end], wide, noted), (lines[end:], kept, question)) if part]
+    text = "\n".join(t for t, _c in done)
+    return text, {"points": len(RC._points(text)), **{k: sum(c[k] for _t, c in done) for k in ("quotes", "found", "not_found")}}
+
+
 def _n(count: int, word: str) -> str:
     return f"{count} {word}" + ("" if count == 1 else "s")
 
@@ -550,7 +581,7 @@ def false_quote_kinds(answer: str, sources: dict[int, str], question: str = "") 
     for line in (answer or "").splitlines():
         labels = [int(n) for n in _LABEL.findall(line)]
         cited = [sources.get(n, "") for n in labels] if labels else [t for t in sources.values() if t]
-        for quote in (q.strip() for q in _QUOTED.findall(line) if q.strip()):
+        for quote in (m.group(1).strip() for m in _quoted(line)):
             if any(_found_in(quote, t) for t in cited) or (not labels and question and _found_in(quote, question, exact=False)):
                 continue
             words = re.findall(r"\w+", quote.casefold())
@@ -657,6 +688,7 @@ EXCEPTION_REASON = ("A clause this reply rests on has an exception that was not 
 CONFLICT_REASON = ("Two design papers contradict each other and an engineer has to decide which one stands: see the notes for the engineer. Correct the letter if "
                    "needed, then take the note out.")
 SMALL_AI_REASON = "This reply was written by the earlier, smaller AI and may answer another question: have Claude write it again, or write it yourself."
+WORKING_NOTES_REASON = "This is an old reply with working notes inside the letter: have Claude write it again, or write it yourself."
 SETTLE_REASON = "COMPANY has a point of its own to settle before this letter goes: see the notes for the engineer, then take the note out."
 #: A check that did not finish is no check passed (independent audit, 23 Dec 2026: this note alone held nothing).
 RULE_NOT_RUN_REASON = ("The check that each contract rule fits this case did not finish, so nothing is shown yet: press Write the reply again, or look at "
@@ -749,10 +781,12 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
-    from .technical_query_approval import small_ai
+    from .technical_query_approval import small_ai, working_notes
 
     if small_ai(draft):
         out.append(SMALL_AI_REASON)
+    if working_notes(draft):
+        out.append(WORKING_NOTES_REASON)
     # an AI's cost / schedule position with no source of its own stays in its reply (highlighted) and holds approval by itself
     from .technical_query_checked import ai_cost_open, without_checked
 
@@ -829,7 +863,9 @@ def checked_reply(
     # position on cost and schedule must be in the reply text, not only beside it); it is found here only to be said beside the reply,
     # and the letter view highlights it (`technical_query_letter`); code never moves, writes or decides it
     reply = RC.drop_cost_standin(reply)
-    cost = RC.split_unsourced_cost(reply)[1]
+    from .technical_query_reply_format import letter_part
+
+    cost = RC.split_unsourced_cost(letter_part(reply))[1]  # the letter's own words; the notes weigh cost and time for the engineer and never leave
     cited = RC.cited_in(reply + "\n" + (proposed or ""), result.get("cited") or [])
     # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
     reply = RC.drop_hollow_citations(reply)
@@ -848,14 +884,14 @@ def checked_reply(
     citations = citations_of(result, passages)
     if citations is None:
         return result, None, advice, None
-    if unsupported_quotes(reply, seen_sources(result), question):
+    if (unsupported_quotes(reply, seen_sources(result), question) and not (label_quotes and label_reply_quotes(reply, result, question)[1]["not_found"] == 0)):
         # its quotes' masked shapes and near-miss kinds are logged, no text (7 Dec 2026)
         log.warning("draft with a false quote (%s): %s", "labelled" if label_quotes else "written again",
                     false_quote_kinds(reply, seen_sources(result), question))  # fmt: skip
         if not label_quotes:  # the caller writes it again once (FALSE_QUOTE_RETRIES)
             return result, citations, advice, FALSE_QUOTE
         # kept, labelled point by point (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft was refused for it)
-        reply, counts = label_false_quotes(reply, seen_sources(result), question)
+        reply, counts = label_reply_quotes(reply, result, question)
         result = {**result, "answer": reply, "quote_check": counts}
     labels: list[str] = []
     if RC.first_person(reply):
@@ -1167,21 +1203,40 @@ def refresh(
     return True
 
 
+def _reopenable(item: dict[str, Any]) -> bool:
+    from .technical_query_word_import import is_import
+
+    drafts = item.get("drafts") or []
+    return item.get("status") == "awaiting_review" and bool(drafts) and bool(drafts[-1].get("model")) and not is_import(drafts[-1])
+
+
 def reopen(item: dict[str, Any]) -> bool:
     """A query awaiting review on a MODEL-written draft goes back to drafting, so a new draft (or new evidence) can replace it; one on an
     engineer's own typed draft, or decided, is left as it is. True when it was reopened."""
     from . import technical_queries as tq
 
-    drafts = item.get("drafts") or []
-    from .technical_query_word_import import is_import
-
-    if item["status"] != "awaiting_review" or not drafts or not drafts[-1].get("model") or is_import(drafts[-1]):
+    if not _reopenable(item):
         return False  # a corrected Word reply is changed by a person only: by hand, or by loading a newer file
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting',updated_at=? WHERE id=? AND status='awaiting_review'",
                      (tq.now(), item["id"]))  # fmt: skip
     item["status"] = "drafting"
     return True
+
+
+#: a reply a person corrected is replaced only after a person sent it back; an approved one only after its approval was taken back
+CORRECTED_REPLY_STAYS = ('A person corrected this reply, so the AI does not write over it. Press "Send back with a note" first, then "Write the reply again". '
+                         "The corrected reply stays in the history.")
+APPROVED_REPLY_STAYS = ('This reply is approved, so the AI does not write over it. Press "Take back the approval to correct the reply" first. '
+                        "The approved reply stays in the history.")
+
+
+def keeps_its_reply(item: dict[str, Any]) -> str | None:
+    """Why a newly written reply could not be stored on this query, in words that say what to press; None when it could. Asked before the
+    writing starts (25 Dec 2026: the AI wrote for eight minutes and only then heard that the reply was not taken)."""
+    if item.get("status") == "approved":
+        return APPROVED_REPLY_STAYS
+    return CORRECTED_REPLY_STAYS if item.get("status") == "awaiting_review" and item.get("drafts") and not _reopenable(item) else None
 
 
 def reopen_for_new_draft(query_id: str, user_id, is_admin: bool, unrestricted: bool) -> bool:
@@ -1291,7 +1346,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .technical_query_rulings import MARK_START as RULING_MARK_START
     from .technical_query_unsupported import MARK_START as KEPT_OUT_MARK_START
 
-    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, CLAUSE_MARK_START,
+    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.COST_KEPT_MARK, RC.OLD_COST_KEPT_MARK, CLAUSE_MARK_START,
               DESIGN_MARK_START, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS, RULING_MARK_START,
               REVISION_MARK_START, KEPT_OUT_MARK_START, CHECKED, EDITED)  # fmt: skip
@@ -1474,9 +1529,9 @@ def unanswered_mark(answer: str, question: str) -> str | None:
     if not missing:
         return None
     if len(missing) == len(items):
-        return "The reply does not say which of the numbered questions it answers. Check each one by hand."
+        return "Look whether each numbered question is answered: the reply does not number its answers."
     plural = len(missing) > 1
-    return f"The reply does not answer question{'s' if plural else ''} {', '.join(map(str, missing))}. Check {'them' if plural else 'it'} by hand."
+    return f"Look whether question{'s' if plural else ''} {', '.join(map(str, missing))} {'are' if plural else 'is'} answered. The app only compares words and found no match."
 
 
 def items_of_question(question: str) -> list[str]:

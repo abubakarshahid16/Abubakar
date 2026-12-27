@@ -364,6 +364,8 @@ export interface StandardSummary {
   held_for_confirmation?: boolean | null;
   /** What the paper itself is, in the Documents page's own words: a paper used as a standard can be a company procedure. */
   kind?: string | null;
+  /** A drawing, or a form for one kind of equipment, of a set of standards; empty for a standard to read. */
+  set_kind?: string | null;
 }
 
 export interface StandardExtraction {
@@ -1385,6 +1387,8 @@ export interface ChatEvidenceSection {
   line: number;
   /** SHA-256 of that line, normalised as the screen reads it */
   anchor: string;
+  /** the part's last line; not kept by answers written before 25 Dec 2026 */
+  until?: number | null;
 }
 
 export interface ChatEvidenceLabels {
@@ -1549,6 +1553,7 @@ export interface ChatPresentation {
   /** The in-app assistant: a question about the technical queries themselves, counted by code (`chat_queries`), with what each link needs. */
   query_records?: QueryRecords | null;
   /** The side panel's analyst (`chat_analyst`): what the records and papers mean together; quotes, counts and numbers checked by code. */
+  quick?: QuickRecords | null;
   analysis?: Analysis | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
@@ -1885,6 +1890,8 @@ export interface AnalysisSummaryResult {
   /** #633: documents the question NAMED that could not be read; the answer
    *  did not examine them. */
   named_documents_not_read?: string[];
+  /** The short answer when Claude opened the papers itself, as on the Chat page; `summary` is null then. */
+  analysis?: Analysis | null;
   /** Null when synthesis did not run or was refused. Null renders as NOTHING -
    *  never an empty prose block. */
   summary: string | null;
@@ -2617,6 +2624,8 @@ export interface CorpusMetrics {
   documents: number;
   /** WP008: merged PDFs split into their documents, kept as the original; not in `documents` nor `pages_declared` */
   merged_files_kept?: number;
+  /** a paper held twice counts once: its copies, kept and set aside; not in any number here */
+  copies_set_aside?: number;
   by_status: Partial<Record<DocStatus, number>>;
   /** from the PDF manifest */
   pages_declared: number;
@@ -3370,21 +3379,43 @@ export interface AssistantBrief {
   first_ask: string | null;
   note: string | null;
   boundary: string | null;
+  /** why `first` comes first */
+  first_why?: string | null;
+  first_late?: boolean;
+  /** what waits next, in one line each */
+  also?: { text: string; ask: string; late: boolean }[];
+  /** what is new since the person's last visit; empty: nothing; null: that visit is not known */
+  changes?: string[] | null;
+  /** questions that fit the page and the records of now */
+  asks?: string[];
+  /** the state of the page the person is on, or of the paper they have open */
+  here?: { title: string; head: string; points: { text: string; to: string | null }[] } | null;
 }
 
 export interface AnalysisEvidence { n: number; name: string; quote: string; found: boolean; document_id?: string; page?: number | null; clause?: string; question?: { id: string; ref: string }; /** which words of a contractor question: only "asks" proves anything */ where?: "" | "asks" | "draft" | "record" }
 
 export interface Analysis {
   headline: string;
-  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; on_record: number }[];
+  cards: { title: string; text: string; tag: string; tone: "risk" | "info" | "quiet"; questions: { id: string; ref: string; /** where it stands, by the app's own rows */ status?: string }[]; proven: boolean; /** the evidence it rests on, by its n */ sources?: number[]; /** a summary of several papers: the one this card is about */ paper?: { document_id: string; name: string }; on_record: number }[];
   why: string;
-  decide: { what: string; who: string };
+  /** one recommended step; `then`: what follows it */
+  decide: { what: string; who: string; by?: string; why?: string; then?: string };
   against: string;
   limits: string;
   chart: { title: string; parts: { label: string; count: number; /** "1 approved, 1 awaiting approval" */ stand?: string }[] } | null;
   evidence: AnalysisEvidence[];
+  /** what to watch across several papers read together */
+  watch?: { text: string; sources: number[]; proven: boolean }[];
+  /** the papers a person ticked, or a summary is about: pages opened, counted by code; `told`: false when the summary has no card for it */
+  read?: { document_id: string; name: string; pages: number; of: number | null; told?: boolean }[];
+  /** ticked papers that may not be read for this answer (never named) */
+  left_out?: number;
+  /** corrections people gave to earlier answers, that the AI had for this one */
+  lessons?: { id: number; said: string; day: string }[];
   /** numbers in the answer that code found nowhere */
   unchecked: string[];
+  /** Sums the app did again, only with numbers from the opened pages. */
+  sums?: { result: string; sum: string; gives: string }[];
   /** stated numbers of questions that match no list of questions the answer names */
   uncounted?: string[];
   /** the app's own rule, shown when the answer speaks of approving or sending */
@@ -3395,6 +3426,13 @@ export interface Analysis {
   /** every question any sentence or list of the answer names: its short number and id */
   names?: Record<string, string>;
   seconds: number; papers: number; pages: number; questions: number; closed: number; drafts_out?: number;
+}
+
+/** A question the app knows whole, answered at once by code (`chat_quick.py`). */
+export interface QuickRecords {
+  parts: { head: string; points: { text: string; to: string | null }[] }[];
+  next: { label: string; ask: string; note: string | null } | null;
+  how: string[];
 }
 
 export interface QueryRecords {

@@ -28,6 +28,22 @@ _POLITE = re.compile(
     re.IGNORECASE,
 )
 _LABEL = re.compile(r"^about .{0,300}?, the contractor asks for the following:?\s*$|^the contractor asks for the following:?\s*$", re.IGNORECASE)
+_LEAD = re.compile(r"\s*about\s+(.{1,300}?),\s+the contractor asks for the following", re.IGNORECASE)
+#: The name of the form or the mail, not of what it asks ("Technical query", "Conflict Finding Clarification form").
+_KIND = re.compile(r"(?:\W|\d|_|\b(?:the|a|for|of|new|technical|quer(?:y|ies)|questions?|conflicts?|finding|clarifications?|requests?|information|forms?|tq|cfc|rfi|iq|from|contractor)\b)*", re.IGNORECASE)
+#: A project's code alone: a number and short all-capital parts.
+_CODE = re.compile(r"[\W_]*\d{3,}(?:[-_][A-Z0-9]{1,5})*[\W_]*")
+#: A page's own heading that ran into the text ("AB001CD24 90000-PRM-0002 Page 2 of 2 Company General Use"): at a line's start, or with its mark.
+_PAGE_HEAD = re.compile(
+    r"(?:(?<!\S)(?:[A-Z0-9][\w-]*\d[\w-]*\s+){1,4}Page\s+\d+\s+of\s+\d+\s+Company\s+General\s+Use|^[ \t]*(?:[A-Z0-9][\w-]*\d[\w-]*\s+){1,4}Page\s+\d+\s+of\s+\d+(?!\s+(?:is|are|was|were)\b)|\bPage\s+\d+\s+of\s+\d+\s+Company\s+General\s+Use|^\s*Page\s+\d+\s+of\s+\d+)"
+    r"(?:\s+QUESTION\b)?\s*",
+    re.MULTILINE,
+)
+_OPENING = re.compile(
+    r"^(?:(?:the\s+)?(?:contractor|consultant)\s+(?:(?:hereby|therefore|respectfully|kindly)\s+)*(?:asks?|requests?)\s+(?:to\s+)?(?:(?:the\s+)?company(?:['\u2019\u00b4]s)?\s+)?(?:to\s+)?"
+    r"|(?:the\s+)?company\s+(?:is\s+(?:(?:kindly|therefore)\s+)*requested\s+)?to\s+)(?:kindly\s+)?(?!(?:if|that|whether)\b)",
+    re.IGNORECASE,
+)
 
 #: An e-signature service's stamp on a page, its id included: never what a query asks. The id is letters and digits in groups, or one long code.
 _E_SIGN = re.compile(
@@ -99,14 +115,39 @@ def of_question(question: str | None) -> str | None:
     return said[0].upper() + said[1:]
 
 
+def _bare(text: str) -> bool:
+    """Only numbers and a project's code, with or without a query number ("FW: 90000-ABC-XYZ-PKG-3")."""
+    left = _QUERY_REF.sub(" ", _FILE_END.sub(" ", _MAIL.sub("", text)))
+    return only_a_number(text) or bool(_CODE.fullmatch(left))
+
+
+def _own_name(question: str | None) -> str | None:
+    """The form's own title, kept in the lead-in of its question ("About Pump seal size, the contractor asks for the following:")."""
+    found = _LEAD.match(str(question or ""))
+    name = _FILE_END.sub(" ", _MAIL.sub("", found[1])).replace("_", " ").strip() if found else ""
+    if not name or _bare(name) or _KIND.fullmatch(name):
+        return None
+    if " " not in name:  # a file's name ("Pump-seal-size")
+        name = name.replace("-", " ")
+    name = " ".join(name.split())
+    return name[0].upper() + name[1:]
+
+
+def _plain(said: str | None) -> str | None:
+    """A request as a title: without the polite opening, in the forms seen live."""
+    left = _OPENING.sub("", re.sub(r"^(?:\d{1,2}[.)]\s+)+", "", said or "")).strip()
+    return left[0].upper() + left[1:] if _WORD.search(left) else said
+
+
 def line(item: dict[str, Any]) -> str | None:
     """The line for one query the caller has already been cleared for; None when its own subject says what it is about."""
     title = str(item.get("title_short") or "").strip()  # often the file name itself ("TQ-00012 - 90000-ABC-TQ-00012.pdf")
-    if (title and not only_a_number(title)) or not only_a_number(item.get("subject")):
+    if (title and not _bare(title)) or not _bare(str(item.get("subject") or "")):
         return None
-    # the engineer's own wording first, in the order the evidence search uses
-    asks = (item.get(k) for k in ("confirmed_question", "edited_question", "proposed_question", "extracted_question"))
-    return next((said for ask in asks if (said := of_question(ask))), None)
+    # the engineer's own wording first, in the order the evidence search uses; the form's own title says it best (walk of 25 Dec 2026: "Confirm
+    # our understanding" stood for a question whose form is titled)
+    asks = [item.get(k) for k in ("confirmed_question", "edited_question", "proposed_question", "extracted_question")]
+    return next((name for ask in asks if (name := _own_name(ask))), None) or next((_plain(said) for ask in asks if (said := of_question(_PAGE_HEAD.sub("\n\n", str(ask or ""))))), None)
 
 
 def lines(rows: list[dict[str, Any]], readable: frozenset[str] | None) -> dict[str, str]:

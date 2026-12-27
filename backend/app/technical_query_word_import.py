@@ -460,7 +460,7 @@ REVIEW_BODY = (
     "corrections in the attached {file}.\n\nRegards\n"
 )
 NO_ADDRESS = "No address is set. Write the reviewing engineer's address in your mail program."
-LOCKED = "The app does not send this e-mail: sending is switched off until the owner approves it. Download it, write the address, check it and send it from your mail program."
+LOCKED = "The app does not send this file. Download it, write the address, check it and send it from your mail program."
 
 
 def _message_of(item: dict[str, Any], attachment_id: str | None) -> dict[str, Any]:

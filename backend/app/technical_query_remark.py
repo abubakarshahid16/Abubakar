@@ -22,7 +22,7 @@ TASK = """THE PRESENT REPLY, which COMPANY's engineer has read:
 THE ENGINEER'S REMARK ON IT:
 {remark}
 
-Write the whole reply again with this remark. Keep every decision and sentence the remark does not touch. Open the pages again that you cite. Where a page says otherwise than the remark, follow the page and say so in the first note, in a line that begins with "Decide first:". Its source marks are taken out above: number and list your sources afresh."""
+Write the whole reply again with this remark. Keep every decision and sentence the remark does not touch. Open the pages again that you cite. Where a page says otherwise than the remark, follow the page and say so in the first note, in a line that begins with "Decide first:". Its source marks are taken out above: number and list your sources afresh. In the notes, speak of "the engineer's remark", never of "your remark"."""
 ALONE = """THE ENGINEER'S REMARK for this reply:
 {remark}
 
@@ -93,7 +93,10 @@ def task(item: dict[str, Any], gate, user_id: str | None = None) -> tuple[str, f
     none: frozenset[str] = frozenset()
     if not may(item) or (remark := of(item)) is None:
         return "", none, none
-    papers = rests_on(latest := _latest(item))
+    from .technical_query_approval import working_notes
+
+    latest = _latest(item)
+    papers = None if working_notes(latest) else rests_on(latest)  # an old letter with working notes in it is no pattern for the new one
     if papers is None or gate(papers[0]) != papers[0]:
         own = of(item, user_id) if user_id else None
         return (ALONE.format(remark=own) if own else ""), none, none

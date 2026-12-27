@@ -208,7 +208,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
       {NEW_LOOK ? (
         // the new look (owner): the page title is the menu's name; the purpose is one fold away, the work comes first
         <div>
-          <PageHeader title="AI Submittal Review" titleId="submittals-landing-title" lead="Check one contractor document against the standards that apply. An engineer signs before the contractor sees anything." />
+          <PageHeader title="AI Submittal Review" titleId="submittals-landing-title" lead="Check one contractor document against the standards that apply. It is a help, not for decisions yet: an engineer checks every point and signs before the contractor sees anything." />
           <InfoFold title="What a review does" className="mt-2">
             <p>{PURPOSE}</p>
             <p className="mt-1">{REVIEW_EACH_LINE}</p>

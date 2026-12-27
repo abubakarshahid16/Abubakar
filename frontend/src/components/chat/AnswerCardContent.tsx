@@ -1,4 +1,4 @@
-import type { Analysis, AnswerPassage, Answerability, ChatEvidenceSection, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, QueryRecords, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
+import type { Analysis, AnswerPassage, Answerability, ChatEvidenceSection, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, QueryRecords, QuickRecords, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
 import { WAITING_FOR_CLAUDE_APP } from "../../claudeApp";
 import { PassageLocation } from "./EvidencePanel";
 import { Button } from "../kit/Kit";
@@ -51,6 +51,7 @@ export interface AnswerView {
   query_records?: QueryRecords | null;
   /** The side panel's analyst (`chat_analyst`). */
   analysis?: Analysis | null;
+  quick?: QuickRecords | null;
 }
 
 /**
@@ -112,6 +113,7 @@ export function viewFromMessage(m: Message): AnswerView {
     withheld: p.withheld === true,
     comparison: p.comparison ?? null,
     query_records: m.query_records ?? p.query_records ?? null,
+    quick: m.quick ?? p.quick ?? null,
     analysis: m.analysis ?? p.analysis ?? null,
     visual_checks: m.visual_checks ?? p.visual_checks ?? [],
     evidence_sections: m.verification?.evidence_labels?.sections ?? [],
@@ -376,10 +378,10 @@ export function UpgradeFailureNotice({ failure }: { failure: UpgradeFailure }) {
         className="mt-2 rounded-[var(--radius-sm)] border border-warn-500/50 bg-warn-500/10 px-2.5 py-2"
       >
         <p className="text-xs font-semibold text-warn-500">
-          The plain-language version could not be produced — Claude did not answer
+          The plain-language version could not be produced — the AI did not answer
         </p>
         <p className="mt-1 text-xs text-slateish-300">
-          {asSentence(failure.reason ?? "The Claude call failed")} The quoted answer above still stands. Only the plain-language version needs the AI. Try again when the Claude app is open.
+          {asSentence(failure.reason ?? "The AI call failed")} The quoted answer above still stands. Only the plain-language version needs the AI. Try again when the AI is connected.
         </p>
       </div>
     );
@@ -391,10 +393,10 @@ export function UpgradeFailureNotice({ failure }: { failure: UpgradeFailure }) {
         className="mt-2 rounded-[var(--radius-sm)] border border-warn-500/50 bg-warn-500/10 px-2.5 py-2"
       >
         <p className="text-xs font-semibold text-warn-500">
-          Waiting for the Claude app: the plain-language version is not written yet
+          Waiting for the AI: the plain-language version is not written yet
         </p>
         <p className="mt-1 text-xs text-slateish-300">
-          {asSentence(failure.reason ?? WAITING_FOR_CLAUDE_APP)} The problem is the connection, not your question. The quoted answer above still stands. Open the Claude app on this computer and try again.
+          {asSentence(failure.reason ?? WAITING_FOR_CLAUDE_APP)} The problem is the connection, not your question. The quoted answer above still stands. Connect the AI and try again.
         </p>
       </div>
     );

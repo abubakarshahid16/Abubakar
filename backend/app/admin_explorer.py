@@ -80,7 +80,9 @@ def mask_row(columns: list[str], row: list) -> list:
 #: How long a table's row count is reused by the table list (seconds). The list counted every table on every call: 3.6 s on
 #: a copy with large tables. The names are always read fresh; only the counts are up to this old. `table_info` (one table,
 #: opened on purpose) always counts fresh.
-COUNT_CACHE_SECONDS = 30.0
+#: Ten minutes, not half of one: with 6,000 papers a full count reads the disk for 8 to 11 seconds, and every opening of the page began
+#: it anew while other pages waited for the same disk (25 Dec 2026).
+COUNT_CACHE_SECONDS = 600.0
 _COUNT_CACHE: dict[tuple[str, str], tuple[float, int]] = {}
 
 

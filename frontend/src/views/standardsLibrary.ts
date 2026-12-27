@@ -13,12 +13,18 @@ const FAMILY_LIST = [
   { family: "KJO", about: "" }, { family: "TMD", about: "" }, { family: "CBD", about: "" }, { family: "Marine instructions", about: "", words: "marine[ _-]+instructions?" },
   { family: "HCIS", about: "safety and security directives", words: "hcis|saf[ _-]*\\d{2}|sec[-_]\\d{2}" },
   { family: "Environmental regulations", about: "", words: "executive[ _-]+regulations?|kepa|ncec" },
-  { family: "API", about: "" }, { family: "ASME", about: "" }, { family: "ASTM", about: "" }, { family: "ISO", about: "" }, { family: "NACE", about: "" },
-  { family: "AWS", about: "" }, { family: "IEC", about: "" }, { family: "IEEE", about: "" }, { family: "NFPA", about: "" },
+  { family: "API", about: "oil and gas equipment" }, { family: "ASME", about: "pressure vessels and piping" }, { family: "ASTM", about: "materials and their tests" }, { family: "ISO", about: "international standards" }, { family: "NACE", about: "corrosion" },
+  { family: "AWS", about: "welding" }, { family: "IEC", about: "electrical equipment" }, { family: "IEEE", about: "electrical systems" }, { family: "NFPA", about: "fire safety" },
 ] as const;
-export type Family = (typeof FAMILY_LIST)[number]["family"] | "Other";
-export const FAMILIES: readonly Family[] = [...FAMILY_LIST.map((f) => f.family), "Other"];
-export const familyAbout = (family: Family): string => FAMILY_LIST.find((f) => f.family === family)?.about ?? "";
+/** Papers that come with the standards in their thousands and are no text to read: they stand after every standard. */
+const SET_LIST = [
+  { family: "Standard drawings", about: "how a detail is built" },
+  { family: "Inspection and submittal forms", about: "what to inspect, or to send in, for one kind of equipment" },
+] as const;
+export type Family = (typeof FAMILY_LIST)[number]["family"] | (typeof SET_LIST)[number]["family"] | "Other";
+const SETS: readonly Family[] = SET_LIST.map((f) => f.family);
+export const FAMILIES: readonly Family[] = [...FAMILY_LIST.map((f) => f.family), "Other", ...SETS];
+export const familyAbout = (family: Family): string => [...FAMILY_LIST, ...SET_LIST].find((f) => f.family === family)?.about ?? "";
 
 const FAMILY_WORDS: ReadonlyArray<readonly [Family, RegExp]> = FAMILY_LIST.map((f) => [
   f.family, new RegExp(`(^|[^a-z])(${"words" in f ? f.words : f.family})([^a-z]|$)`, "i"),
@@ -35,7 +41,8 @@ function familyIn(text: string): Family | null {
 }
 
 /** The family of a standard: read from its stored NUMBER first, then its title, then its file name. "Other" when none says. */
-export function familyOf(s: Pick<StandardSummary, "document_number" | "filename" | "title">): Family {
+export function familyOf(s: Pick<StandardSummary, "document_number" | "filename" | "title" | "set_kind">): Family {
+  if (s.set_kind) return s.set_kind.endsWith("drawing") ? "Standard drawings" : "Inspection and submittal forms";
   for (const text of [s.document_number, s.title, s.filename]) {
     if (!text) continue;
     const family = familyIn(text);
@@ -85,15 +92,23 @@ export function kindsLine(rows: readonly StandardSummary[]): string | null {
 
 export interface FamilyGroup { family: Family; rows: StandardSummary[] }
 
+/** How many of these are standards to read, and how many drawings and forms ("1,204 standards, 3,310 drawings and forms"). */
+export function setsLine(rows: readonly StandardSummary[]): string | null {
+  const sets = rows.filter((r) => r.set_kind).length;
+  return sets === 0 ? null : `${(rows.length - sets).toLocaleString("en-US")} standards, ${sets.toLocaleString("en-US")} drawings and forms`;
+}
+
 /** Groups in the fixed order of FAMILIES; empty groups are left out; rows sorted by name inside a group. `asGiven`: the rows stand best
- *  match first and stay so, and the family of the best one comes first. */
+ *  match first and stay so, and the family of the best one comes first, before papers of no known family. */
 export function groupByFamily(rows: readonly StandardSummary[], asGiven = false): FamilyGroup[] {
   const by = new Map<Family, StandardSummary[]>();
   for (const row of rows) {
     const family = familyOf(row);
     by.set(family, [...(by.get(family) ?? []), row]);
   }
-  if (asGiven) return [...by].map(([family, found]) => ({ family, rows: found }));
+  // papers of no known family, then drawings and forms, come after the standards: a general guide never hides the standard on the subject
+  const after = (f: Family) => (SETS.includes(f) ? 2 : f === "Other" ? 1 : 0);
+  if (asGiven) return [...by].map(([family, found]) => ({ family, rows: found })).sort((a, b) => after(a.family) - after(b.family));
   return FAMILIES.filter((f) => by.has(f)).map((family) => ({
     family,
     rows: [...(by.get(family) ?? [])].sort((a, b) =>

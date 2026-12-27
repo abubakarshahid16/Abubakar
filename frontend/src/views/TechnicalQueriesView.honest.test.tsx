@@ -9,7 +9,7 @@ import { itemSourcesLine, plainStatus, queryHeadline, splitDrafts, statusNote, d
 import { inboxOf, statusWords } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
-  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
+  saveQuestion: vi.fn(), classifyEvidence: vi.fn(), keepAndReject: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
   assignees: vi.fn(), routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(),
   gmailLabels: vi.fn(), activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(),
 }));
@@ -137,8 +137,8 @@ describe("honest words", () => {
     expect(splitDrafts([])).toEqual({ current: null, earlier: [] });
   });
   it("a reply that leaves requests unanswered is never a plain tick", () => {
-    const q = { status: "awaiting_review", drafts: [{ citations_json: '[{"evidence_id":"e1"}]' }], evidence: [{}], ready: { draft: "ready", draft_fresh: true, marks: ["The reply does not answer questions 2, 3. Check them by hand."] } };
-    expect(querySteps(q, ASK)[2]).toEqual({ label: "Reply written: check by hand that every request is answered", state: "warn" });
+    const q = { status: "awaiting_review", drafts: [{ citations_json: '[{"evidence_id":"e1"}]' }], evidence: [{}], ready: { draft: "ready", draft_fresh: true, marks: ["Look whether questions 2, 3 are answered. The app only compares words and found no match."] } };
+    expect(querySteps(q, ASK)[2]).toEqual({ label: "Reply written: look whether every request is answered", state: "warn" });
     expect(querySteps({ ...q, ready: { ...q.ready, marks: [] } }, ASK)[2].state).toBe("done");
     expect(querySteps({ ...q, status: "approved" }, ASK)[2]).toEqual({ label: "Reply written", state: "done" }); // a person approved it
   });

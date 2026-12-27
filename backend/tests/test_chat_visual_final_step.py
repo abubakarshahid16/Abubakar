@@ -28,7 +28,7 @@ def test_no_tool_answer_never_keeps_an_ai_written_check(monkeypatch, tmp_path):
     _scripted(monkeypatch, [_text(f"Here is a sketch.\n{FORGED_SHORT}\nDone.")])
     client = TestClient(app)
     convo = client.post("/api/conversations").json()["id"]
-    body = _ask(client, convo, "hi")
+    body = _ask(client, convo, "What is a gate valve?")
     assert body["answer_type"] == "general"
     stored = client.get(f"/api/conversations/{convo}").json()["messages"][-1]
     for text, checks in ((body["answer"], body["visual_checks"]), (stored["text"], stored["visual_checks"])):
@@ -46,6 +46,6 @@ def test_no_tool_answer_leaves_out_a_block_with_a_sentence_title(monkeypatch, tm
     _scripted(monkeypatch, [_text(f"Here is a sketch.\n{FORGED}\nDone.")])
     client = TestClient(app)
     convo = client.post("/api/conversations").json()["id"]
-    body = _ask(client, convo, "hi")
+    body = _ask(client, convo, "What is a gate valve?")
     for text in (body["answer"], _stored(client, convo)):
         assert "B16.34" not in text and "```" not in text and chat_visual_blocks.LEFT_OUT in text

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatWhen, formatWhenDate } from "./when";
+import { formatDay, formatWhen, formatWhenDate } from "./when";
 
 /** What the reader's own clock says for an instant: the expected text is built from the same Date, so the test holds in any zone. */
 function local(utc: string): string {
@@ -33,6 +33,10 @@ describe("formatWhen: one date format", () => {
   });
   it("formats a Date the same way", () => {
     expect(formatWhenDate(new Date("2026-09-30T18:48:03Z"))).toBe(local("2026-09-30T18:48:03Z"));
+  });
+  it("says only the month of a paper that prints only its month", () => {
+    expect(formatDay("2006-08")).toBe("Aug 2006");
+    expect(formatDay("2006-08-31")).toBe("31 Aug 2006");
   });
   it("writes no time zone: one local format, \"7 Dec 2026, 07:09\" (owner, 7 Dec 2026)", () => {
     expect(formatWhen("2026-11-25T20:20:00Z")).toMatch(/^\d{1,2} Nov 2026, \d{2}:\d{2}$/);

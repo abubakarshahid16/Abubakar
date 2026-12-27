@@ -22,7 +22,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import technical_query_records
+from . import technical_query_hold, technical_query_records
 from .chat_gantt import _MONTH, _MONTHS
 from .db import connect
 
@@ -124,9 +124,9 @@ def delivery_status(query_row: dict[str, Any], latest_draft: dict[str, Any] | No
         return APPROVED
     if not latest_draft:
         return IN_PROGRESS
-    from .technical_query_approval import small_ai
+    from .technical_query_approval import old_reply
 
-    return AWAITING if status == "awaiting_review" and not small_ai(latest_draft) else DRAFT
+    return AWAITING if status == "awaiting_review" and not old_reply(latest_draft) else DRAFT
 
 
 def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> str:
@@ -141,7 +141,7 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
     if status == AWAITING:
         return "Read the reply and check it"
     if stored == "awaiting_review":
-        return "Write this reply again with Claude"
+        return "Have this reply written again"
     if stored == "changes_requested":
         return "Correct the reply"
     if query_row.get("waiting_on_person"):
@@ -150,6 +150,12 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
         return "Confirm the deadline"
     return "Wait for the new reply" if status == DRAFT else "Wait for the draft"
 
+
+#: An approved reply beside COMPANY's own text in the form (owner, 25 Dec 2026: eleven of seventeen "ready" replies had one, ten differed on cost or time).
+COMPARE_FIRST = "Compare it with COMPANY's text in the form"
+
+#: Approved, and its e-mail is held for another reason: the opened page says which.
+ON_HOLD = "Open it and see why its e-mail waits"
 
 #: What a person does with a reply that is recorded outside the app.
 _RECORD_ACTION = {
@@ -555,9 +561,11 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             )
         else:
             files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
+    from .technical_query_approval import WORKING_NOTE
+
     drafts = {
         d["query_id"]: dict(d)
-        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version FROM query_drafts WHERE query_id IN {among} ORDER BY version", (ids,))  # the newest stays
+        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
     }
     for s in conn.execute(f"SELECT query_id, draft_id, state, is_test, created_at FROM query_sends WHERE query_id IN {among}", (ids,)):
         sends[s["query_id"]].append(dict(s))
@@ -565,6 +573,9 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
     if read:
         _read_later(sorted(unread))
     now = today()
+    looked = defaultdict(list)
+    for e in conn.execute(f"SELECT query_id, event, detail FROM query_events WHERE event IN (?,?,?) AND query_id IN {among} ORDER BY id", (technical_query_records.LOOKED_EVENT, technical_query_hold.HELD_EVENT, technical_query_hold.SETTLED_EVENT, ids)):
+        looked[e["query_id"]].append(dict(e))
     out = {}
     for row in rows:
         key = row["id"]
@@ -577,6 +588,11 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         known = technical_query_records.of(row, saudi_day(last[1]) if last and any(m["provider"] != "library" for m in mails[key]) else None) if status not in DONE else None
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
+        # approved, but COMPANY's own text stands in the form and nobody has said yet which of the two goes out: not ready to send
+        beside = {**row, "drafts": [drafts.get(key) or {}], "events": looked[key]}
+        recorded = status == APPROVED and technical_query_records.email_hold(beside) is not None
+        compare = recorded and (technical_query_records.for_email(row) or {}).get("state") == technical_query_records.COMPANY_TEXT
+        held = status == APPROVED and not compare and (recorded or technical_query_hold.why(beside) is not None)  # the same holds as the opened page's e-mail
         deadline = _deadline(row, files[key], confirmed.get(key), waiting=key in waiting, hidden=key in hidden)
         # only a date nobody doubts is counted, and only while an answer is owed
         counts = deadline["date"] and deadline["state"] in ("confirmed", "form") and status not in (*DONE, ON_RECORD)
@@ -591,8 +607,10 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": _RECORD_ACTION[known["state"]] if known else next_action(row, status, deadline["state"]),
+            "next_action": COMPARE_FIRST if compare else ON_HOLD if held else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
             "on_record": known,
+            "compare_first": compare,
+            "on_hold": held,
             "test": technical_query_records.is_test(row),
         }
     return out

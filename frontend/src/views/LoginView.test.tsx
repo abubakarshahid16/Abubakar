@@ -53,7 +53,7 @@ describe("LoginView: offline", () => {
   it("connected: false never calls onLogin and shows the offline message", async () => {
     const { onLogin, text } = await attempt({ ok: true }, false);
     expect(onLogin).not.toHaveBeenCalled();
-    expect(text).toMatch(/backend is not running/i);
+    expect(text).toMatch(/app is not answering/i);
     expect(text).toMatch(/not a password problem/i);
   });
 });
@@ -94,6 +94,7 @@ describe("LoginView: password reset", () => {
     const user = userEvent.setup();
     render(<LoginView onLogin={vi.fn()} onResetPassword={onResetPassword} connected />);
     await user.click(screen.getByRole("button", { name: "Set or reset password" }));
+    expect(screen.getByLabelText("One-time reset code")).toHaveFocus();
     await user.type(screen.getByLabelText("One-time reset code"), "t".repeat(43));
     await user.type(screen.getByLabelText("New password"), "Cedar#Orbit-42-Glass");
     await user.type(screen.getByLabelText("Confirm new password"), "Cedar#Orbit-42-Glass");
@@ -160,7 +161,7 @@ describe("RoleBadge", () => {
     expect(roleWords("document_controller")).toBe("Document controller");
     const me: Me = { id: "u2", email: "b@example.test", display_name: "Invented Person", roles: ["IT", "admin", "technical_query_reviewer"] };
     const { container } = render(<RoleBadge me={me} onLogout={vi.fn()} />);
-    expect([...container.querySelectorAll(".kit-tag")].map((t) => t.textContent)).toEqual(["IT", "Administrator", "Query reviewer"]);
+    expect(container.textContent).toContain("IT, Administrator, Query reviewer");
     expect(container.textContent).not.toMatch(/_|TECHNICAL|ADMIN/);
   });
 });

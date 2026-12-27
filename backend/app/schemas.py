@@ -655,6 +655,9 @@ class StandardSummary(BaseModel):
     kind: str | None = Field(
         None, description="what the paper itself is, in the Documents page's own words: a paper used as a standard can be a company "
                           "procedure. null on a list that does not say")
+    set_kind: str | None = Field(
+        None, description="a drawing, or a form for one kind of equipment, of a set of standards; null for a standard to read, and on a list "
+                          "that does not say")
     shown_title: str | None = Field(
         None, description="the title read from its own cover or file name when none is stored (shown only, never stored). null when "
                           "neither states one, or on a list that does not say")
@@ -1738,6 +1741,8 @@ class Me(BaseModel):
     display_name: str
     roles: list[str]
     session_expired_notice: bool = False  # a display switch, not a grant
+    #: The system owner: the only one who sees the engine and says who is an administrator (`system_owner`).
+    is_system_owner: bool = False
 
 
 class AuthStatus(BaseModel):
@@ -1855,6 +1860,10 @@ class AnalysisSummary(BaseModel):
     #: #633: documents the question NAMED that could not be read (misspelt,
     #: absent, not granted). The answer did not examine them.
     named_documents_not_read: list[str] = []
+    #: Papers among the evidence that Claude was not given (a blocked file, an attachment not filed yet), by name.
+    papers_not_given: list[str] = []
+    analysis: dict | None = Field(
+        None, description="the short answer by the reader of the Chat page (`chat_analyst`, same form as in chat); `summary` is null then")
     summary: str | None = Field(
         None, description="null when synthesis did not run or was refused. "
         "Null renders as nothing - never an empty prose block")
@@ -1959,6 +1968,8 @@ class RecommendationOut(BaseModel):
 class AnalysisRecommendation(BaseModel):
     question: str
     evidence_ledger: list[EvidenceItem]
+    #: As on the summary: papers Claude was not given, by name.
+    papers_not_given: list[str] = []
     recommendation: RecommendationOut | None = Field(
         None, description="null is not an empty recommendation")
     recommendation_refusal: str | None = Field(
@@ -3820,6 +3831,7 @@ class ChatEvidenceSection(BaseModel):
     why: str | None = None
     line: int = Field(description="the line of the answer the label is drawn above")
     anchor: str = Field(description="SHA-256 of that line, normalised as the screen reads it")
+    until: int | None = Field(default=None, description="the last line of the section; not kept by answers written before 25 Dec 2026")
 
 
 class ChatEvidenceLabels(BaseModel):
@@ -3891,6 +3903,8 @@ class ChatPresentation(BaseModel):
     analysis: dict | None = Field(
         None, description="the side panel's analyst (`chat_analyst`): {headline, cards, why, decide, against, limits, chart, evidence, unchecked, ...}; "
         "quotes, counts and numbers checked by code, the rest an AI reading to be checked")
+    quick: dict | None = Field(
+        None, description="a known question answered at once by code (`chat_quick`): {parts: [{head, points: [{text, to}]}], next: {label, ask, note}, how}")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
     picked: list[dict] = Field(
@@ -4180,6 +4194,8 @@ class CorpusMetrics(BaseModel):
     #: WP008: merged PDFs split into their documents, kept as the original and never read in themselves; not in
     #: `documents` nor in `pages_declared` (their parts are).
     merged_files_kept: int = 0
+    #: A paper held twice counts once: its copies, kept and set aside (`document_copies`); not in any number here.
+    copies_set_aside: int = 0
     by_status: dict[str, int]
     pages_declared: int = Field(description="from the PDF manifest")
     pages_extracted: int = Field(description="actually extracted; differs while processing")
@@ -4434,6 +4450,7 @@ class AdminUser(BaseModel):
     email: str
     disciplines: list[str]
     is_admin: bool = Field(description="the admin capability, orthogonal to discipline")
+    is_system_owner: bool = Field(False, description="named as system owner: chooses the engine and who is an administrator")
     active: bool
     created_at: str | None = Field(None, examples=["2026-09-05T18:12:04Z"])
     last_login_at: str | None = Field(None, description="null when never signed in")
@@ -4446,6 +4463,7 @@ class AdminUserList(ListPage):
     so the token cannot be returned by this route even by accident."""
 
     users: list[AdminUser]
+    you_are_system_owner: bool = Field(False, description="the one who asks may see the engine and say who is an administrator")
 
 
 class AdminUserCreated(BaseModel):
@@ -4488,6 +4506,8 @@ class AdminGrantDocument(BaseModel):
     document_id: str
     filename: str
     disciplines: list[str]
+    people: list[str] = Field(default=[], description="user ids this paper was opened for by name")
+    kind: str | None = Field(None, description="the kind the Documents page shows, e.g. Contract")
     warning: Literal["no_discipline_can_see_this", "query_attachment_unfiled"] | None = Field(
         None, description="no_discipline_can_see_this: invisible in every search, looks like a broken upload; query_attachment_unfiled: "
                           "a technical-query attachment kept out of the library on purpose (seen on its query, filed from there)")
@@ -4495,6 +4515,69 @@ class AdminGrantDocument(BaseModel):
 
 class AdminGrantList(ListPage):
     documents: list[AdminGrantDocument]
+
+
+class AdminStillShownIn(BaseModel):
+    """A merged file that stays open and still shows the pages of papers just closed."""
+
+    document_id: str
+    filename: str
+    papers: int
+    #: the papers in it that are open and were not asked for: they would close with it
+    others: int = 0
+
+
+class AdminContractPaper(BaseModel):
+    document_id: str
+    filename: str
+    why: Literal["contract", "letter", "unknown", "file"]
+    suggested: bool
+    disciplines: list[str]
+    people: int
+    #: for a merged file: the papers in it that stay open when it closes
+    stay_open: int
+
+
+class AdminContractPapersClosed(BaseModel):
+    """The last closing that can be taken back."""
+
+    closing: str
+    at: str
+    documents: int
+
+
+class AdminContractPapers(BaseModel):
+    items: list[AdminContractPaper]
+    last: AdminContractPapersClosed | None = None
+
+
+class AdminContractPapersDone(BaseModel):
+    documents: int
+    #: merged files that somebody can still open and that show a paper just closed
+    still_shown_in: list[str] = []
+    last: AdminContractPapersClosed | None = None
+
+
+class AdminAccessChanged(BaseModel):
+    """What one change of access did. `changed` can be more than `documents`: the parts of a merged file follow their file."""
+
+    documents: int
+    changed: int
+    open: bool
+    discipline: str | None = None
+    user_id: str | None = None
+    still_shown_in: list[AdminStillShownIn] = []
+
+
+class AdminUserRights(BaseModel):
+    user_id: str
+    is_admin: bool
+    is_system_owner: bool
+
+
+class AdminUserTeams(BaseModel):
+    user_id: str
+    disciplines: list[str]
 
 
 class AdminModelsFreed(BaseModel):

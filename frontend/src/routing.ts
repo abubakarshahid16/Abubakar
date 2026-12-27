@@ -1,3 +1,4 @@
+import { APP_NAME } from "./brand";
 import type { ViewId } from "./components/Shell";
 
 /** Order 95 piece 3 / order 104: the review inbox (/review/inbox) stays off
@@ -114,8 +115,14 @@ export function isRoutableView(view: string): view is ViewId {
   return ROUTABLE_VIEWS.has(view);
 }
 
-export function titleForView(view: ViewId): string {
-  return `${titles[view]} · RAG Intelligence System`;
+/** The letters' list on the page of the questions (owner, 25 Dec 2026: a third type there). */
+export const LETTERS = "?kind=LETTER";
+/** The late ones first, as the Dashboard counts them. */
+export const asksLate = (search: string): boolean => new URLSearchParams(search).get("show") === "overdue";
+export const asksLetters = (search: string): boolean => new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
+
+export function titleForView(view: ViewId, search = ""): string {
+  return `${view === "technicalQueries" && asksLetters(search) ? "Letters" : titles[view]} · ${APP_NAME}`;
 }
 
 export function parseRoute(pathname: string): AppRoute {
@@ -126,7 +133,7 @@ export function parseRoute(pathname: string): AppRoute {
       return part;
     }
   });
-  if (parts.length === 0) return { kind: "view", view: "documents" };
+  if (parts.length === 0) return { kind: "view", view: "dashboard" }; // the bare address: a manager begins with how the project stands
   const view = parts[0] as ViewId;
   if (!isRoutableView(view)) {
     return { kind: "forbidden", path: pathname };

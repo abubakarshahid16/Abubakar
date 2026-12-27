@@ -228,12 +228,12 @@ class _Counted:
     documents: bool = True
 
 
-def _documents(conn, lib, kept: int, attachments: int, where) -> _Counted:
+def _documents(conn, lib, kept: tuple[int, int], attachments: int, where) -> _Counted:
     from . import document_register_list
 
     line = f"{_plural(len(lib), 'document', 'documents')} {YOU}{_where_words(where)}"
-    if kept and not where:
-        line += f", {document_register_list.kept_words(kept)}"
+    if any(kept) and not where:
+        line += f", {document_register_list.kept_words(*kept)}"
     waiting = _not_ready(conn, lib)
     if waiting:
         line += f"; {waiting} of them {'is' if waiting == 1 else 'are'} still being read or could not be read"
@@ -404,7 +404,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], query_attachm
     for subject in got.subjects:
         counted: _Counted | None = None
         if subject == "documents":
-            counted = _documents(conn, lib, one["merged_files_kept"], len(query_attachment_ids), got.where)
+            counted = _documents(conn, lib, (one["merged_files_kept"], one["copies_set_aside"]), len(query_attachment_ids), got.where)
         elif subject.startswith("standards"):
             counted = _standards(conn, lib, subject.partition(":")[2] or None, got.where)
         elif subject == "contracts":

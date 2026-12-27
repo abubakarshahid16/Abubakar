@@ -686,12 +686,19 @@ def _is_title_page(text: str, page_no: int) -> bool:
     return True
 
 
-def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> dict[int, str]:
+def waiting_pages(page_rows) -> frozenset[int]:
+    """The pages of `_load_pages` whose picture is still to be read, or could not be."""
+    return frozenset(r["page_no"] for r in page_rows if r["needs_ocr"] and not r["recognised"])
+
+
+def classify_document_pages(pages: list[tuple[int, str]], total_pages: int, waiting=frozenset()) -> dict[int, str]:
     """`classify_page` for every page (a running rights footer not counted, see
     `running_rights_lines`), then: a change table page (is_change_table_page), also
     continued over pages, becomes `revision_history` (excluded, reason recorded);
     page 1, called front matter but a short title block, becomes `title_page`
-    (one searchable chunk, so the document's own title and number are found)."""
+    (one searchable chunk, so the document's own title and number are found).
+    A paper of which nothing would be left to search keeps its cover pages as text,
+    unless more is to come: pages after the first that are `waiting` to be read."""
     footer = data_page.running_rights_lines(pages)
     kinds = {p: data_page.page_kind(t, p, total_pages, footer) for p, t in pages}
     previous_history = False
@@ -704,6 +711,10 @@ def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> d
             kinds[pno] = TITLE_KIND
         previous_history = kinds[pno] == HISTORY_KIND
         previous_no = pno
+    more = total_pages != len(pages) or any(p > 1 for p in waiting)
+    if not more and not any(k in SEARCHED_PAGE_KINDS for k in kinds.values()):
+        # front matter stands in front of something: a one-page form or drawing with a copyright line IS the paper
+        kinds = {p: "prose" if k in ("frontmatter", "references") else k for p, k in kinds.items()}
     return kinds
 
 
@@ -2375,20 +2386,21 @@ def split_oversized(
     tok = get_tokenizer()
     ids = tok.encode(text, add_special_tokens=False).ids
     out: list[Block] = []
-    step = max(1, settings.chunk_max_tokens - settings.chunk_overlap_tokens)
-    for start in range(0, len(ids), step):
-        window = ids[start:start + settings.chunk_max_tokens]
-        if not window:
-            break
-        piece = tok.decode(window).strip()
+    limit, start = settings.chunk_max_tokens, 0
+    while start < len(ids):
+        end = min(len(ids), start + limit)
+        piece = tok.decode(ids[start:end]).strip()
+        # decode -> encode is NOT the identity (notably on maths text), so the window length is not the real token count: the
+        # text is measured, and the window made shorter until its text fits. One piece of 481 tokens refused a whole paper.
+        while (tokens := count_tokens(piece)) > limit and end - start > 1:
+            end = max(start + 1, end - (tokens - limit))
+            piece = tok.decode(ids[start:end]).strip()
         if piece:
-            # decode -> encode is NOT the identity (notably on maths text), so
-            # the window length is not the real token count. Measure the text.
-            out.append(
-                Block(kind, piece, page_start, page_end, section, count_tokens(piece))
-            )
-        if start + settings.chunk_max_tokens >= len(ids):
+            out.append(Block(kind, piece, page_start, page_end, section, tokens))
+        if end >= len(ids):
             break
+        # from where this window really ended, so that nothing falls between two pieces
+        start = max(start + 1, end - settings.chunk_overlap_tokens)
     return out
 
 
@@ -2775,7 +2787,9 @@ def _enforce_ceiling(chunks: list[Block]) -> list[Block]:
                 Block(c.kind, piece, c.page_start, c.page_end, c.section,
                       count_tokens(piece))
             )
-    return out
+    # a run with no space in it (a drawn line, a long code) has nowhere to be cut above: by tokens then
+    return [part for c in out for part in (
+        [c] if c.tokens <= ceiling else split_oversized(c.text, c.page_start, c.page_end, c.section, c.kind))]
 
 
 def _merge_runts(chunks: list[Block], dropped: list[Block] | None = None) -> list[Block]:
@@ -2903,6 +2917,8 @@ def chunk_id(doc_sha: str, page_start: int, ordinal: int, chash: str) -> str:
 #: ("UG-150" / "GENERAL REQUIREMENTS", "44-2" / "GENERAL REQUIREMENTS") is a heading, when the document heads two or
 #: more paragraphs of the same series. Before, no such id was ever a heading and the code's rules carried stray
 #: table figures as their clause ("7.16", "2.5", "0.3").
+#: Not raised on 25 Dec 2026 (windows that fit, drawings that are no front matter): papers already searchable stay as they are, and the
+#: few that were not are read again by name (`scripts/reindex_chunking.py --apply --again --docs-file`).
 CHUNKER_VERSION = "12"
 
 
@@ -2943,7 +2959,8 @@ def _load_pages(conn, doc_id: str):
 
     Recognised text overrides the empty extraction that triggered it, and a
     recognised page has no extracted tables: the geometry belongs to the
-    extracted text, whose line numbers it addresses."""
+    extracted text, whose line numbers it addresses. They stay when the
+    recognised text begins with that text whole (`sheet_ocr`)."""
     has_tables = "tables_json" in {r["name"] for r in conn.execute(
         "PRAGMA table_info(pages)")}
     page_rows = conn.execute(
@@ -2951,6 +2968,7 @@ def _load_pages(conn, doc_id: str):
                   COALESCE(NULLIF(o.text, ''), REPLACE(p.text, char(8194), ' ')) AS text,  -- `number_pictures.MARK`
                   CASE WHEN o.page_no IS NULL OR o.text = '' THEN 0 ELSE 1 END
                       AS recognised,
+                  p.text AS own_text, p.needs_ocr AS needs_ocr,
                   o.min_conf AS min_conf,
                   o.alphabet_violations AS viol,
                   o.alphabet_sample AS viol_sample,
@@ -2964,7 +2982,7 @@ def _load_pages(conn, doc_id: str):
     # a picture, an equation, a text box or a note that was read (`document_parts`) is searchable with its page, labelled
     pages = document_parts.folded(conn, doc_id, [(r["page_no"], r["text"]) for r in page_rows])
     raw_tables = {r["page_no"]: r["tables_json"] for r in page_rows
-                  if r["tables_json"] and not r["recognised"]}
+                  if r["tables_json"] and (not r["recognised"] or (r["own_text"] and r["text"].startswith(f"{r['own_text']}\n")))}
     return pages, raw_tables, page_rows
 
 
@@ -3080,7 +3098,7 @@ def chunk_document(doc_id: str, force: bool = False,
     # chunks are built from the file (`sheet_chunks.structured`). The rest is shared.
     build = sheet_chunks.structured(doc)
     page_kinds = ({pno: "prose" for pno, _ in pages} if build
-                  else classify_document_pages(pages, total_pages))
+                  else classify_document_pages(pages, total_pages, waiting_pages(page_rows)))
     sha = pdf_headings.signature_key(doc["sha256"], dict(doc).get("pagination"))
     signature = _chunk_signature(sha, pages, raw_tables)
     existing = conn.execute(

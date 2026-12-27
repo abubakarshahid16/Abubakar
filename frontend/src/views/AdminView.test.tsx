@@ -101,7 +101,7 @@ describe("a document nobody can see (H's audit 54, 27 Nov 2026)", () => {
     render(<AdminView {...props()} />);
     const chips = screen.getAllByTestId("admin-visible-to-nobody");
     expect(chips).toHaveLength(1); // only doc13.pdf carries the warning
-    expect(chips[0]).toHaveTextContent("Visible to nobody");
+    expect(chips[0]).toHaveTextContent("Administrator only");
     expect(chips[0].getAttribute("title")).toMatch(/No team can see this yet/);
     expect(screen.queryByText(/looks exactly like a failed upload\.$/)).toBeNull(); // no sentence drawn under the card
   });
@@ -177,7 +177,7 @@ describe("destructive actions confirm first", () => {
 describe("offline and failed never look the same", () => {
   it("says the backend is not running when offline", () => {
     render(<AdminView {...props({ users: null, usersFailure: { kind: "offline" } })} />);
-    expect(screen.getByText("The backend is not running")).toBeInTheDocument();
+    expect(screen.getByText("The app is not answering at the moment")).toBeInTheDocument();
     expect(screen.queryByText(/not built yet/i)).not.toBeInTheDocument();
   });
 
@@ -185,7 +185,7 @@ describe("offline and failed never look the same", () => {
     render(<AdminView {...props({ users: null, usersFailure: { kind: "missing" } })} />);
     expect(screen.getByText(/not built yet/i)).toBeInTheDocument();
     expect(screen.queryByText("No users")).not.toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).not.toBeInTheDocument();
+    expect(screen.queryByText("The app is not answering at the moment")).not.toBeInTheDocument();
   });
 
   it("shows the request's own message for a rejected request", () => {
@@ -198,7 +198,7 @@ describe("offline and failed never look the same", () => {
       />,
     );
     expect(screen.getByText("It blew up.")).toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).not.toBeInTheDocument();
+    expect(screen.queryByText("The app is not answering at the moment")).not.toBeInTheDocument();
     expect(screen.queryByText(/not built yet/i)).not.toBeInTheDocument();
   });
 });
@@ -209,7 +209,7 @@ describe("the seeded-but-useless summary", () => {
     const summary = screen.getByRole("status", { name: "Access problems" });
     expect(summary.textContent).toContain("1 user has no discipline.");
     expect(summary.textContent).toContain("1 discipline has no documents.");
-    expect(summary.textContent).toContain("1 document is visible to nobody.");
+    expect(summary.textContent).not.toContain("administrator only"); // closed on purpose is not a problem (owner, 25 Dec 2026)
   });
 
   it("is absent when nothing is wrong", () => {
@@ -336,8 +336,6 @@ describe("a file attached to a query, kept out of the library (F, 27 Nov 2026: a
 
   it("is never counted as visible to nobody, and is said once, quietly, with where to act", () => {
     render(<AdminView {...props({ documents: withAttachments })} />);
-    const summary = screen.getByRole("status", { name: "Access problems" });
-    expect(summary.textContent).toContain("1 document is visible to nobody."); // the real orphan only
     expect(screen.getByTestId("admin-unfiled-attachments")).toHaveTextContent(
       "2 files attached to queries are kept out of the library on purpose. File one from its query to share it.",
     );

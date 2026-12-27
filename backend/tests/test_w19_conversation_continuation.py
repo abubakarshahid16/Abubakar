@@ -22,6 +22,7 @@ import pytest
 
 from app import (
     answer,
+    answer_sections,
     chat,
     chat_agentic,
     chat_continuation,
@@ -366,9 +367,19 @@ def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
     monkeypatch.setattr(settings, "chat_continuation_enabled", False)
     monkeypatch.setattr(settings, "chat_calc_check_enabled", False)  # goal 6's own way back: main's prompts had no calc block
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == MAIN_SYSTEM and run.PROMPT_VERSION == "chat-investigation-v1"
+    rule = answer_sections.writing()  # how to search and the answer first (25 Dec 2026): sent in every state of the switches, exactly once
+
+    def as_it_was(prompt):
+        """The prompt without the three changes of 25 Dec 2026, each standing in it exactly once: everything around them stays pinned."""
+        for now, before in ((rule, ""), ("careful senior engineer would.\n", "careful senior engineer would. The question needs more than one document.\n"),
+                            (" is marked as general knowledge; a limit, a figure or a requirement is\nnever given from general knowledge: say it was not found.", " is marked as general knowledge.")):
+            assert prompt.count(now) == 1, now[:60]
+            prompt = prompt.replace(now, before)
+        return prompt
+
+    assert sha(as_it_was(run.system_prompt())) == MAIN_SYSTEM and run.PROMPT_VERSION == "chat-investigation-v1"
     monkeypatch.setattr(chat_agentic.ChatInvestigation, "pictures_offered", lambda self: True)
-    assert sha(run.system_prompt()) == MAIN_SYSTEM_PICTURES
+    assert sha(as_it_was(run.system_prompt())) == MAIN_SYSTEM_PICTURES
     assert sha(chat_agentic.CORRECTION) == MAIN_CORRECTION and sha(chat_contracts.SYNTHESIS_PROMPT) == MAIN_SYNTHESIS
     for once in ("", chat_contracts.ONCE_TEXT):
         assert chat_contracts.synthesis_prompt("q", "f", once) == chat_contracts.SYNTHESIS_PROMPT.format(question="q", findings="f", ONCE=once)

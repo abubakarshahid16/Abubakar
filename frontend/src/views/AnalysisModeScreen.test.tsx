@@ -170,6 +170,16 @@ async function ask(user: ReturnType<typeof userEvent.setup>, question = "what is
 // ------------------------------------------------------------------ the four states
 
 describe("AnalysisModeScreen: four states, four renderings", () => {
+  it("says how it will answer in the line that holds the choices, and the line follows them", async () => {
+    render(<AnalysisModeScreen />);
+    const line = screen.getByTestId("analysis-choices").querySelector("summary")!;
+    expect(line).toHaveTextContent("Change how it answers. Next answer: short answer, all papers");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Add advice/ }));
+    expect(line).toHaveTextContent("Next answer: short answer, with advice, all papers");
+    await userEvent.click(screen.getByRole("radio", { name: /Quotes only/ }));
+    expect(line).toHaveTextContent("Next answer: quotes only, all papers"); // advice cannot stand on quotes alone
+  });
+
   it("shows a loading state while the request is in flight", async () => {
     const user = userEvent.setup();
     routes({ "/analysis/summary": () => new Promise<Response>(() => {}) });
@@ -183,7 +193,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({ "/analysis/summary": () => Promise.reject(new TypeError("Failed to fetch")) });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("The backend is not running")).toBeInTheDocument();
+    expect(await screen.findByText("The app is not answering at the moment")).toBeInTheDocument();
     // The distinction this project has an existing defect record about.
     expect(screen.queryByText("Something went wrong")).toBeNull();
     expect(screen.queryByText("That did not work")).toBeNull();
@@ -194,15 +204,15 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     routes({
       "/analysis/summary": () =>
         Promise.resolve(
-          json({ detail: { code: "model_unavailable", message: "the local answer model could not be reached" } }, 500),
+          json({ detail: { code: "model_unavailable", message: "The AI is not connected to this computer" } }, 503),
         ),
     });
     render(<AnalysisModeScreen />);
     await ask(user);
-    expect(await screen.findByText("Waiting for the Claude app")).toBeInTheDocument();
-    expect(screen.getByText(/the local answer model could not be reached/)).toBeInTheDocument();
+    expect(await screen.findByText("The AI did not answer")).toBeInTheDocument();
+    expect(screen.getByText(/The AI is not connected to this computer/)).toBeInTheDocument();
     // The other half of the same distinction.
-    expect(screen.queryByText("The backend is not running")).toBeNull();
+    expect(screen.queryByText("The app is not answering at the moment")).toBeNull();
   });
 
   it("distinguishes a 503 gateway (nothing served it) from a served error", async () => {
@@ -212,7 +222,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     await ask(user);
     // A gateway status means nothing answered on the port - the client maps it
     // to disconnected, and the screen must follow it there.
-    expect(await screen.findByText("The backend is not running")).toBeInTheDocument();
+    expect(await screen.findByText("The app is not answering at the moment")).toBeInTheDocument();
   });
 
   it("shows an EMPTY RESULT as empty, not as a failure and not as a spinner that never stops", async () => {
@@ -233,7 +243,7 @@ describe("AnalysisModeScreen: four states, four renderings", () => {
     render(<AnalysisModeScreen />);
     await ask(user);
     expect(await screen.findByText("No answer could be written for this question.")).toBeInTheDocument();
-    expect(screen.queryByText("The backend is not running")).toBeNull();
+    expect(screen.queryByText("The app is not answering at the moment")).toBeNull();
     expect(screen.queryByText(/Writing the answer/)).toBeNull();
   });
 });
@@ -489,7 +499,7 @@ describe("AnalysisModeScreen: rules that must hold on screen", () => {
     routes({ "/analysis/summary": () => Promise.resolve(json(summaryBody())) });
     render(<AnalysisModeScreen />);
     await ask(user);
-    await screen.findByText(/Discharge pressure floor/);
+    await screen.findByText(/The discharge pressure floor/);
     expect(screen.queryByText(/analysis is complete/i)).toBeNull();
     expect(screen.queryByText("This analysis is partial")).toBeNull();
   });
@@ -570,7 +580,7 @@ describe("AnalysisModeScreen: intent does not override selected engines", () => 
     render(<AnalysisModeScreen />);
     await ask(user, "WHAT IS PID ??");
 
-    expect(await screen.findByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(await screen.findByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/summary"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/gaps"))).toBe(false);
   });
@@ -593,7 +603,7 @@ describe("AnalysisModeScreen: intent does not override selected engines", () => 
     await user.click(screen.getByRole("checkbox", { name: /add advice/i }));
     await ask(user, "WHAT IS PID ??");
 
-    expect(await screen.findByText(/Discharge pressure floor is 250 kPa/)).toBeInTheDocument();
+    expect(await screen.findByText(/The discharge pressure floor is 250 kPa/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/gaps"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/summary"))).toBe(true);
     expect(fetch.mock.calls.some(([input]) => String(input).includes("/analysis/recommendations"))).toBe(true);

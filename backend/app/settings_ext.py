@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 #: Settings that change a review's answer only when moved off their default. They join
 #: `config_version` only then, so adding one leaves every recorded hash and baseline as it was.
-ANSWER_AFFECTING_WHEN_CHANGED = ("ai_division_scope_engine",)
+ANSWER_AFFECTING_WHEN_CHANGED = ("ai_division_scope_engine", "ocr_sheets_in_parts", "ocr_sheet_rec_model")
 
 
 def answer_affecting_when_changed(settings) -> dict:
@@ -767,6 +767,10 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: The poll also looks at the new mails of the inbox that lack the chosen label: one that names a TQ, a CFC or a letter is taken in, any other
+    #: from a person is said on the page (owner, 25 Dec 2026: "fix this problem"; `gmail_inbox_look`). The way-back switch.
+    #: Env: GMAIL_INBOX_LOOK_ENABLED.
+    gmail_inbox_look_enabled: bool = True
     #: How replies to technical queries and CFCs are approved (owner, 22 Dec 2026): an administrator picks Individual (today),
     #: Bulk (several waiting replies approved in one action, one audit row each) or Optional (the reply file may be produced
     #: before approval, marked "DRAFT: not approved by COMPANY"). `technical_query_approval`. Off: Individual only, the new
@@ -790,6 +794,9 @@ class SettingsExt(BaseModel):
     #: "YES"; `technical_query_check_mail`). Nothing goes out before an administrator stores the address and switches it on in the app. The way-back
     #: switch. Env: TECHNICAL_QUERY_CHECK_MAIL_ENABLED.
     technical_query_check_mail_enabled: bool = True
+    #: The reply the app wrote to a contractor's letter goes the same way to the same one address (owner, 25 Dec 2026: "same thing for letters";
+    #: `letter_check_mail`), only while the check mail above is switched on in the app. The way-back switch. Env: LETTER_CHECK_MAIL_ENABLED.
+    letter_check_mail_enabled: bool = True
     #: An e-mail file holding three or more query forms gives each form its own query with its own pages (22 Dec 2026: 20 forms were
     #: kept as one query; `technical_query_bundle`). Local only. The way-back switch. Env: TECHNICAL_QUERY_BUNDLE_SPLIT_ENABLED.
     technical_query_bundle_split_enabled: bool = True
@@ -827,10 +834,26 @@ class SettingsExt(BaseModel):
     #: A new TQ / CFC reply is written by one Claude session that opens the papers itself (`technical_query_direct`, 24 Dec 2026: 7 of 9 weak queries
     #: right, 1 the way before). The way-back switch: off, the look-through and the decide-first reply above. Env: TECHNICAL_QUERY_DIRECT_ENABLED.
     technical_query_direct_enabled: bool = True
+    #: The decisions of such a reply are listed, compared by code and attacked by a second reader before it is stored
+    #: (`technical_query_second_reader`, 26 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_SECOND_READER_ENABLED.
+    technical_query_second_reader_enabled: bool = True
     #: THE ASSISTANT AS AN ANALYST (owner, 25 Dec 2026): a question in the side panel that code cannot count is answered by one Claude session that reads
     #: every contractor question the person may see and opens the papers itself (`chat_analyst`). Same send gate, USD 0. The way-back switch: off, such a
     #: question goes to Chat's own ways as before. Env: ASSISTANT_ANALYST_ENABLED.
     assistant_analyst_enabled: bool = True
+    # how long Claude thinks over a plain question about the papers ("high", "medium" or "low"): chosen by a timed trial on real papers
+    assistant_papers_effort: str = "high"
+    #: EVERY MORNING BY ITSELF (owner, 25 Dec 2026, asked how the insight is updated daily; `morning`): once a day after 07:00 PKT the public news is
+    #: looked up and the Dashboard's readings are made again when something changed. The way-back switch. Env: ASSISTANT_MORNING_ENABLED.
+    assistant_morning_enabled: bool = True
+    #: WHAT THE ASSISTANT LEARNED (owner, 25 Dec 2026; `learned`): corrections in use go with later questions. The way back: off, none is given or taken.
+    assistant_learning_enabled: bool = True
+    #: A MICROPHONE BESIDE THE QUESTION BOX (owner, 25 Dec 2026; `heard`): speech read by this Mac's own on-device tool, the words shown before they
+    #: are sent. Shown only where the computer has that tool. The way-back switch. Env: ASSISTANT_VOICE_ENABLED.
+    assistant_voice_enabled: bool = True
+    #: PUBLIC NEWS OF THE PROJECT (owner, 25 Dec 2026; `project_news`): words an administrator typed are searched on the public web by the Claude
+    #: program on the subscription (USD 0), with no paper given. Without words nothing is searched. Way-back switch. Env: PROJECT_NEWS_ENABLED.
+    project_news_enabled: bool = True
     #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
     #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
     #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else

@@ -16,6 +16,7 @@
  *  - A response belongs to the request that asked for it: a late answer is
  *    never painted under a conversation the reader has moved to.
  */
+import { withStep } from "../components/assistant/useAssistantThread";
 import { useFollowScroll } from "../layout/useFollowScroll";
 import { Button } from "../components/kit/Kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -78,6 +79,7 @@ interface Pending {
   question: string | null;
   turnId: string | null;
   steps: ChatStep[];
+  first?: string;
   text: string;
   verification: ChatVerification | null;
   stopping: boolean;
@@ -104,6 +106,7 @@ export function ChatView({
   onListChanged,
   isAdmin,
   technicalQueries = false,
+  person = "",
 }: {
   connection: Connection;
   onRetryConnection: () => void;
@@ -117,6 +120,8 @@ export function ChatView({
   isAdmin?: boolean;
   /** the app keeps technical queries: questions about them are offered */
   technicalQueries?: boolean;
+  /** who is signed in: the assistant remembers their last visit */
+  person?: string;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -306,7 +311,10 @@ export function ChatView({
   // The last answer was counted by code from the queries' records: it is read from its first line, and no AI is named under it.
   const lastMessage = messages.at(-1);
   const countedByCode = Boolean(lastMessage && (lastMessage.query_records ?? lastMessage.payload?.query_records));
-  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current, countedByCode);
+  // So is an answer whose words came all at once: its first sentence is the answer. One that was read while it was written stays where the reader is.
+  const streamed = useRef(false);
+  if (pending) streamed.current = Boolean(pending.text);
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}|${waitingHere}`, waitingHere, current, countedByCode || (lastMessage?.role === "assistant" && !streamed.current));
 
   // --------------------------------------------------------------- asking
   const send = useCallback(
@@ -388,9 +396,10 @@ export function ChatView({
             else if (e.event === "step")
               update((p) => ({
                 ...p,
-                steps: [...p.steps.map((s) => ({ ...s, done: true })), e.data],
+                steps: withStep(p.steps, e.data),
               }));
             else if (e.event === "delta") update((p) => ({ ...p, text: p.text + e.data.text }));
+            else if (e.event === "first") update((p) => ({ ...p, first: e.data.text }));
             else if (e.event === "verification") update((p) => ({ ...p, verification: e.data }));
           },
         });
@@ -581,17 +590,17 @@ export function ChatView({
   }, [messages]);
 
   const explainNote = claude
-    ? "Claude writes it from these parts of pages, usually within half a minute — the quotation above is already the answer."
+    ? "The AI writes it from these parts of pages, usually within half a minute — the quotation above is already the answer."
     : undefined;
   const explainingNote = "The explanation is written below as it arrives.";
 
   // ONE LINE (owner, 7 Dec 2026): the check-the-source line; who answered and what leaves the computer sit behind the info icon
   const footerDetail = model === "claude" && claudeViaApp
-    ? "Answered by the Claude app on this computer. It can read the documents you may open."
+    ? "Answered by the AI. It can read the documents you may open."
     : model === "claude"
-      ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."
+      ? "The AI receives this question and only the documents you selected for this request. With no selected documents, it reads no document."
       : model === "local"
-        ? "Answered by the AI on this computer (earlier version). Your question is not sent to Claude."
+        ? "Answered by the AI on this computer (earlier version). Your question stays on this computer."
         : null;
   const footer = (
     <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
@@ -668,10 +677,10 @@ export function ChatView({
   );
 
   const empty = messages.length === 0 && !waitingHere && current === null;
-  const brief = useAssistantBrief(technicalQueries && empty && !offline);
+  const brief = useAssistantBrief(technicalQueries && empty && !offline, "", person);
   // no engine can answer: say what still works instead of what is broken
   const offNote = technicalQueries && models && models.models.length > 0 && !models.models.some((m) => m.available)
-    ? "Counts and lists work now. Questions about what a document says need Claude, which is not connected now." : undefined;
+    ? "Counts and lists work now. Questions about what a document says need the AI, which is not connected now." : undefined;
 
   const composer = (hero: boolean) => (
     <>
@@ -716,11 +725,11 @@ export function ChatView({
         </p>
       )}
       {recordsPanel}
-      {/* owner, 15 Dec 2026: with Claude chosen, whether the Claude app is connected, with Connect / Disconnect (nothing drawn when
-          Claude through this computer is switched off) */}
+      {/* owner, 15 Dec 2026: with Claude chosen, the way to connect the AI while it is not connected; that it is connected stands in the menu, and
+          Disconnect on Administration (owner's screen, 25 Dec 2026: "Connected" stood three times) */}
       {claude && (
-        <div className="mt-2">
-          <ClaudeConnection isAdmin={isAdmin} />
+        <div className="mt-2 empty:hidden">
+          <ClaudeConnection isAdmin={isAdmin} whenAway />
         </div>
       )}
       {footer}
@@ -823,7 +832,7 @@ export function ChatView({
             <StreamingAnswer
               steps={pending.steps}
               text={pending.text}
-              verification={pending.verification}
+              first={pending.first}
               onStop={() => void stop()}
               stopping={pending.stopping}
               seconds={elapsed}
@@ -844,7 +853,7 @@ export function ChatView({
     // W19: on a wide window the app shell is exactly one window tall (Shell, fill) and this fills what is left, so the page never scrolls and the
     // thread below is the ONE conversation scroller (an empty Chat scrolls its own section instead).
     <div className={`flex flex-col gap-4 lg:flex-row md:min-h-0 md:flex-1 ${empty ? "min-h-[calc(100dvh-9rem)]" : "h-[max(calc(100dvh-7rem),32rem)] min-h-0 md:h-auto"}`} data-testid="chat-root">
-      <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${empty ? "overflow-y-auto" : ""}`}>
+      <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${empty ? "overflow-y-auto md:-me-6 md:pe-6" : ""}`}>
         {!empty && (
           <header className="tight-targets flex shrink-0 items-center gap-3 border-b border-ink-700 pb-1.5" data-testid="chat-header">
             <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-slateish-100" title={title ?? "New chat"}>{title ?? "New chat"}</h1>

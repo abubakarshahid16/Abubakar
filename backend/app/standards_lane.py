@@ -76,7 +76,7 @@ _START = re.compile(r"^[\W_]*([A-Za-z]+)(?![^\W\d_])")
 def _held_for_confirmation(conn, document_id: str) -> bool:
     """A company standard a non-administrator uploaded that no administrator has confirmed (#620): reviews do not use it,
     and neither does this lane. Unreadable counts as held (the safe side)."""
-    from .company_standard_confirm import held_clause
+    from .company_standard_confirm import BY_ITSELF, held_clause
 
     clause, params = held_clause("d.id")
     try:
@@ -85,7 +85,11 @@ def _held_for_confirmation(conn, document_id: str) -> bool:
         ).fetchone():
             return False  # no upload grants recorded at all: nothing was uploaded by anyone, so nothing is held
         sql = f"SELECT 1 FROM documents d WHERE d.id = ? AND {clause}"
-        return conn.execute(sql, [document_id, *params]).fetchone() is not None
+        if conn.execute(sql, [document_id, *params]).fetchone() is not None:
+            return True
+        # a standard the app brought into use for reviews by itself: nobody has looked at it, so its text does not leave the Mac
+        own = "SELECT 1 FROM company_standard_confirmations WHERE document_id = ? AND confirmed_by_name = ?"
+        return conn.execute(own, (document_id, BY_ITSELF)).fetchone() is not None
     except sqlite3.Error:
         return True
 

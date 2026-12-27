@@ -21,9 +21,13 @@ export const EVIDENCE_CLASSES = [
 ] as const;
 
 export type EvidenceClass = (typeof EVIDENCE_CLASSES)[number];
-export type PlacedLabel = { label: EvidenceClass; why: string | null };
+/** `end`: the last line it speaks of */
+export type PlacedLabel = { label: EvidenceClass; why: string | null; end: number };
 
-/** Which line each recorded label is drawn above: the recorded line when its hash matches, else the next line (in order) whose
+/** A line that is only a heading, as the server reads it (`answer._HEADING_LINE`), or a rule. */
+export const headingLine = (line: string) => (/^\s*#/.test(line) || !line.includes("[S")) && /^\s*(?:#{1,6}\s+\S|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$|-{3,}\s*$)/.test(line);
+
+/** Which line each recorded label belongs to, and where its part ends: the recorded line when its hash matches, else the next line (in order) whose
  *  hash does, else the recorded line. A record naming no known class, or out of range, is not drawn. */
 export function placeLabels(lines: readonly string[], sections: readonly ChatEvidenceSection[] | null | undefined): Map<number, PlacedLabel> {
   const placed = new Map<number, PlacedLabel>();
@@ -43,27 +47,48 @@ export function placeLabels(lines: readonly string[], sections: readonly ChatEvi
       while (k < lines.length && hashOf(k) !== s.anchor) k++;
       if (k < lines.length) at = k;
     }
-    if (!placed.has(at)) placed.set(at, { label, why: typeof s.why === "string" ? s.why : null });
+    if (!placed.has(at)) placed.set(at, { label, why: typeof s.why === "string" ? s.why : null, end: typeof s.until === "number" ? Math.min(s.until + at - s.line, lines.length - 1) : -1 });
     from = at + 1;
   }
+  // an answer kept without its last lines: up to the next label or the first heading below, whichever comes first
+  const starts = [...placed.keys()].sort((a, b) => a - b);
+  starts.forEach((start, n) => {
+    const one = placed.get(start)!;
+    if (one.end >= start) return;
+    let end = start;
+    for (let i = start + 1; i < (starts[n + 1] ?? lines.length) && !headingLine(lines[i]); i++) if (lines[i].trim()) end = i;
+    one.end = end;
+  });
   return placed;
 }
 
 function tone(label: EvidenceClass): string {
   if (label === "verified contract fact" || label === "verified standard requirement" || label === "calculated by code") {
-    return "border-signal-500/40 text-signal-300";
+    return "text-signal-300";
   }
-  if (label === "unverified, needs confirmation") return "border-warn-500/50 text-warn-500";
-  return "border-info-500/40 text-info-500";
+  if (label === "unverified, needs confirmation") return "text-warn-500";
+  return "text-slateish-400";
 }
 
-export function EvidenceLabel({ label, why }: PlacedLabel) {
+/** Each class in a manager's words (owner, 25 Dec 2026: the boxed "Basis: ..." lines stood before every answer). */
+export const PLAIN_BASIS: Record<EvidenceClass, string> = {
+  "verified contract fact": "From the contract, words found on the page",
+  "verified standard requirement": "From the standard, words found on the page",
+  "source-supported AI interpretation": "AI reading of the papers, to be checked",
+  "general engineering knowledge": "General engineering knowledge, not from your papers",
+  "AI recommendation/opinion": "AI advice",
+  "calculated by code": "Worked out by the app",
+  "owner assumption": "Your assumption",
+  "unverified, needs confirmation": "Not confirmed: check before using",
+};
+
+/** One small quiet line for the part it belongs to; the full class and the reason stand in the closed "How I got this". */
+export function EvidenceLabel({ label, why }: Pick<PlacedLabel, "label" | "why">) {
   return (
-    <p className="mt-1 text-xs" data-evidence={label}>
-      <span className={`inline-block rounded-[var(--radius-sm)] border px-1.5 py-0.5 font-medium ${tone(label)}`}>
-        Basis: {label}
-      </span>
-      {why ? <span className="ms-1.5 text-slateish-500">({why})</span> : null}
+    <p className={`answer-basis ${tone(label)}`} data-evidence={label} title={why ?? undefined}>
+      {PLAIN_BASIS[label]}
     </p>
   );
 }
+
+export const UNCONFIRMED: EvidenceClass = "unverified, needs confirmation";

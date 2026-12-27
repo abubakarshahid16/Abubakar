@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from . import agent_edition
+from . import agent_edition, other_edition
 from . import crs_ai_words as words
 from . import standard_editions as se
 from .agent_run_crs import _cell
@@ -39,9 +39,9 @@ CONTRACT = "project-contract"
 SHEET = "Editions"
 COLUMNS = (
     "Rule book", "Held document", "Edition held", "Where the date was read", "Printed line (verified on the page)", "Status",
-    "Edition that binds", "Caveat", "Why", "Points citing it",
+    "Edition that binds", "Caveat", "Why", "Points citing it", "Other edition in the library, and what the quoted clauses say there",
 )  # fmt: skip
-WIDTHS = (40, 22, 14, 32, 50, 46, 20, 50, 60, 10)
+WIDTHS = (40, 22, 14, 32, 50, 46, 20, 50, 60, 10, 60)
 FILE_NAME_WHY = "The date is the edition year in the book's file name, not a date printed in the book: a guess, engineer to check."
 NOT_A_VERDICT = (
     "An engineer note, never a Pass or a Fail: no point, decision or count changes with it; "
@@ -107,7 +107,7 @@ def _where(printed: dict) -> str | None:
     return printed.get("source")
 
 
-def _row(doc: str, v: dict, points_n: int) -> list:
+def _row(doc: str, v: dict, points_n: int, beside: str = "") -> list:
     printed = v.get("printed") or {}
     said = words.edition_status_words(v)
     guess = said.endswith(words.EDITION_FILE_NAME_ONLY)
@@ -123,7 +123,7 @@ def _row(doc: str, v: dict, points_n: int) -> list:
     )
     return [_cell(c) for c in (
         v["book"], doc, printed.get("date"), _where(printed), printed.get("quote"), said,
-        None if guess else v.get("binding"), None if guess else (v.get("caveat") or None), why or None, points_n,
+        None if guess else v.get("binding"), None if guess else (v.get("caveat") or None), why or None, points_n, beside or None,
     )]  # fmt: skip
 
 
@@ -134,7 +134,7 @@ def sheet(editions: dict, points: list[dict], not_held: list[str]) -> tuple:
         for b in p.get("books") or []:
             cited[b["id"]] += 1
     order = sorted(editions, key=lambda d: (-cited[d], editions[d]["book"], d))
-    rows = [_row(d, editions[d], cited[d]) for d in order]
+    rows = [_row(d, editions[d], cited[d], other_edition.of_book(d, points)) for d in order]
     counts = Counter(words.edition_status_words(v) for v in editions.values())
     told = "; ".join(f"{w}: {k}" for w, k in counts.most_common()) or "none"
     note = (

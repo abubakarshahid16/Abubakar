@@ -1,0 +1,79 @@
+/* Where the work and the money stand (KitStanding.tsx). Red is late, amber is due soon, blue waits for an engineer, violet is approved: the
+   colours of the work board, one meaning each. */
+
+:root[data-look="new"] main {
+
+  & .kit-page-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  & .kit-page-part > .kit-decide__head { margin-bottom: -2px; }
+
+  & .kit-wide-narrow { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; }
+  @container kit-manager (width < 860px) { & .kit-wide-narrow { grid-template-columns: minmax(0, 1fr); } }
+  & .kit-curve { margin: 0 0 10px; }
+  & .kit-curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+  & .kit-curve__floor { stroke: var(--color-ink-500); stroke-width: 1; }
+  & .kit-curve__area { fill: var(--kit-panel-late); opacity: 0.12; }
+  & .kit-curve__line { fill: none; stroke: var(--kit-panel-late); stroke-width: 3; stroke-linejoin: round; }
+  & .kit-curve__dot { fill: var(--kit-panel-late); stroke: var(--kit-card); stroke-width: 2; }
+  & .kit-curve__value { font-size: 15px; font-weight: 600; fill: var(--color-slateish-200); }
+  & .kit-curve__value--end { font-size: 18px; font-weight: 700; fill: var(--color-slateish-100); }
+  & .kit-curve__week { font-size: 14px; fill: var(--color-slateish-300); }
+
+  & .kit-sums { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+  & .kit-sums > li { display: grid; padding-left: 14px; border-left: 4px solid var(--kit-panel-accent); }
+  & .kit-sums strong { font-size: var(--size-figure); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--color-slateish-100); }
+  & .kit-sums__name { font-size: var(--size-text); font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & .kit-sums__words { font-size: var(--size-note); line-height: 1.45; color: var(--color-slateish-300); }
+
+  & .kit-time { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+  & .kit-time__stop { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0 18px 0 0; font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
+  & .kit-time__gap { min-height: 1.5em; }
+  & .kit-time__when { margin-top: 26px; font-size: var(--size-text); font-weight: var(--weight-strong); color: var(--color-slateish-100); }
+  & .kit-time__words { margin-top: 4px; }
+  & .kit-time__line { display: block; }
+  & .kit-time__line + .kit-time__line { margin-top: 4px; }
+  & .kit-time__source, & .kit-time__source .kit-link { font-size: var(--size-note); text-align: left; }
+  & .kit-time__words .kit-time__source { display: block; margin-top: 6px; }
+  & .kit-meaning { display: grid; gap: 8px; margin: 0; padding: 14px 18px; border-radius: 12px; background: color-mix(in oklab, var(--kit-panel-accent) 9%, var(--kit-card)); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
+  & .kit-meaning > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
+  & .kit-meaning + * { margin-top: 16px; }
+  & .kit-small + .kit-meaning { margin-top: 14px; }
+  & .kit-meaning dt { flex: 0 0 12rem; font-weight: var(--weight-strong); color: var(--kit-panel-accent); }
+  & .kit-meaning dd { flex: 1 1 15rem; margin: 0; }
+  & .kit-limits { padding-top: 16px; border-top: 1px solid var(--color-ink-600); font-size: var(--size-text); line-height: 1.5; color: var(--color-slateish-200); }
+  & .kit-limits ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  & .kit-limits p { margin: 10px 0 0; color: var(--color-slateish-300); }
+  & .kit-time__name { font-size: var(--size-text); line-height: 1.35; font-weight: var(--weight-strong); color: var(--color-slateish-200); }
+  & .kit-time__stop::before { content: ""; position: absolute; top: calc(1.5em + 11px); left: 0; right: 0; height: 4px; background: var(--color-ink-500); }
+  & .kit-time__stop:last-child::before { right: auto; width: 14px; }
+  & .kit-time__stop::after { content: ""; position: absolute; top: calc(1.5em + 5px); left: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--kit-card); box-shadow: inset 0 0 0 4px var(--color-slateish-300); }
+  & .kit-time__stop--past::before { background: var(--kit-panel-accent); }
+  & .kit-time__stop--past::after { box-shadow: inset 0 0 0 8px var(--kit-panel-accent); }
+  & .kit-time__stop--today::after { box-shadow: inset 0 0 0 8px var(--color-slateish-100); }
+  & .kit-time__stop--next::after { box-shadow: inset 0 0 0 8px var(--kit-hue-4); }
+  & .kit-time__stop--next .kit-time__when { color: var(--color-slateish-100); }
+  @container kit-manager (width < 760px) {
+    & .kit-time { grid-auto-flow: row; gap: 14px; }
+    & .kit-time__stop { padding: 0 0 0 28px; }
+    & .kit-time__when { margin-top: 0; }
+    & .kit-time__gap:empty { display: none; }
+    & .kit-time__stop::before { top: 4px; bottom: -14px; left: 6px; right: auto; width: 4px; height: auto; }
+    & .kit-time__stop:last-child::before { display: none; }
+    & .kit-time__stop::after { top: 3px; }
+  }
+}
+
+:root[data-look="new"] main {
+  /* a chart of two groups: what is late on the left, what is still to come on the right of a line */
+  & .kit-bar__group { height: 1.6em; font-size: var(--size-note); font-weight: var(--weight-strong); color: var(--color-slateish-300); white-space: nowrap; }
+  & .kit-bar--group .kit-bar__group { padding-left: 4px; }
+  & .kit-stack .kit-bar--group { margin-left: 10px; box-shadow: -8px 0 0 -6px var(--color-ink-500); }
+  & .kit-stack:has(.kit-bar__group) .kit-bar__name { box-sizing: content-box; white-space: normal; height: 2lh; }
+}
+:root[data-look="new"] main {
+  /* on a phone the drawing is half as wide: larger letters, and only the last two sums are written (the table under it has every week) */
+  @container kit-manager (width < 540px) {
+    & .kit-curve__value, & .kit-curve__week { font-size: 27px; }
+    & .kit-curve__value--end { font-size: 31px; }
+    & .kit-curve g:nth-last-of-type(n + 3) .kit-curve__value { display: none; }
+  }
+}

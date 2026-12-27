@@ -16,6 +16,7 @@ only from its picture; that reading passes through here too, before any step tha
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -326,6 +327,17 @@ def for_the_app(entries: list[dict[str, Any]], own: str | None) -> tuple[list[di
             for n, text in zip(places, before_the_boxes(pages), strict=True):
                 out[n] = {**entries[n], "text": text}
     return out, unsure
+
+
+def contractors(row: Any) -> list[dict[str, Any]]:
+    """The stored pages of one question's form and attachments in the contractor's words only: COMPANY's are taken out, and where it is not certain
+    whose words they are, only what stands before COMPANY's box is given. `row`: `ref_key` and `attachment_context`."""
+    try:
+        pages = json.loads(row["attachment_context"] or "[]")
+    except ValueError:
+        pages = []
+    pages = context([p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else [], row["ref_key"])
+    return for_the_app(pages, row["ref_key"])[0]
 
 
 def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | None:

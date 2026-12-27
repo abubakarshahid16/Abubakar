@@ -10,7 +10,7 @@ vi.mock("../../../api/reviewPoints", async (orig) => ({
   reviewPoints: { plan: (...a: unknown[]) => plan(...a), start: (...a: unknown[]) => start(...a) },
 }));
 
-const LOCAL_WORDS = "The general review needs Claude. Invented sentence from the plan.";
+const LOCAL_WORDS = "The general review needs the AI. Invented sentence from the plan.";
 const base = {
   method: "general", parts: [{ name: "rule_check", engine: "not_run", why: "the earlier rule check is switched off" }],
   needs_yes: false, unscored: false, wont_run: [], kind: "datasheet", notes: [], sentence: "s", contract_yes: null,
@@ -21,7 +21,7 @@ const general = (engine: string) => engine === "local"
       parts: [...base.parts, { name: "ai_review", engine: "not_run", why: LOCAL_WORDS }],
       cost: { ...base.cost, at_most_usd: null }, documents: { paper: false, rule_books: [], rule_books_note: null, leaving: [], not_sent: [], not_readable: 0 } } }
   : { ok: true, data: { ...base, choice: engine, text_leaves: true, refused: null, refused_code: null,
-      parts: [...base.parts, { name: "ai_review", engine: "claude", why: "the general review reads the paper on Claude" }],
+      parts: [...base.parts, { name: "ai_review", engine: "claude", why: "the general review reads the paper on the AI" }],
       documents: { paper: true, rule_books: ["invented-book.pdf"], rule_books_note: "n",
         leaving: [{ id: "p1", title: "invented-paper.pdf", kind: "paper", why: "paper under review" },
                   { id: "b1", title: "invented-book.pdf", kind: "rule book", why: "cited by the paper" }],
@@ -71,7 +71,7 @@ describe("EngineBar: held Schedules the paper cites", () => {
     render(<EngineBar documentId="p1" isAdmin onStarted={() => {}} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Compare Schedule C" }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Compare Schedule C" })).toBeChecked());
-    fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("radio", { name: "AI" }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Compare Schedule C" })).not.toBeChecked());
   });
 });
@@ -86,10 +86,10 @@ describe("EngineBar with no paper to plan for", () => {
 });
 
 describe("EngineBar: a paper Automatic holds back has a way forward", () => {
-  it("offers one click to choose Claude, and that switches the engine and asks for the Claude plan", async () => {
+  it("offers one click to choose the AI, and that switches the engine and asks for the AI plan", async () => {
     plan.mockReset();
     plan.mockImplementation(async (_d: string, engine: string) => engine === "automatic"
-      ? { ok: true, data: { ...base, choice: "automatic", text_leaves: false, refused: "Automatic will not send this paper to Claude on its own: choose Claude to send it", refused_code: "UNSCORED",
+      ? { ok: true, data: { ...base, choice: "automatic", text_leaves: false, refused: "Automatic will not send this paper to the AI on its own: choose the AI to send it", refused_code: "UNSCORED",
           documents: { paper: false, rule_books: [], rule_books_note: null, leaving: [], not_sent: [], not_readable: 0 } } }
       : general(engine));
     render(<EngineBar documentId="doc1" isAdmin onStarted={vi.fn()} />);

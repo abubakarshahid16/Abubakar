@@ -1,6 +1,6 @@
 """What the in-app assistant shows before anyone asks (owner, 24 Dec 2026).
 
-    GET /api/assistant/brief          {on, figures, first, first_ask, note, boundary}
+    GET /api/assistant/brief?page=    {on, figures, first, first_why, first_ask, also, changes, asks, note, boundary, here}
     GET /api/assistant/findings       {findings, boundary}: what the questions tell the business (`assistant_findings`)
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
@@ -11,19 +11,25 @@ The figures are Chat's own answers to the questions they open (`chat_queries.bri
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import (
     access,
     assistant_findings,
+    assistant_opening,
     assistant_today,
     chat_queries,
+    chat_quick,
     schemas,
     technical_queries,
 )
 from ..api_utils import _require_identity_to_write, reject_unknown_params
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -31,6 +37,15 @@ def _tables() -> None:
     """With the queries switched on, their tables are there also on a database the start-up step never saw; off, nothing is shown."""
     if technical_queries.enabled():
         technical_queries.ensure_ready()
+
+
+def _part(read: Callable[[], dict | None]) -> dict | None:
+    """One part of the opening; a fault in it never takes the greeting and what is overdue away with it."""
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - the panel then opens without this part
+        log.warning("assistant: a part of the opening was not read (%s)", type(exc).__name__)
+        return None
 
 
 class AssistantFigure(BaseModel):
@@ -43,6 +58,25 @@ class AssistantFigure(BaseModel):
     ask: str
 
 
+class AssistantPoint(BaseModel):
+    text: str
+    #: the page that shows it
+    to: str | None = None
+
+
+class AssistantHere(BaseModel):
+    title: str
+    head: str
+    points: list[AssistantPoint] = []
+
+
+class AssistantStep(BaseModel):
+    text: str
+    ask: str
+    #: past its date
+    late: bool = False
+
+
 class AssistantBriefOut(BaseModel):
     #: False: the app keeps no technical queries, so there is nothing to show
     on: bool
@@ -51,15 +85,33 @@ class AssistantBriefOut(BaseModel):
     first_ask: str | None = None
     note: str | None = None
     boundary: str | None = None
+    #: why this comes first (`assistant_opening`)
+    first_why: str | None = None
+    first_late: bool = True
+    #: what waits next, in one line each
+    also: list[AssistantStep] = []
+    #: what is new since `since`; []: nothing; None: the time of the last visit is not known
+    changes: list[str] | None = None
+    #: questions that fit the page and the records of now
+    asks: list[str] = []
+    #: what stands on the page the person is on, or in the paper they have open (`chat_quick.beside`, `assistant_opening.paper`)
+    here: AssistantHere | None = None
 
 
 @router.get("/api/assistant/brief", response_model=AssistantBriefOut, responses={**schemas.ERRORS_401})
-def assistant_brief(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+def assistant_brief(request: Request, page: str | None = None, paper: str | None = None, since: str | None = None, scope: access.AccessScope = Depends(access.current_scope)):
+    """`since`: when this person last looked, as their browser remembers it."""
     _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
-    reject_unknown_params(request, set())
+    reject_unknown_params(request, {"page", "paper", "since"})
+    if not technical_queries.enabled():
+        return {"on": False}
     _tables()
-    found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=None if scope.unrestricted else scope.readable_with_attachments)
-    return {"on": found is not None, **(found or {})}
+    readable = None if scope.unrestricted else scope.readable_with_attachments
+    rows = chat_queries._rows(scope.user_id, scope.is_admin, readable)
+    found = chat_queries.brief(user_id=scope.user_id, is_admin=scope.is_admin, readable=readable, every=rows)
+    first = _part(lambda: assistant_opening.opening(rows, scope, page, since, found["figures"])) or {}
+    here = _part(lambda: assistant_opening.paper(paper, scope) if paper else chat_quick.beside(page, scope))
+    return {"on": True, **found, **first, "here": here}
 
 
 class AssistantQueryLink(BaseModel):
@@ -133,6 +185,16 @@ class AssistantQueryRef(BaseModel):
     id: str
     ref: str
     status: str | None = None
+    #: what it is about, in words
+    about: str | None = None
+
+
+class AssistantTodayPaper(BaseModel):
+    document_id: str
+    name: str
+    page: int | None = None
+    #: the words found on that page, which it is opened at
+    quote: str | None = None
 
 
 class AssistantTodayCard(BaseModel):
@@ -142,11 +204,30 @@ class AssistantTodayCard(BaseModel):
     questions: list[AssistantQueryRef] = []
     #: False: no contract, standard or contractor text is quoted for it
     proven: bool = False
+    #: a date or a mark in a few words; for the money question, who acts
+    tag: str | None = None
+    #: what is at stake and the next step, one line each, where the question asked for them; the text is then the reason behind them
+    short: str | None = None
+    do: str | None = None
+    #: what it is about for KJO: lose | save | delay | right; None in a reading made before 25 Dec 2026, 21:00
+    side: str | None = None
+    #: what KJO can save or claim in the same matter
+    save: str | None = None
+    #: the amount it is about, as a paper prints it; None: none is proven
+    sum: str | None = None
+    #: the pages its quoted words were found on
+    papers: list[AssistantTodayPaper] = []
+    #: the questions it speaks of that KJO has answered already
+    answered: list[str] = []
 
 
 class AssistantTodayDecision(BaseModel):
     what: str | None = None
     who: str | None = None
+    #: the day it is needed by, why this step first, and what follows it (a reading made before 25 Dec 2026 has none)
+    by: str | None = None
+    why: str | None = None
+    then: str | None = None
 
 
 class AssistantTodayOut(BaseModel):
@@ -163,6 +244,10 @@ class AssistantTodayOut(BaseModel):
     #: cards left out because a question in them changed since
     dropped: int = 0
     note: str | None = None
+    #: the app looked again by itself at this time and found nothing new
+    looked_at: str | None = None
+    #: what went wrong since the reading that is shown: that one stands with its own time
+    trouble: str | None = None
 
 
 @router.get("/api/assistant/today", response_model=AssistantTodayOut, responses={**schemas.ERRORS_401})

@@ -86,7 +86,7 @@ describe("ReviewPipeline", () => {
     expect(within(read).getByText("p1 Set pressure = 10 barg")).toBeTruthy();
     const ai = screen.getByTestId("trace-ai");
     expect(within(ai).getByText(/2 of 3 proposed item\(s\) kept/)).toBeTruthy();
-    expect(within(ai).getByText(/answered by ollama:local-test/)).toBeTruthy();
+    expect(within(ai).getByText(/answered by the AI on this computer/)).toBeTruthy();
   });
 
   it("says why when the trace cannot be read", async () => {

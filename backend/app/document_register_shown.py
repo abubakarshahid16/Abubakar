@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,14 +32,22 @@ _FEED_SHAPE = r"\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4}(?:-\d{4})?(?:-\d{3,4})?"
 _STANDARD_SHAPE = (r"(?:SAES|SABP)-[A-Z]{1,2}-\d{3}[A-Z]?|(?:SAEP|SAER)-\d{1,5}|\d{2}-SAMSS-\d{3}|SATIP-[A-Z]-\d{3}-\d{2}"
                    r"|(?:SAF|SEC)-\d{2}|\d{2}-SAIP-\d{2,3}")
 #: A FEED paper: `<6 digits><letter>-<4 digits>-<2 to 4 letters>-<4 digits>[-<4 digits>][-<3 or 4 digits>]`, the last part never a
-#: year. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
-_FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20\d\d){_END}", re.I)
+#: year from 1900 to 2039. The end must be a real end: a longer number, or one with a part this shape does not know, is never cut short.
+_FEED = re.compile(rf"^(?P<n>{_FEED_SHAPE})(?<!-19\d\d)(?<!-20[0-3]\d){_END}", re.I)
+#: "...-1700-2001_02": a number and its revision, or a year and a month. A number only when the contract's own list names it (`listed`).
+_LIKE_A_YEAR = re.compile(rf"^(?P<n>{_FEED_SHAPE})_(?P<r>\d\d)$", re.I)
+#: An underscore typed for the dash inside a FEED number ("...-1960_0851-001"): only where a three-digit sheet follows, so it is no revision.
+_SLIP = re.compile(r"^(\d{6}[A-Z]-\d{4}-[A-Z]{2,4}-\d{4})_(?=\d{4}-\d{3}(?![0-9A-Za-z]))", re.I)
 #: A company standard ("SAES-Z-999", "SAEP-9999", "99-SAMSS-001", "SAF-99"). Dashes only: "SEC 12" may be a section.
 _STANDARD = re.compile(rf"^(?P<n>{_STANDARD_SHAPE}){_END}", re.I)
 _PAPER_NUMBER = re.compile(rf"(?<![0-9A-Za-z])(?:{_FEED_SHAPE}|{_STANDARD_SHAPE})", re.I)
 #: The revision of a NUMBERED paper stands right after its number: "_01" as the whole rest of the name ("_1_" is a downloaded copy,
 #: "_24.01.2024" a date, "_24 Inch" words), or "Rev 07" and then the end or " - " and the title.
 _NUMBERED_REVISION = re.compile(r"^(?:_(?P<a>\d{1,2}|[A-Z]\d?)|[ _-]{1,3}rev[ ._]{0,2}(?P<b>\d{1,2}|[A-Z]\d?)(?=$|[ _]+-[ _]+\S))(?P<rest>.*)$", re.I)
+#: ... or two figures from "00" to "09" and then the title ("_02_Interface Plan"); a month, a second "Rev" or a mark of a part
+#: or a size ("_01_Sheet 2", "_05_Inch") decides nothing.
+_REVISION_THEN_TITLE = re.compile(r"^_(?P<r>0\d)_(?!(?:sheets?|sht|copy|parts?|pages?|vol(?:ume)?|section|attachment|appendix|annex|inch|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?"
+    r"|nov(?:ember)?|dec(?:ember)?)(?![a-z]))(?!.*(?<![a-z])(?:rev(?:ision)?(?![a-z])|r\d{1,2}(?![0-9a-z])))(?=[A-Z]{3})", re.I)
 #: The revision of a paper with NO number: "Rev 08" as the very end of the name.
 _LAST_REVISION = re.compile(r"[ _-]rev[ ._]{0,2}(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
 #: The name speaks of another paper: its revision and words may be that paper's.
@@ -67,14 +76,18 @@ _HEAD_DATE = re.compile(rf"(?:\d{{1,2}} {_MONTH} \d{{4}}|{_MONTH} \d{{1,2}},? \d
 _HEAD_END = re.compile(r"^(?:©|page \d+ of \d+|saudi aramco:)", re.I)
 WHERE_HEAD = "running head on page {n} (shown only, not stored)"
 WHERE_LIST = "the contract's own document list, page {n} (shown only, not stored)"
+#: Said beside the paper's own revision, which stays: a person asks for the newer paper.
+NEWER_LISTED = "; the contract's own index, page {n}, names revision {r}, which is newer than this paper"
 WHERE_ISSUE = "issue date printed on page {n} (shown only, not stored)"
+WHERE_FORM = "the form's own heading on page {n} (shown only, not stored)"
 WHERE_REVISION = "revision printed on page {n} (shown only, not stored)"
 #: A line that is ONLY a revision ("Rev. 00", "Rev. No. 02", "Revision 3"): the paper's own footer or title block.
-_REVISION_LINE = re.compile(r"^rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|[A-Z]\d?)$", re.I)
+#: A letter stands apart: the heading "REVISIONS" of a drawing's revision table is not revision "S".
+_REVISION_LINE = re.compile(r"^(?:page \d+ of \d+ ?[/|,-]? ?)?rev(?:ision)?\.?(?: ?no\.?)? ?[:.]? ?(?P<r>\d{1,2}|(?<![a-z])[A-Z]\d?)$", re.I)
 
 
 def _name_match(filename: str) -> re.Match | None:
-    stem = R._stem(filename).strip()
+    stem = _SLIP.sub(r"\1-", R._stem(filename).strip())
     return _FEED.match(stem) or _STANDARD.match(stem)
 
 
@@ -82,6 +95,11 @@ def name_number(filename: str) -> str | None:
     """The paper's own number, when its file name STARTS with one of a known shape."""
     m = _name_match(filename)
     return m["n"].upper() if m else None
+
+
+def like_a_year(filename: str) -> re.Match | None:
+    """The number and the revision of a name whose number ends like a year; the contract's list must name that number before it counts."""
+    return None if name_number(filename) else _LIKE_A_YEAR.match(R._stem(filename).strip())
 
 
 def _about_another(filename: str) -> bool:
@@ -101,6 +119,8 @@ def name_revision(filename: str) -> str | None:
     if not m:
         last = _LAST_REVISION.search(stem)
         return last["r"].upper() if last else None
+    if titled := _REVISION_THEN_TITLE.match(stem[m.end() :]):
+        return titled["r"]
     got = _NUMBERED_REVISION.match(stem[m.end() :])
     if not got or (got["a"] and got["rest"]):
         return None
@@ -182,10 +202,13 @@ def head_title(number: str, page: str) -> str | None:
     return None
 
 
+_FOOT_PAGES = 5
+
+
 def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
     """(revision, page) when a line that is ONLY a revision stands on at least half of the first pages that have text (the paper's running
     foot) and all of them say the same one; else None. A revision table prints several, and a file made of several papers prints
-    one here and there: both decide nothing."""
+    one here and there: both decide nothing. One page of the foot that also quotes an OLDER revision does not hide a foot that stands on five pages or more."""
     found: dict[str, list[int]] = {}
     with_text = [n for n, text in pages if (text or "").strip()]
     for n, text in pages:
@@ -194,9 +217,14 @@ def page_revision(pages: list[tuple[int, str]]) -> tuple[str, int] | None:
                 on = found.setdefault(m["r"].upper(), [])
                 if n not in on:
                     on.append(n)
-    if len(found) != 1:
+    if not found:
         return None
-    revision, on = next(iter(found.items()))
+    (revision, on), *others = sorted(found.items(), key=lambda f: -len(f[1]))
+    if others:
+        (quoted, at), *more = others
+        older = quoted.isdigit() and revision.isdigit() and int(quoted) < int(revision)
+        if len(on) < _FOOT_PAGES or more or len(at) > 1 or at[0] not in on or not older:
+            return None
     return (revision, on[0]) if 2 * len(on) >= len(with_text) else None
 
 
@@ -281,9 +309,19 @@ _TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
     ("procedure", r"\bprocedures?\b|\bplan\b|\bstrategy\b|\bmanual\b|\binstructions?\b|\bguidelines?\b"),
     ("study", r"\btopographic\b|\bgeophysical\b|\bgeotechnical\b|\bsurvey\b"),
 ))
+#: Asked last, and only of a paper that carries a project number: a whole phrase of its title that no word above decides (25 Dec 2026).
+_NUMBERED_TITLE_KIND = tuple((kind, re.compile(words, re.I)) for kind, words in (
+    ("procedure", r"\bmanagement program(?:me)?\b"),
+    ("calculation", r"\bpower consumption\b"),
+    ("study", r"\bdensity index\b|\bprocess hazards\b"),
+    ("specification", r"\bguarantee data\b|\bbooklet\b"),
+))
 #: The type code in a FEED number, used only when no title could be read (a drawing often has none), and only a code whose papers are
 #: all of one kind. The codes used for several kinds (SP, CN, JSS, JSD, NM, RT, PP) are left out: their papers wait for a title.
 _CODE_KIND = {"PDS": "datasheet", "PID": "pid", "PFD": "drawing", "MSD": "drawing", "EL": "list"}
+#: The codes of the contract's drawings (its own index calls every paper with one a drawing). The number decides: "FLOOR PLAN" is no
+#: procedure and "FOUNDATION SCHEDULE" no list when the paper is a drawing.
+_DRAWING_CODES = frozenset({"DW", "PFD", "MSD", "STD"})
 _COVER_LINE = 70
 _NOT_A_TITLE = re.compile(r"schedule$|revision", re.I)
 _FEED_CODE = re.compile(rf"(?=(?:{_FEED_SHAPE}){_END})\d{{6}}[A-Z]-\d{{4}}-(?P<code>[A-Z]{{2,4}})-", re.I)
@@ -345,8 +383,9 @@ def _block_words(pages: list[tuple[int, str]]) -> str | None:
     return None
 
 
-def _title_kind(words: str) -> str | None:
-    return next((kind for kind, pattern in _TITLE_KIND if pattern.search(words)), None)
+def _title_kind(words: str, numbered: bool = False) -> str | None:
+    """`numbered`: the paper carries a project number, so the last words may be asked too."""
+    return next((kind for kind, pattern in _TITLE_KIND + (_NUMBERED_TITLE_KIND if numbered else ()) if pattern.search(words)), None)
 
 
 #: A paper ABOUT another paper: "Comments on the pump datasheet" is no datasheet.
@@ -368,7 +407,7 @@ def _cover_kind(number: str, pages: list[tuple[int, str]]) -> str | None:
     for _n, text in pages:
         lines = [" ".join(ln.split()) for ln in text.splitlines() if ln.strip()]
         if any(m and _is(number, m["v"]) for m in map(_FEED_END.match, lines)):
-            found = {_title_kind(ln) for ln in lines if len(ln) <= _COVER_LINE and not _NOT_A_TITLE.search(ln)} - {None}
+            found = {_title_kind(ln, True) for ln in lines if len(ln) <= _COVER_LINE and not _NOT_A_TITLE.search(ln)} - {None}
             return found.pop() if len(found) == 1 else None
     return None
 
@@ -393,8 +432,8 @@ def role_suggestion(filename: str, kind: str | None) -> dict | None:
 
 
 def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]) -> str | None:
-    """What a paper of the contract package is. A FEED paper: its title's words, else its cover page, else its
-    number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
+    """What a paper of the contract package is. A FEED paper: a drawing when its number says so, else its title's words, else its
+    cover page, else its number's type code, else "design" (nothing decided it: never a guess). Any other: the contract itself when its name, title or the
     first line of its first pages says so; "design" when they were read and do not; None when not read yet."""
     own = _FEED_CODE.match(R._stem(filename).strip())
     code = own["code"].upper() if own else None
@@ -402,10 +441,14 @@ def contract_kind(filename: str, title: str | None, pages: list[tuple[int, str]]
         return "contract"  # the scope of work is an attachment of the contract
     if code:
         title = title or _block_words(pages)
-        if title and (kind := _title_kind(title)):
+        own_number = R._stem(filename).strip().split("_")[0].split(" ")[0]
+        kind = _title_kind(title, True) if title else _cover_kind(own_number, pages)
+        if code in _DRAWING_CODES:
+            return kind if kind == "pid" else "drawing"
+        if kind:
             return kind
         if not title:
-            return _cover_kind(R._stem(filename).strip().split("_")[0].split(" ")[0], pages) or _CODE_KIND.get(code, "design")
+            return _CODE_KIND.get(code, "design")
         return "design"
     if _CONTRACT_WORDS.search(filename.replace("_", " ")):
         return "contract"  # named as a schedule or an agreement, even when its first page is a design paper's title page
@@ -443,11 +486,75 @@ def standard_kind(filename: str, title: str | None) -> str | None:
     return None if _ONLY_A_CODE.fullmatch(name) or re.search(r"\bstandards?\b", name.replace("_", " "), re.I) else "other"
 
 
-def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, int] | None = None) -> dict[str, tuple[str, str]]:
+#: The title block of a company standard or library drawing, as its fields stand in the text layer: number and sheet, index letter, STD or
+#: LIB, revision, its date (month first), what the revision is, the title, the six or eight digits of the job order. 1,662 of 2,687 real
+#: drawings have it, and none said another number than its file name (25 Dec 2026).
+_DRAWING_BLOCK = re.compile(
+    r"^(?P<n>[A-Z]{2}-\d{6})(?:[ -]|\s*\n)(?P<s>\d{3})\s*\n[A-Z]\s*\n(?:STD|LIB)\s*\n(?P<r>\d{2})\s*\n(?P<m>\d\d)/(?P<d>\d\d)/(?P<y>\d\d)\s*\n[^\n]+\n"
+    r"(?P<t>(?:[^\n]+\n){1,4}?)(?:\d{6}|\d{8})\s*$", re.M)
+#: The other order of the same block, in one row: "STD. DWG.", plant, index letter, then number, sheet and revision. No title or date.
+_DRAWING_ROW = re.compile(r"^(?:LIB|STD)\. ?DWG\.\s*\n(?:M88|\d{3})\s*\n[A-Z]\s*\n(?P<n>[A-Z]{2}-\d{6})\s(?P<s>\d{3})\s(?P<r>\d{2})\s*$", re.M)
+
+
+def drawing_block(pages: list[tuple[int, str]]) -> dict[str, str] | None:
+    """{number, title, revision, date} of a standard drawing, from the one title block its first page prints; None for any other paper,
+    and for a page with several."""
+    found = list(_DRAWING_BLOCK.finditer(pages[0][1])) if pages else []
+    if len(found) != 1:
+        rows = list(_DRAWING_ROW.finditer(pages[0][1])) if pages and not found else []
+        return {"number": f"{rows[0]['n']}-{rows[0]['s']}", "revision": rows[0]["r"]} if len(rows) == 1 else None
+    m, now = found[0], datetime.now().year % 100
+    out = {"number": f"{m['n']}-{m['s']}", "title": " ".join(m["t"].split()), "revision": m["r"]}
+    if 1 <= int(m["m"]) <= 12 and 1 <= int(m["d"]) <= 31:
+        out["date"] = f"{'20' if int(m['y']) <= now + 1 else '19'}{m['y']}-{m['m']}-{m['d']}"
+    return out
+
+
+#: An inspection requirement form: its code number, and what it is for between its own two headings.
+_FORM_CODE = re.compile(r"^\s*CODE NUMBER:\s*(IR\d{6})\s*$", re.I | re.M)
+_FORM_SCOPE = re.compile(r"^\s*SCOPE:\s*(.+?)^\s*TEST AND INSPECTION PER", re.I | re.M | re.S)
+_FORM_TITLE = 160
+#: The form's own edition is the date beside its first "REVISION:" (month first); "REPLACES:" below it is the edition before.
+_FORM_DATE = re.compile(rf"^\s*REVISION:\s*(?:(\d{{1,2}})/(\d{{1,2}})/((?:19|20)\d\d)|({_MONTH}) ((?:19|20)\d\d))\s*$", re.I | re.M)
+#: An industry practice prints the month of its edition alone on a line of its cover, under or over the words "Process Industry Practices".
+_PRACTICE = re.compile(r"^\s*Process Industry Practices\s*$", re.M)
+_PRACTICE_MONTH = re.compile(rf"^\s*({_MONTH}),? ((?:19|20)\d\d)\s*$", re.I | re.M)
+
+
+def _month(word: str, year: str) -> str:
+    return f"{datetime.strptime(word[:3], '%b'):{year}-%m}"
+
+
+def practice_month(pages: list[tuple[int, str]]) -> str | None:
+    """"2006-08" of an industry practice, when its first page prints one month and no other."""
+    page, text = pages[0] if pages else (0, "")
+    found = {_month(*m) for m in _PRACTICE_MONTH.findall(text)} if page == 1 and _PRACTICE.search(text) else set()
+    return found.pop() if len(found) == 1 else None
+
+
+def form_lines(pages: list[tuple[int, str]]) -> tuple[str, str | None, str | None, int] | None:
+    """(code number, scope, date, page) of an inspection requirement form, from its first page; None for any other paper."""
+    page, text = pages[0] if pages else (1, "")
+    code, scope = _FORM_CODE.search(text), _FORM_SCOPE.search(text)
+    if not code:
+        return None
+    said = " ".join(scope[1].split()) if scope else ""
+    dated = _FORM_DATE.search(text)
+    if dated and dated[4]:
+        date = _month(dated[4], dated[5])
+    else:
+        fits = dated and 1 <= int(dated[1]) <= 12 and 1 <= int(dated[2]) <= 31
+        date = f"{dated[3]}-{int(dated[1]):02}-{int(dated[2]):02}" if fits else None
+    return code[1].upper(), said if 0 < len(said) <= _FORM_TITLE else None, date, page
+
+
+def read(filename: str, pages: list[tuple[int, str]], listed: tuple | None = None) -> dict[str, tuple[str, str]]:
     """{field: (value, where)} for the number, revision and title that can be read, the paper's own pages first, then the contract's
-    document list (`listed`: title, document id, page), then the file name. Pure."""
+    document list (`listed`: `document_index.Listed`), then the file name. Pure."""
     out: dict[str, tuple[str, str]] = {}
     number, revision = name_number(filename), name_revision(filename)
+    if listed and (named := like_a_year(filename)):
+        number, revision = named["n"].upper(), named["r"]
     if number:
         out["number"] = (number, WHERE_NAME)
         readers = [(page_title, WHERE_PAGE)] + ([(head_title, WHERE_HEAD)] if not _FEED.match(number) else [])
@@ -456,16 +563,26 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
             if got:
                 out["title"] = (got[0], where.format(n=got[1]))
                 break
-    if "title" not in out and listed:
-        out["title"] = (listed[0], WHERE_LIST.format(n=listed[2]))
+    if "number" not in out and (form := form_lines(pages)):
+        out |= {field: (value, WHERE_FORM.format(n=form[3])) for field, value in zip(("number", "title", "date"), form) if value}
+    if "number" not in out and (block := drawing_block(pages)):
+        out |= {field: (value, WHERE_PAGE.format(n=pages[0][0])) for field, value in block.items()}
+    if listed:
+        out.setdefault("title", (listed[0], WHERE_LIST.format(n=listed[2])))
+        if listed[3]:
+            out["discipline"] = (listed[3][0], WHERE_LIST.format(n=listed[3][1]))
     if "title" not in out and (title := _name_title(filename)):
         out["title"] = (title, WHERE_NAME)
     if revision:
         out["revision"] = (revision, WHERE_NAME)
-    elif not _MERGED.search(filename) and (got := page_revision(pages)):
+    elif "revision" not in out and not _MERGED.search(filename) and (got := page_revision(pages)):
         out["revision"] = (got[0], WHERE_REVISION.format(n=got[1]))
-    if got := printed_issue(number, pages):
+    if listed and listed[4] and "revision" in out and out["revision"][0].isdigit() and int(listed[4][0]) > int(out["revision"][0]):
+        out["revision"] = (out["revision"][0], out["revision"][1] + NEWER_LISTED.format(r=listed[4][0], n=listed[4][1]))
+    if "date" not in out and (got := printed_issue(number, pages)):
         out["date"] = (got[0], WHERE_ISSUE.format(n=got[1]) + (f" ({got[2]})" if got[2] else ""))
+    elif "date" not in out and (month := practice_month(pages)):
+        out["date"] = (month, WHERE_ISSUE.format(n=1))
     if kind := contract_kind(filename, out.get("title", (None,))[0], pages):
         out["contract_kind"] = (kind, "")
     return out
@@ -476,21 +593,18 @@ def read(filename: str, pages: list[tuple[int, str]], listed: tuple[str, str, in
 _READ: dict[str, tuple] = {}
 
 
-def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[str, tuple[str, str]]]:
+def for_documents(conn, wanted: dict[str, str], allowed=None, *, issuer: bool = True) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: file name}; only ids the caller may open are passed in. `allowed`: every id the person may open, whose
-    contract lists may give a title (default: only these papers). Reads only."""
-    from . import document_index, helper_process
+    contract lists may give a title (default: only these papers). `issuer=False`: without the publisher's list. Reads only."""
+    from . import document_index, document_issuer_list, helper_process
+    from .db import rows_at_once
 
     ids = list(wanted)
     if not ids:
         return {}
     index = document_index.titles(conn, set(allowed) if allowed is not None else set(ids))
-    listed = {d: document_index.lookup(index, name_number(wanted[d])) for d in ids}
-    stamp: dict[str, str | None] = {}
-    for i in range(0, len(ids), 500):
-        part = ids[i : i + 500]
-        stamp.update((r[0], r[1]) for r in conn.execute(
-            f"SELECT id, indexed_at FROM documents WHERE id IN ({','.join('?' * len(part))})", part))
+    listed = {d: document_index.lookup(index, name_number(wanted[d]) or ((m := like_a_year(wanted[d])) and m["n"])) for d in ids}
+    stamp: dict[str, str | None] = dict(rows_at_once(conn, "SELECT id, indexed_at FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),)))
     # the answer is built here and never read back from `_READ`: another person's request may write there meanwhile (rule 5)
     out: dict[str, dict[str, tuple[str, str]]] = {}
     for d in ids:
@@ -505,14 +619,16 @@ def for_documents(conn, wanted: dict[str, str], allowed=None) -> dict[str, dict[
         for d in part:
             out[d] = got[d]
             _READ[d] = (wanted[d], stamp.get(d), listed[d], out[d])
-    return out
+    if not issuer:
+        return out
+    return {d: document_issuer_list.add(got, wanted[d]) for d, got in out.items()}  # its file may change while the pages do not
 
 
 #: Papers read in one go, and how many are read right here.
 AT_ONCE, FEW = 200, 20
 
 
-def read_papers(papers: dict[str, tuple[str, tuple[str, str, int] | None]]) -> dict[str, dict[str, tuple[str, str]]]:
+def read_papers(papers: dict[str, tuple[str, tuple | None]]) -> dict[str, dict[str, tuple[str, str]]]:
     """`read` for {document id: (file name, what a contract's list says of it)}, from the stored pages (in the look-up process when the
     server asks for many)."""
     from .db import connect

@@ -31,6 +31,6 @@ describe("the other queries a request names", () => {
 
   it("recognises the server's own mark for these references, so it is not shown twice", () => {
     expect(REFS_MARK.test("The question names TQ-0007. Read it in this app before you reply.")).toBe(true);
-    expect(REFS_MARK.test("The reply does not answer question 1. Check it by hand.")).toBe(false);
+    expect(REFS_MARK.test("Look whether question 1 is answered.")).toBe(false);
   });
 });

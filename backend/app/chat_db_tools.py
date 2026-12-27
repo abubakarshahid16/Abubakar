@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import re
 
+from . import document_copies
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -158,7 +159,7 @@ def _documents(allowed: frozenset[str]) -> tuple[list[dict], int]:
     """(readable rows that may be named, how many were withheld by the register or the block list)."""
     if not allowed:
         return [], 0
-    ids = sorted(allowed)
+    ids = sorted(document_copies.without_copies(connect(), allowed))  # a paper held twice is one paper
     marks = ",".join("?" * len(ids))
     kinds = (
         "LEFT JOIN document_kinds k ON k.document_id = d.id"

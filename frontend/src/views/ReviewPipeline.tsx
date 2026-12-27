@@ -16,6 +16,7 @@
 import { useState } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
+import { plainAi } from "../components/review/how/howData";
 import type { ReviewTrace, ReviewTraceStep } from "../types/api";
 import { STEP_NAMES } from "./reviewPipelineSteps";
 import { Button } from "../components/kit/Kit";
@@ -73,7 +74,7 @@ function AiUse({ ai }: { ai: ReviewTrace["ai"] }) {
         {entries.map(([name, status]) => (
           <li key={name}>
             {name.replace(/_/g, " ")}: {String(status?.plain ?? "no status recorded")}
-            {status?.model ? ` (answered by ${String(status.model)})` : ""}
+            {status?.model ? ` (answered by ${plainAi(String(status.model))})` : ""}
           </li>
         ))}
       </ul>

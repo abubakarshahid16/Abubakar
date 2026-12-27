@@ -106,7 +106,9 @@ for (const theme of ["light", "dark"] as const) {
       await expect(screen.ready(page)).toBeVisible({ timeout: 15_000 });
       // The app's own theme switch, as the main gate does.
       if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
+        await page.locator(".menu-account__line").click();
         await page.getByRole("button", { name: theme === "dark" ? "Dark" : "Light", exact: true }).click();
+        await page.keyboard.press("Escape");
       }
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await page.waitForTimeout(1_000);
@@ -118,14 +120,17 @@ for (const theme of ["light", "dark"] as const) {
         await expect(page.getByRole("dialog")).toBeVisible({ timeout: 10_000 });
         found["evidence drawer"] = await seriousOrCritical(page);
         await page.keyboard.press("Escape");
+        await page.locator(".menu-account__line").click();
+        found["the person's menu"] = await seriousOrCritical(page);
+        await page.keyboard.press("Escape");
       }
     }
     console.log(`${theme}: API paths answered 404 (not needed for these screens): ${[...unanswered].sort().join(", ") || "none"}`);
     expect(Object.keys(found)).toEqual([
-      "review workspace: comment sheet", "evidence drawer", "review workspace: How this was reviewed",
+      "review workspace: comment sheet", "evidence drawer", "the person's menu", "review workspace: How this was reviewed",
     ]);
     expect(found, "serious/critical accessibility violations").toEqual({
-      "review workspace: comment sheet": [], "evidence drawer": [], "review workspace: How this was reviewed": [],
+      "review workspace: comment sheet": [], "evidence drawer": [], "the person's menu": [], "review workspace: How this was reviewed": [],
     });
   });
 }

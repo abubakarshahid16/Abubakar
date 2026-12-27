@@ -262,7 +262,7 @@ def _group(conn, number: str, pending: dict | None) -> list[dict]:
             "document_id": d["document_id"],
             "revision": d.get("revision"),
             "superseded_by": d.get("superseded_by") or None,
-            "linkable": from_source and safe,
+            "linkable": from_source and safe and not R.is_attached_file(names[d["document_id"]]),
             "class": ("role", role) if role else (("type", kind) if kind else None),
         })
     return out
@@ -378,7 +378,7 @@ def set_field(document_id: str, name: str, raw, user_id: str | None) -> dict:
         old = None if _blank(row[column]) else row[column]
         # a contract or a standard: the page may SHOW a value it does not store (`document_register_shown`), so clearing the empty
         # field is still a choice, recorded once. On any other paper it changes nothing, as before.
-        cleared = (value is None and name in document_register_shown.FIELDS and not _set_by_person(conn, document_id, column)
+        cleared = (value is None and name in (*document_register_shown.FIELDS, "discipline") and not _set_by_person(conn, document_id, column)
                    and row["document_role"] in ("CONTRACT_DOCUMENT", "COMPANY_STANDARD"))
         if old == value and not cleared:
             return {"document_id": document_id, "field": name, "value": value, "changed": False}
@@ -445,6 +445,9 @@ def _record_person_changes(conn, document_id: str, before: dict | None, user_id:
 
 def after_person_change(document_id: str, before: dict | None) -> None:
     """After the classification form saved: settle the links of the old and the new number, and apply a role change."""
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(document_id)
     if not enabled():
         return
     try:

@@ -342,7 +342,7 @@ def test_buttons_are_the_plain_words_and_the_counts_are_over_what_the_person_may
     assert [b["label"] for b in page["buttons"]] == ["All", "Contract", "Standard", "Company procedures and regulations",
                                                     "Datasheet", "Procedure", "Drawing", "P&ID",
                                                     "Calculation", "Specification", "Studies and reports",
-                                                    "Lists and registers", "Requisition", "Correspondence", "Submittal",
+                                                    "Lists and registers", "Requisition", "Letters and messages", "Submittal",
                                                     "Type unclear"]
     by = {b["id"]: b["count"] for b in page["buttons"]}
     assert by["all"] == 4 and by["contract"] == 1 and by["standard"] == 1 and by["drawing"] == 1 and by["correspondence"] == 1
@@ -501,3 +501,39 @@ def test_a_pid_title_beats_a_datasheet_code_found_only_in_the_body_but_a_file_na
     page = "INVENTED OIL CO\nP&ID DRAWING\nUnit 12\nDOCUMENT NO. DS-0000-DAS-E-01\n"
     assert R.read("scan.pdf", page).value("type") == "pid"
     assert R.read("DS-0000-DAS-E-01.pdf", page).value("type") == "datasheet"
+
+
+def test_a_file_that_came_with_a_query_is_no_older_revision_of_the_query():
+    number = "10850-ABC-XYZ-CFC-00099"
+    for name, attached in (
+        (f"{number}-ATTACHMENT_1.pdf", True),
+        (f"{number} Annex A.pdf", True),
+        (f"{number}_Encl 2.pdf", True),
+        (f"{number}.pdf", False),
+        (f"{number} Rev 01.pdf", False),
+        (f"{number} Attachmentless.pdf", False),
+        (f"{number}_Rev 00-ATTACHMENT_1.pdf", True),
+        (f"ATTACHMENT_1_{number}.pdf", True),
+        (f"{number}-ATT-1.pdf", True),
+        (f"{number} (Attachment 1).pdf", True),
+        (f"{number} Appendices.pdf", True),
+        ("TQ-00070-ATTACHMENT_1.pdf", True),
+        (f"{number} Attached reply.pdf", False),
+        (f"{number} reply with attachments.pdf", False),
+        (f"{number}-ATTACHMENT_1 with calculation.pdf", True),
+        (f"{number}-ATTACHED FILE.pdf", True),
+        (f"{number} Rev 01 Clarification on Annex B.pdf", False),
+        ("TQ-00070 Rev 01 Clarification on Attachment II.pdf", False),
+        ("Attachment 1.pdf", False),  # no query is named: a contract's own attachments keep their revisions
+        ("SCHEDULE Z - Attachment II Rev 01.pdf", False),
+    ):
+        assert R.is_attached_file(name) is attached, name
+    for doc, name, rev in (("old", f"{number} Rev 00 Clarification on Annex B.pdf", "00"), ("att", f"{number}-ATTACHMENT_1.pdf", "00"), ("new", f"{number} Rev 01 Clarification on Annex B.pdf", "01")):
+        _doc(doc, name)
+        with connect() as c:
+            c.execute(
+                "INSERT INTO document_classification (document_id, document_number, revision, register_kind, suggested_by) VALUES (?,?,?,'cfc','pattern')",
+                (doc, number, rev),
+            )
+    S.relink(connect(), number)
+    assert (_cls("old")["superseded_by"], _cls("att")["superseded_by"], _cls("new")["superseded_by"]) == ("new", None, None)

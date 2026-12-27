@@ -344,6 +344,9 @@ def confirm(document_id: str, kind: str, confirmed_by: str | None) -> dict:
     from . import paper_kind  # switch on: the confirmed kind decides the paper kind
 
     paper_kind.after_confirm(document_id)
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(document_id)  # a person said that it is a contract paper or a letter
     return of_documents([document_id])[document_id]
 
 

@@ -28,6 +28,8 @@ from .. import (
     errors,
     gmail_auth,
     gmail_import_jobs,
+    gmail_inbox_look,
+    gmail_worker,
     gmail_sync,
     technical_queries,
     technical_query_about,
@@ -43,6 +45,7 @@ from .. import (
     technical_query_files,
     technical_query_inbox,
     technical_query_jobs,
+    technical_query_position,
     technical_query_records,
     technical_query_hold,
     technical_query_remark,
@@ -92,6 +95,8 @@ class InboxOut(BaseModel):
     deadline_note: str | None = None
     days_left: int | None = None  # below 0: overdue; None: no certain date, or nothing is owed any more
     next_action: str
+    compare_first: bool = False  # approved, but COMPANY's own text in the form waits for a comparison
+    on_hold: bool = False  # approved, but its e-mail is held for another reason
     on_record: OnRecordOut | None = None  # a reply recorded outside the app
     test: bool = False  # made to try the app: no figure counts it
 
@@ -281,6 +286,14 @@ class EvidenceClassificationIn(BaseModel):
     conflict_group: str | None = Field(default=None, max_length=200)
 
 
+class EvidenceDecisionIn(EvidenceClassificationIn):
+    evidence_id: str = Field(min_length=1, max_length=200)
+
+
+class EvidenceDecisionsIn(BaseModel):
+    decisions: list[EvidenceDecisionIn] = Field(min_length=1, max_length=5000)
+
+
 class DecisionIn(BaseModel):
     decision: Literal["request_changes", "approve", "reject", "close"]
     comment: str | None = Field(default=None, max_length=10_000)
@@ -340,7 +353,7 @@ LIST_COLUMNS = (
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
     "waiting_on_person", "ref_display",
-    "reply_by",  # who wrote the latest reply: "claude", "local" (a model on this computer), "person"; None without a reply
+    "reply_by",  # who wrote the latest reply: "claude", "local" (a model on this computer), "old" (Claude, the earlier way, with working notes in the letter), "person"; None without a reply
     "about",  # one line of the request, only for a caller who may read every attachment of the query (technical_query_about.lines)
 )  # fmt: skip
 
@@ -543,12 +556,31 @@ def _safe_item(item: dict, scope: access.AccessScope) -> dict:
 
     # the letter only: a mark in the engineer's notes holds nothing (`technical_query_auto.approval_reasons`)
     shown["reply_holds"] = {"draft_id": latest["id"], "points": technical_query_checked.points(latest)} if latest else None
+    if latest and shown.get("evidence"):  # beside a cited standard held in two editions: whether the other one says the same
+        from .. import other_edition
+
+        cited = {str(c.get("evidence_id")) for c in technical_query_checked._list(latest.get("citations_json")) if isinstance(c, dict)}
+        shown["evidence"] = [dict(e) for e in shown["evidence"]]
+        other_edition.beside_sources(shown["evidence"], cited, scope.allowed_document_ids)
     if shown.get("id") and shown.get("status"):
         with connect() as conn:
             shown["inbox"] = technical_query_inbox.describe(conn, [shown], _may_open(scope)).get(shown["id"])
             # what COMPANY's engineer answered speaks of the reply and may quote it: only for a person who may read the reply
             shown["check_mails"] = [] if shown.get("source_access_revoked") else technical_query_check_mail.shown(conn, shown["id"])
+        # the button beside the reply: on, or why it is off and what to do about it
+        hidden = shown.get("source_access_revoked") or shown.get("attachment_text_hidden")
+        shown["check_send"] = _check_send(shown, scope) if not hidden and _may_review_mail(shown, scope) else None
+        # sentences of the letter that may show the contractor a way to a claim (25 Dec 2026: eight of seventeen approved replies did)
+        shown["claim_ways"] = technical_query_position.claim_ways(latest) if latest and not hidden else []
     return shown
+
+
+def _check_send(shown: dict, scope: access.AccessScope) -> dict:
+    try:
+        return technical_query_check_mail.by_hand(shown, scope.user_id, is_admin=bool(scope.is_admin))
+    except Exception as exc:  # noqa: BLE001 - a stored row that cannot be read never keeps the question from being opened
+        log.warning("technical query: whether the check e-mail can go was not decided (%s)", type(exc).__name__)
+        return {"can": False, "why": "The app could not decide whether this reply can go by e-mail.", "go": None, "mailbox_id": None}
 
 
 def _may_open(scope: access.AccessScope) -> frozenset[str] | None:
@@ -722,7 +754,7 @@ def gmail_mailboxes(scope: access.AccessScope = Depends(access.current_scope)):
             f"SELECT id,email,label_id,connection_state,{checked} FROM gmail_mailboxes WHERE owner_user_id=? ORDER BY email",
             (scope.user_id,),
         ).fetchall()
-        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"])} for row in rows]
+        items = [{**dict(row), "import_job": gmail_import_jobs.latest(conn, row["id"]), "given_up": gmail_worker.given_up(conn, row["id"]), "not_taken": gmail_inbox_look.not_taken(conn, row["id"])} for row in rows]
     return {"items": items}
 
 
@@ -825,6 +857,37 @@ def import_gmail_label_again(
             mailbox_id, "import", mailbox["label_id"], run_now=True
         )
     }
+
+
+@router.post("/api/technical-queries/providers/gmail/mailboxes/{mailbox_id}/given-up-seen", response_model=RowsOut)
+def gmail_given_up_seen(mailbox_id: str, up_to: str | None = Query(default=None, max_length=40), scope: access.AccessScope = Depends(access.current_scope)):
+    """A person has looked in the mailbox at the e-mails the app could not read in: they are not said on the page any more. The mailboxes, as now."""
+    _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=?", (mailbox_id, scope.user_id)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="mailbox not found")
+    gmail_worker.forget_failure(mailbox_id, up_to=up_to)  # one given up after the page was loaded is still said
+    return gmail_mailboxes(scope)
+
+
+class NotTakenIn(BaseModel):
+    read_it_in: bool
+
+
+@router.post("/api/technical-queries/providers/gmail/mailboxes/{mailbox_id}/not-taken/{message_id}", response_model=RowsOut)
+def gmail_not_taken(mailbox_id: str, message_id: str, body: NotTakenIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person says what a mail without the label is: a question to read in now, or none. The mailboxes, as now."""
+    _require_identity_to_write(scope)
+    if not scope.is_admin or not scope.user_id:
+        raise HTTPException(status_code=403, detail="an administrator is required")
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM gmail_mailboxes WHERE id=? AND owner_user_id=? AND connection_state='active'", (mailbox_id, scope.user_id)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="mailbox not found")
+    if gmail_inbox_look.decide(mailbox_id, message_id, body.read_it_in) and body.read_it_in:
+        gmail_import_jobs.check_now(mailbox_id)
+    return gmail_mailboxes(scope)
 
 
 class OauthCompleteIn(BaseModel):
@@ -1405,7 +1468,6 @@ async def new_query_by_hand(
     for upload, row in zip(files, rows, strict=False):
         _ingest_query_attachment(item["id"], row, upload, scope)
         uploaded += 1
-    from .. import gmail_worker
 
     # a query typed in by hand opens READY too: its evidence and local draft are prepared in the background, as for an imported mail
     # (the job waits for its papers to be read); a fault here never stops the query from being saved
@@ -1604,6 +1666,9 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         technical_query_app_draft.enqueue(query_id, technical_query_app_draft.caller_of(scope))
         return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
+    asked = technical_queries.get(query_id, *_visible(scope))
+    if asked is not None and (held := technical_query_auto.keeps_its_reply(asked)):  # said before the line and the writing, never minutes later
+        raise _refuse(409, held)
     in_line = bool(body and body.in_line and not body.document_ids) and not technical_query_app_draft.on_line()
     if claude_only and (in_line or claude_host.state(claude_host.TECHNICAL_QUERY) != "ready"):
         return wait_for_app()
@@ -1722,7 +1787,7 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         from .. import technical_query_material
 
         with connect() as conn:
-            material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
+            material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids, answered=technical_query_records.replied(current))
             earlier = technical_query_rulings.app_context(conn, rulings)  # the earlier query records: context, never a source
         material = "\n\n".join(t for t in (material, earlier, technical_query_clause_exists.prompt_text(clause_results)) if t)
         # an approved earlier reply given as context carries the documents it cites: declared and recorded with the rest (rule 1), as
@@ -2022,18 +2087,23 @@ def classify_query_evidence(
     body: EvidenceClassificationIn,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
+    return _classify(query_id, [(evidence_id, body.evidence_state, body.supersession_state, body.conflict_group)], scope)
+
+
+@router.patch("/api/technical-queries/{query_id}/evidence", response_model=QueryOut)
+def classify_query_evidence_together(
+    query_id: str,
+    body: EvidenceDecisionsIn,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """A person's decisions on several sources, saved together or not at all (the one press before an approval)."""
+    return _classify(query_id, [(d.evidence_id, d.evidence_state, d.supersession_state, d.conflict_group) for d in body.decisions], scope)
+
+
+def _classify(query_id: str, decisions: list[tuple[str, str, str, str | None]], scope: access.AccessScope) -> dict:
     _require_identity_to_write(scope)
     try:
-        item = technical_queries.update_evidence(
-            query_id,
-            evidence_id,
-            body.evidence_state,
-            body.supersession_state,
-            body.conflict_group,
-            scope.user_id,
-            *_visible(scope),
-            reviewer=_reviewer(scope),
-        )
+        item = technical_queries.update_evidence_many(query_id, decisions, scope.user_id, *_visible(scope), reviewer=_reviewer(scope))
     except PermissionError as exc:
         raise _refuse(403, str(exc)) from exc
     except ValueError as exc:
@@ -2637,6 +2707,48 @@ def query_review_sent(query_id: str, body: ReviewSentIn, scope: access.AccessSco
             raise _refuse(409, "this reply is recorded as sent for internal review already")
     except technical_query_word_import.Refused as exc:
         raise _refuse(409, str(exc)) from exc
+    return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
+
+
+class CheckMailPreviewOut(BaseModel):
+    """The e-mail for COMPANY's own engineer, as it goes out (`technical_query_check_mail`)."""
+
+    subject: str
+    html: str
+    attachment: str
+
+
+@router.get("/api/technical-queries/{query_id}/check-mail-preview", response_model=CheckMailPreviewOut)
+def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """The check e-mail to look at before it goes, made from what this person may open. Nothing is sent or written down."""
+    _require_identity_to_write(scope)
+    item, made = technical_query_check_mail.made_for(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    return technical_query_check_mail.preview(item, made)
+
+
+class CheckMailSendIn(ReviewSentIn):
+    #: what the page showed the person: an approved reply to pass on, or one that waits for the check
+    approved: bool = False
+
+
+@router.post("/api/technical-queries/{query_id}/check-mail-send", response_model=QueryOut)
+def query_check_mail_send(query_id: str, body: CheckMailSendIn, scope: access.AccessScope = Depends(access.current_scope)):
+    """A person sends the reply they see to the ONE stored address of COMPANY's own engineer (owner, 25 Dec 2026). No address is taken from the request."""
+    _require_identity_to_write(scope)
+    item = _reply_item(query_id, scope)
+    if not _may_review_mail(item, scope):
+        raise _refuse(403, NOT_REVIEW_PERMITTED)
+    if not item.get("drafts") or item["drafts"][-1]["id"] != body.draft_id:
+        raise _refuse(409, "The reply has changed since this page was opened. Load the page again.")
+    if not technical_query_check_mail.seen_right(item, body.approved):
+        raise _refuse(409, "The approval of this reply has changed since this page was opened. Load the page again.")
+    now = _check_send(item, scope)
+    if not now["can"]:
+        raise _refuse(409, now["why"])
+    if not technical_query_check_mail.send(query_id, pressed_by=scope.user_id, draft_id=body.draft_id, passes_on=body.approved):
+        raise _refuse(409, technical_query_check_mail.NOT_SENT_YET)
     return _safe_item(technical_queries.get(query_id, *_visible(scope)), scope)
 
 

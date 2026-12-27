@@ -221,7 +221,7 @@ def test_a_draft_that_leaves_a_numbered_item_unanswered_says_so():
     q = "Please confirm each item:\n\n1. first\n2. second\n3. third"
     assert auto.unanswered_mark(
         "**1.** COMPANY confirms ... [S1]\n**2.** COMPANY ... [S2]", q
-    ) == ("The reply does not answer question 3. Check it by hand.")
+    ) == ("Look whether question 3 is answered. The app only compares words and found no match.")
     assert (
         auto.unanswered_mark(
             "Items 1 and 2: ... Item 3: Not found in the documents searched.", q
@@ -231,7 +231,7 @@ def test_a_draft_that_leaves_a_numbered_item_unanswered_says_so():
     assert (
         auto.unanswered_mark("Items 1 to 3 are answered together: ...", q) is None
     )  # grouped, as COMPANY does
-    assert "does not say which" in auto.unanswered_mark(
+    assert "does not number its answers" in auto.unanswered_mark(
         "COMPANY confirms the rule applies.", q
     )
     assert (
@@ -341,7 +341,7 @@ def test_an_item_answered_in_prose_without_its_number_is_not_marked_unanswered()
     assert auto.unanswered_mark(
         "1. COMPANY confirms the flange class [S1].\n2. The gasket type is stated [S2].",
         q,
-    ) == ("The reply does not answer question 3. Check it by hand.")
+    ) == ("Look whether question 3 is answered. The app only compares words and found no match.")
 
 
 def test_a_word_broken_at_its_hyphen_does_not_make_a_second_question():

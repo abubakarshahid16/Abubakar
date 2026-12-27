@@ -9,18 +9,18 @@ import "./kitInsight.css";
 import "./kitVisual.css";
 
 /** The dark band a page opens with: its title (a plain sentence on the Dashboard), one line over it, and its main actions. */
-export function Band({ title, titleId, eyebrow, lead, actions, children }: {
-  title: ReactNode; titleId?: string; eyebrow?: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode;
+export function Band({ title, titleId, eyebrow, lead, actions, beside, children }: {
+  title: ReactNode; /** A figure that stands beside the title where there is room (`OpenBar`). */ beside?: ReactNode; titleId?: string; eyebrow?: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   return (
     <section className="kit-band" aria-labelledby={titleId}>
-      <div className="kit-band__head">
+      <div className={beside ? "kit-band__pair" : "kit-band__head"}>
         <div className="kit-band__text">
           {eyebrow ? <p className="kit-band__eyebrow">{eyebrow}</p> : null}
           <h1 id={titleId} className="kit-band__title">{title}</h1>
           {lead ? <p className="kit-band__lead">{lead}</p> : null}
         </div>
-        {actions ? <div className="kit-band__actions">{actions}</div> : null}
+        {beside}{actions ? <div className="kit-band__actions">{actions}</div> : null}
       </div>
       {children}
     </section>
@@ -239,7 +239,7 @@ export function DayBars({ label, days }: { label: string; days: Array<{ key: str
 }
 
 /** Names ranked by a count, the longest bar first. */
-export function RankBars({ rows }: { rows: Array<{ key: string; name: string; value: number; /** The figure in words, with what can be pressed about it. */ words: ReactNode }> }) {
+export function RankBars({ rows }: { rows: Array<{ key: string; name: ReactNode; value: number; /** The figure in words, with what can be pressed about it. */ words: ReactNode }> }) {
   const most = Math.max(1, ...rows.map((r) => r.value));
   return (
     <ol className="kit-rank">
@@ -257,6 +257,22 @@ export function RankBars({ rows }: { rows: Array<{ key: string; name: string; va
 /** What happened, newest first. */
 export function Feed({ rows }: { rows: Array<{ key: string; when: string; text: ReactNode }> }) {
   return <ol className="kit-feed">{rows.map((r) => <li key={r.key}><span className="kit-feed__when">{r.when}</span> <span>{r.text}</span></li>)}</ol>;
+}
+
+/** Reports of others: what one could mean first and largest, the report's own title below it, where and when it stood small. */
+export function PressList({ rows }: { rows: Array<{ key: string; lead: string | null; leadName: string; title: ReactNode; words: string | null; source: ReactNode }> }) {
+  return (
+    <ol className="kit-press-list">
+      {rows.map((r) => (
+        <li key={r.key}>
+          {r.lead ? <p className="kit-press-list__lead"><small>{r.leadName}</small> {r.lead}</p> : null}
+          <p className="kit-press-list__title">{r.title}</p>
+          {r.words ? <p>{r.words}</p> : null}
+          <p className="kit-press-list__source">{r.source}</p>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 /** What a person has to settle: one low tile each, the figure first. */
@@ -307,9 +323,9 @@ export function ListBar({ children, views, label }: { children: ReactNode; views
 
 /** A list with the record of the chosen row beside it (under it on a narrow window). `busy`: another list was asked for; the old one
  *  stands back until it is here, with the words over it. */
-export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; record: ReactNode; label: string; busy?: string }) {
+export function ListAndRecord({ list, record, label, busy, wide = false }: { list: ReactNode; record: ReactNode; label: string; busy?: string; /** The record is something to read: it stands in the list's place until it is closed. */ wide?: boolean }) {
   return (
-    <div className="kit-desk">
+    <div className={wide && record ? "kit-desk kit-desk--wide" : "kit-desk"}>
       <div className={busy ? "kit-desk__list kit-desk__list--busy" : "kit-desk__list"}>
         <p className="kit-busy" role="status">{busy ? <><i aria-hidden="true" />{busy}</> : null}</p>
         <div aria-busy={busy ? true : undefined}>{list}</div>
@@ -323,7 +339,7 @@ export function ListAndRecord({ list, record, label, busy }: { list: ReactNode; 
 export function RecordTable({ caption, columns, rows, wide = false }: {
   /** More than four columns: the first keeps a third, the others share the rest. */ wide?: boolean;
   caption: string; columns: Array<{ key: string; label: string; sort?: "ascending" | "descending" | null; onSort?: () => void }>;
-  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; /** A box to tick it with others. */ pick?: { label: string; on: boolean; onToggle: () => void }; cells: ReactNode[] }>;
+  rows: Array<{ key: string; chosen: boolean; onChoose: () => void; /** The sign of what it is. */ sign?: ReactNode; /** The title. */ first: ReactNode; /** The number and what else tells the row apart. */ second: ReactNode; /** Said in the second line where the third column has no room. */ tight?: ReactNode; /** What is still to settle, last in the line. */ note?: ReactNode; /** A box to tick it with others. */ pick?: { label: string; on: boolean; onToggle: () => void }; /** Stands under the row before it. */ under?: boolean; /** Rows folded under this one. */ more?: { label: string; open: boolean; onToggle: () => void }; cells: ReactNode[] }>;
 }) {
   return (
     <div className="kit-record-wrap">
@@ -335,12 +351,13 @@ export function RecordTable({ caption, columns, rows, wide = false }: {
           </th>
         ))}</tr></thead>
         <tbody>{rows.map((r) => (
-          <tr key={r.key} data-chosen={r.chosen || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
+          <tr key={r.key} data-chosen={r.chosen || undefined} data-under={r.under || undefined} onClick={(e) => { if (!(e.target as Element).closest("button, a, input, label")) r.onChoose(); }}>
             <td className={r.pick ? "kit-record-pick" : undefined}>
               {r.pick ? <label><input type="checkbox" checked={r.pick.on} aria-label={r.pick.label} onChange={r.pick.onToggle} /></label> : null}
               <button type="button" className={`kit-part kit-record-open${r.sign ? " kit-record-open--sign" : ""}`} aria-current={r.chosen ? "true" : undefined} onClick={r.onChoose}>
                 {r.sign}<span className="kit-record-open__first">{r.first}</span>{" "}<span className="kit-record-open__second">{r.second}{r.tight ? <span className="kit-record-open__tight">, {r.tight}</span> : null}{r.note}</span>
               </button>
+              {r.more ? <button type="button" className="kit-part kit-record-more" aria-expanded={r.more.open} onClick={r.more.onToggle}>{r.more.label}</button> : null}
             </td>
             {r.cells.map((cell, i) => <td key={i} data-label={columns[i + 1]?.label}>{cell}</td>)}
           </tr>
@@ -360,6 +377,35 @@ export function RecordHead({ number, title, sign, children, actions, titleRef }:
       {children ? <p className="kit-record-head__about">{children}</p> : null}
       {actions ? <div className="kit-row kit-gap-2">{actions}</div> : null}
     </header>
+  );
+}
+
+/** Something to read, and beside it what to do about it (under it on a narrow window). */
+export function ReadBeside({ paper, beside }: { paper: ReactNode; beside: ReactNode }) {
+  return <div className="kit-read"><div>{paper}</div><div>{beside}</div></div>;
+}
+
+/** What is done, what comes next, what is left: `at` is the step that is on, `left` the earlier steps that were not taken. */
+export function Steps({ label, names, at, left = [] }: { label: string; names: string[]; at: number; left?: number[] }) {
+  const done = (i: number) => i < at && !left.includes(i);
+  return (
+    <ol className="kit-way" aria-label={label}>
+      {names.map((name, i) => <li key={name} data-at={done(i) ? "done" : undefined} aria-current={i === at ? "step" : undefined}>{i + 1}. {name}{done(i) ? <span className="sr-only"> (done)</span> : null}</li>)}
+    </ol>
+  );
+}
+
+/** A letter as it reads on paper. */
+export function Paper({ label, children }: { label: string; children: ReactNode }) {
+  return <article className="kit-paper" aria-label={label}>{children}</article>;
+}
+
+/** Points to decide, numbered: each a question with what follows from yes and from no. */
+export function Choices({ rows }: { rows: Array<{ key: string; question: ReactNode; yes?: ReactNode; no?: ReactNode; more?: ReactNode }> }) {
+  return (
+    <ol className="kit-choices">
+      {rows.map((r) => <li key={r.key}><div><strong>{r.question}</strong>{r.yes ? <span><strong>Yes:</strong> {r.yes}</span> : null}{r.no ? <span><strong>No:</strong> {r.no}</span> : null}{r.more}</div></li>)}
+    </ol>
   );
 }
 

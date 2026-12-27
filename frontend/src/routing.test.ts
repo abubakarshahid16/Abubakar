@@ -5,6 +5,10 @@ import {
 import { ADMIN_NAV, NAV } from "./components/Shell";
 
 describe("application routes", () => {
+  it("opens the Dashboard on the bare address", () => {
+    expect(parseRoute("/")).toEqual({ kind: "view", view: "dashboard" });
+  });
+
   it("parses views and record deep links", () => {
     expect(parseRoute("/analysis")).toEqual({ kind: "view", view: "analysis", recordId: undefined });
     expect(parseRoute("/deliverables/WBS%201.2")).toEqual({ kind: "view", view: "deliverables", recordId: "WBS 1.2" });
@@ -70,7 +74,7 @@ describe("application routes", () => {
 describe("the Technical Queries and CFCs page (owner, 26 Nov 2026: the name must cover CFCs)", () => {
   it("has one name in the menu and the browser title, at the same address as before", () => {
     expect(NAV.find((item) => item.id === "technicalQueries")?.label).toBe("Technical Queries and CFCs");
-    expect(titleForView("technicalQueries")).toBe("Technical Queries and CFCs · RAG Intelligence System");
+    expect(titleForView("technicalQueries")).toBe("Technical Queries and CFCs · Sanad");
     expect(pathForView("technicalQueries")).toBe("/technicalQueries"); // the route (and the Gmail return address under it) stays
   });
 });

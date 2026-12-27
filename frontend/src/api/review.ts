@@ -530,7 +530,7 @@ export const reports = {
    *  a failure returns no bytes at all so no empty or truncated PDF can be
    *  handed to the reader. */
   download: (id: string): Promise<DownloadResult> =>
-    downloadReport(`/reports/${encodeURIComponent(id)}/download`, `rag-intelligence-report-${id}.pdf`),
+    downloadReport(`/reports/${encodeURIComponent(id)}/download`, `sanad-report-${id}.pdf`),
   /** "Open": the HTML the report's PDF is drawn from, with the PDF's CSS. Same access check as the download (404 for a report the
    *  reader may not see). Shown in a sandboxed frame. */
   view: (id: string) =>

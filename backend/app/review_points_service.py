@@ -11,6 +11,7 @@ from . import (
     crs_comments,
     crs_completeness,
     evidence_boxes,
+    other_edition,
     review_code_proposal,
     standards_web_search,
 )
@@ -391,6 +392,7 @@ def _assemble(paper_id: str, scope) -> tuple[dict, list[dict], dict]:
     ]
     points = rp.build(ai_pts, rc_pts, add_pts)
     resolve_books(points, readable)
+    other_edition.add_to(points, readable)
     decided_by_me = decisions_mod.latest(paper_id)
     for p in points:
         d = decisions_mod.decision_of_point(p["id"], decided_by_me)

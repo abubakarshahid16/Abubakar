@@ -158,3 +158,13 @@ def test_a_paper_gets_the_rights_of_its_uploader_with_its_row(tmp_path, monkeypa
     with pytest.raises(SystemExit, match="names no user"):
         R.grants_of("nobody")
     db.reset_connection()
+
+
+def test_the_role_is_a_standard_unless_the_contract_is_named(monkeypatch):
+    monkeypatch.delenv("COPY_ROLE", raising=False)
+    assert R.role() == "COMPANY_STANDARD"
+    monkeypatch.setenv("COPY_ROLE", "CONTRACT_DOCUMENT")
+    assert R.role() == "CONTRACT_DOCUMENT"
+    monkeypatch.setenv("COPY_ROLE", "CONTRACT")
+    with pytest.raises(SystemExit, match="COPY_ROLE is"):
+        R.role()

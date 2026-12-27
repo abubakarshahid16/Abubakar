@@ -106,7 +106,7 @@ class Read:
     ask_back: str = ""
 
 
-NOT_SURE = "I am not sure what you want me to count. Do you mean the ones that came in, the ones waiting for approval, or the overdue ones?"
+NOT_SURE = "I am not sure what you want me to count. Do you mean the ones that came in, the ones for an engineer to check, or the overdue ones?"
 
 
 def _day(value: str) -> date | None:

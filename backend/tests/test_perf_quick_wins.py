@@ -405,13 +405,20 @@ def test_a_rechunked_document_is_reharvested_without_a_manual_reset():
     assert set(acronyms.harvest(allowed_document_ids=scope)) == {"MPT"}
 
 
-def test_the_per_document_cache_is_bounded(monkeypatch):
-    monkeypatch.setattr(settings, "acronym_cache_documents", 2)
-    ids = [_doc(f"d{i}") for i in range(4)]
-    for i, doc_id in enumerate(ids):
-        _chunk(f"c{i}", doc_id, "The nominal dry film thickness (NDFT) is 250 um.")
-    acronyms.harvest(allowed_document_ids=frozenset(ids))
+def test_the_per_document_cache_holds_one_map_a_document():
+    """The memory follows the library: a document read again replaces its old map, a document that is gone leaves with the next look."""
+    a, b = _doc("docA"), _doc("docB")
+    _chunk("ca", a, "The nominal dry film thickness (NDFT) is 250 um.")
+    _chunk("cb", b, "The post weld heat treatment (PWHT) applies.")
+    acronyms.warm_all()
+    for n in range(4):
+        _chunk(f"more{n}", a, "The magnetic particle testing (MPT) applies.", ordinal=n + 1)
+        assert acronyms.warm_all() == 1
     assert len(acronyms._doc_cache) == 2
+    with db.connect() as conn:
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (b,))
+    acronyms.warm_all()
+    assert {key[1] for key in acronyms._doc_cache} == {a}
 
 
 # ============================================================ 3. warm-up

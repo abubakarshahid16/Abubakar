@@ -222,10 +222,12 @@ export function SendTestCopy({ queryId, attachmentId, send, onAddressChanged }: 
   );
 }
 
-export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind, letter, approval, after }: {
+export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKind, onEmailHeld, letter, approval, after }: {
   queryId: string; status: string; draftId: string | null;
   /** Tells the page which file this block offers (null: none), so the page shows ONE main download, not two. */
   onKind?: (kind: ReturnedDocument["kind"] | null) => void;
+  /** Why the e-mail of an approved reply cannot be made yet (null: it can; undefined: it is not known yet). */
+  onEmailHeld?: (why: string | null | undefined) => void;
   /** The page's own parts, put in the owner's order of actions (23 Dec 2026): Open form, Download Word (the reply letter), Engineering
    *  approval, Prepare email, and what follows once it is sent. They show whatever this block could load. */
   letter?: ReactNode; approval?: ReactNode; after?: ReactNode;
@@ -252,6 +254,9 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
   }, [queryId, attachmentId, status, draftId, addressChanges]);
   const shownKind = load.state === "ready" ? load.doc.kind : null;
   useEffect(() => { onKind?.(shownKind); }, [onKind, shownKind]);
+
+  const emailHeld = load.state === "loading" ? undefined : load.state === "refused" ? load.message : load.state === "ready" && load.doc.approved && load.doc.email_enabled && !load.doc.email_ready ? (load.doc.email_why_not ?? null) : null;
+  useEffect(() => { onEmailHeld?.(emailHeld); }, [onEmailHeld, emailHeld]);
 
   // no email file can be offered: the button stays in its place, off, with why
   const emailOff = <div className="mt-2">
@@ -295,9 +300,14 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
     </section>}
     {/* never while the form is still being made: its "Download Word" gave the plain letter to a person who pressed early (24 Dec 2026) */}
     {load.state !== "loading" && letter}
-    {ready && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
+    {ready && !ready.approved && <InternalReviewEmail queryId={queryId} doc={ready} onChanged={() => setAddressChanges((n) => n + 1)} />}
     {approval}
-    <div data-testid="prepare-email" className="mt-6 text-base text-slateish-100">
+    {/* ONE E-MAIL AT A TIME (owner, 25 Dec 2026): until the reply is approved, the contractor's e-mail is one closed line */}
+    {ready && !ready.approved ? <details data-testid="contractor-later" className="mt-6 text-base text-slateish-100">
+      <summary className="cursor-pointer text-sm font-semibold">After the approval: the e-mail to the contractor</summary>
+      <p className="mt-2">You send it yourself, from your own mail program. The app never writes to the contractor.</p>
+      <ContractorEmailPreview doc={ready} />
+    </details> : <div id="query-email" data-testid="prepare-email" className="mt-6 scroll-mt-4 text-base text-slateish-100">
       <h4 className="text-base font-semibold">E-mail to the contractor</h4>
       {ready && <ContractorEmailPreview doc={ready} />}
       {ready ? (() => {
@@ -328,6 +338,6 @@ export function TechnicalQueryReturnedDocument({ queryId, status, draftId, onKin
         </>;
       })() : emailOff}
       {after}
-    </div>
+    </div>}
   </>);
 }

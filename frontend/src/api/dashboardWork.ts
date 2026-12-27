@@ -41,6 +41,12 @@ export interface WorkKind {
   late_with_text?: number;
   /** Of those with a reply on record: the app does not hold it. */
   record_not_held?: number;
+  /** Letters, as their own page counts them: how many still need a reply, and how many open ones are late. Absent or null: not counted there. */
+  answer_wanted?: number | null;
+  answer_late?: number;
+  /** Letters whose reply is written and not sent (the contractor still waits), and how many of them are past their date. */
+  answer_written?: number;
+  answer_written_late?: number;
   /** Of those that wait for an engineer: the same paper already waits as a submittal or a review. */
   twice?: number;
   stopped: number;
@@ -49,6 +55,8 @@ export interface WorkKind {
   /** The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know. */
   since: string | null;
   not_timed: number;
+  /** Days left of every open one with a date, the longest late first. A server from before 25 Dec 2026, 15:00, does not send it. */
+  days?: number[];
   page: "technicalQueries" | "review" | "deliverables" | "documents";
   search: string | null;
   items: WorkItem[];

@@ -494,6 +494,12 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="paper_covers_backfill")
             return False
 
+    def _drain_clear_standards(self) -> bool:
+        """New standards whose number and edition are clear come into use (`company_standard_clear.step`); never raises."""
+        from . import company_standard_clear
+
+        return company_standard_clear.step()
+
     def _run(self) -> None:
         from . import local_model_gate
 
@@ -524,6 +530,8 @@ class IngestionWorker(ReviewDrain):
                     # What each paper covers and names, from its stored text: about 0.03 s a paper, so it goes before the drawings, whose
                     # lines take minutes each (24 Dec 2026: on live it stood behind them and had not begun)
                     if self._drain_paper_covers():
+                        continue
+                    if self._drain_clear_standards():
                         continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():
@@ -1012,6 +1020,7 @@ class IngestionWorker(ReviewDrain):
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
             _read_register(doc_id)  # a scan with no text: the register still reads its file name
+            _close_new_contract_paper(doc_id)
             return
 
         if row["embedded_count"] >= row["chunk_count"]:
@@ -1043,6 +1052,7 @@ class IngestionWorker(ReviewDrain):
             _recognise_correspondence(doc_id)
             _read_drawing_tags(doc_id)
             _read_register(doc_id)
+            _close_new_contract_paper(doc_id)
             _queue_drawing_pictures(doc_id)
 
 
@@ -1059,6 +1069,13 @@ def _read_register(doc_id: str) -> None:
     from . import document_register_store
 
     document_register_store.on_indexed(doc_id)
+
+
+def _close_new_contract_paper(doc_id: str) -> None:
+    """A new contract paper or letter starts closed to the teams, once the register knows what it is (`admin_only_papers`; it never raises)."""
+    from . import admin_only_papers
+
+    admin_only_papers.on_indexed(doc_id)
 
 
 def _read_drawing_tags(doc_id: str) -> None:

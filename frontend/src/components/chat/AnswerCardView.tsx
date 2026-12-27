@@ -6,6 +6,7 @@ import { ComparisonScopeNotice as ComparisonScopeNoticeView } from "./Comparison
 import { type AnswerView, type UpgradeFailure, asksForComparison, documentsAnsweredFrom, sourcesOf, asSentence, formatDuration, Chip, ChipMark, CitedProse, Label, ReportAction, UpgradeFailureNotice } from "./AnswerCardContent";
 import { CorpusPart, CountsBoundedNote, GuidanceAnswer, MetadataAnswer } from "./AnswerNonDocument";
 import { AnalystAnswer } from "./AnalystAnswer";
+import { QuickAnswer } from "./QuickAnswer";
 import { QueryRecordsAnswer } from "./QueryRecordsAnswer";
 import { InsufficientAnswer } from "./AnswerInsufficient";
 import { ComparisonAnswer } from "./AnswerComparison";
@@ -94,6 +95,8 @@ function AnswerCardBody({
   presentationSources,
   explainNote,
   explainingNote,
+  onAsk,
+  asking,
 }: {
   view: AnswerView;
   onSelectSource: (i: number) => void;
@@ -125,6 +128,9 @@ function AnswerCardBody({
   /** What pressing Explain costs, for the engine that will answer it. */
   explainNote?: string;
   explainingNote?: string;
+  /** asks the next question an answer offers */
+  onAsk?: (question: string) => void;
+  asking?: boolean;
 }) {
   const sources = sourcesOf(view);
   // Counted from this answer's own evidence. The notice renders only at
@@ -159,6 +165,8 @@ function AnswerCardBody({
     return <GuidanceAnswer view={view} />;
   }
 
+  if (view.quick && !view.withheld) return <QuickAnswer quick={view.quick} onAsk={onAsk} disabled={asking} />;
+
   if (view.analysis && !view.withheld) return <AnalystAnswer analysis={view.analysis} />;
 
   if (view.answer_type === "metadata" && view.query_records && !view.withheld) {
@@ -178,14 +186,14 @@ function AnswerCardBody({
     return (
       <div role="alert" className="surface-card rounded-[var(--radius-md)] border border-warn-500/50 bg-warn-500/10 p-4">
         <p className="text-sm font-semibold text-warn-500">
-          Claude could not answer
+          The AI could not answer
         </p>
         <p className="mt-1 text-sm text-slateish-300">
-          {asSentence(view.reason ?? "The Claude call failed")}{" "}
+          {asSentence(view.reason ?? "The AI call failed")}{" "}
           {sourcesOf(view).length > 0
             ? "The quoted answer above still stands. Only the explanation needs the AI."
             : "No answer was written for this question."}{" "}
-          Try again when the Claude app is open.
+          Try again when the AI is connected.
         </p>
       </div>
     );
@@ -200,14 +208,14 @@ function AnswerCardBody({
     return (
       <div role="alert" className="surface-card rounded-[var(--radius-md)] border border-warn-500/50 bg-warn-500/10 p-4">
         <p className="text-sm font-semibold text-warn-500">
-          Waiting for the Claude app
+          Waiting for the AI
         </p>
         <p className="mt-1 text-sm text-slateish-300">
           {asSentence(view.reason ?? WAITING_FOR_CLAUDE_APP)}{" "}
           {sourcesOf(view).length > 0
             ? "The quoted answer above still stands. Only the explanation needs the AI."
             : "No answer was written for this question."}{" "}
-          Open the Claude app on this computer and press Try again.
+          Connect the AI and press Try again.
         </p>
       </div>
     );
@@ -357,7 +365,7 @@ function AnswerCardBody({
                 <p className="mt-1.5 text-xs text-slateish-500">
                   {explaining
                     ? (explainingNote ?? "Generation is not streamed. It typically finishes around 50 seconds on this machine.")
-                    : (explainNote ?? "Claude reads these sources, in about 50 seconds. The quote above is already the answer.")}
+                    : (explainNote ?? "The AI reads these sources, in about 50 seconds. The quote above is already the answer.")}
                 </p>
               </>
             )}

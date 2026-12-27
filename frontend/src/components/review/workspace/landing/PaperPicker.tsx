@@ -1,6 +1,6 @@
 /**
  * The review page's paper picker (owner correction C.10, 6 Dec 2026): a searchable list of every document the reader may open, in six
- * groups (Submittals, Contracts and Specifications, Drawings, Correspondence, Other), each with its count. Typing narrows the lists by
+ * groups (Submittals, Contracts and Specifications, Drawings, Letters and messages, Other), each with its count. Typing narrows the lists by
  * title, file name or number. There is no cap: a long group shows its first rows and "Show more" reaches the rest; the counts are the
  * lists' own lengths. The server decides who may read what (`GET /api/reviews/paper-picker`); nothing here widens it.
  */

@@ -53,9 +53,15 @@ def wants_claude_first(preference: str | None) -> bool:
     return chat_model.claude_will_answer(preference)
 
 
-SYSTEM_BASE = """You are the RAG Intelligence assistant for client engineers, reviewing \
+SYSTEM_BASE = """You are Sanad, the assistant for client engineers, reviewing \
 contractor submittals against specifications. Answer naturally and helpfully, the way \
 Claude normally does - a short greeting gets a short, warm reply, not a canned template.
+
+Asked who or what you are, say in one or two plain sentences that you are Sanad, an AI \
+assistant for the project's documents, and that an engineer must check what you write \
+before it is used. Name no product and no maker of the AI model. Asked straight whether you \
+are a certain one, neither confirm nor deny it: say that the administrator can see which \
+model is used. Never say or suggest that text stays on this computer: it does not.
 
 For anything about the user's documents or standards, use the tools you are given \
 (search_documents, read_document, get_datasheet_fields, list_cited_standards, and \
@@ -97,7 +103,7 @@ def system_prompt() -> str:
     CHAT_EVIDENCE_LABELS_ENABLED is off)."""
     from . import answer_sections
 
-    return SYSTEM_BASE + chat_visual_blocks.visual_instructions() + answer_sections.prompt()
+    return SYSTEM_BASE + chat_visual_blocks.visual_instructions() + answer_sections.writing() + answer_sections.prompt()
 
 
 #: The delimiters round the untrusted earlier conversation (see `_first_message`).
@@ -132,6 +138,14 @@ _COMPLEX = re.compile(
     r"\b(compar|compliance|complian|comply|difference between|overview|summari|"
     r"summariz|across (all|both|these|the) document|multiple document|every "
     r"standard|gap analysis|does .* meet|conflict)", re.IGNORECASE)
+
+
+def _only_narrates(text: str) -> bool:
+    """A short word before a tool call that only says what comes next ("Let me look for that in your documents."): the steps on the screen say it."""
+    from .answer import _NARRATION
+
+    words = (text or "").strip()
+    return len(words) <= 300 and "[S" not in words and "\n" not in words and _NARRATION.match(words) is not None
 
 
 def _is_complex(question: str) -> bool:
@@ -399,8 +413,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
             messages.append({"role": "assistant", "content": list(response.content_blocks) or
                              [{"type": "text", "text": response.text}]})
-            if (response.text or "").strip():
-                round_texts.append(response.text.strip())
+            if (response.text or "").strip() and not (response.finish_reason == "tool_use" and _only_narrates(response.text)):
+                round_texts.append(response.text.strip())  # "Let me look for ..." before a search is no part of the answer
 
             tool_uses = [b for b in response.content_blocks if b.get("type") == "tool_use"]
             if response.finish_reason != "tool_use" or not tool_uses:

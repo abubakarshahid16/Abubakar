@@ -108,7 +108,7 @@ function StepRow({ step }: { step: StepView }) {
         <span className="font-medium text-slateish-100">{meta?.label ?? step.key}</span>
         <span className="ml-2 text-xs text-slateish-400">
           {step.state ? `${step.state}${step.where ? `, ${step.where}` : ""}` : NOT_RECORDED}
-          {" · which AI: "}<span title={step.model ?? undefined}>{plainAi(step.model) ?? NOT_RECORDED}</span>
+          {" · which AI: "}{plainAi(step.model) ?? NOT_RECORDED}
         </span>
       </p>
       <div className="relative overflow-x-auto">

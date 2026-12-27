@@ -21,7 +21,7 @@ import threading
 
 import pytest
 
-from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_direct, technical_query_remark
+from app import claude_host, claude_session, db, library_reader, technical_query_auto, technical_query_cost, technical_query_direct, technical_query_remark
 from app import technical_queries as tq
 from app import technical_query_direct as D
 from app.access import AccessScope
@@ -243,6 +243,45 @@ def test_a_cited_clause_that_is_not_there_is_said_in_the_letter_or_holds(library
     assert set(given[0]) == {"subject", "extracted_question", "attachment_context"}  # only the words the session is given too
 
 
+def test_the_facts_an_engineer_noted_for_the_project_go_to_every_session_and_stay_out_of_the_code(library, tmp_path, monkeypatch):
+    item, readable = library
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    seen = []
+    draft(item, readable, played(letter([PLAN, TESTED]), seen=seen))
+    (tmp_path / "register_series.local.json").write_text(json.dumps({"writer_facts": ["The invented start date stands in INV-LET-9, page 1.", 7, "x" * 900]}))
+    draft(item, readable, played(letter([PLAN, TESTED]), seen=seen))
+    assert "Noted for this project" not in seen[0]["task"]
+    assert "- The invented start date stands in INV-LET-9, page 1.\n" in seen[1]["task"] and "x" * 500 in seen[1]["task"] and "x" * 501 not in seen[1]["task"]
+
+
+def test_a_note_may_quote_any_words_of_its_cited_page_and_the_letter_only_the_kept_words(library):
+    item, readable = library
+    label = technical_query_auto.QUOTE_LABEL
+    beside = '"seal shall be tested at the vendor works"'  # on the page of [S1], outside the words kept for it
+    assert label not in draft(item, readable, played(letter([PLAN], notes=f"- Clause 7.3 says {beside} [S1].")))["result"]["answer"]
+    assert "page_texts" not in draft(item, readable, played(letter([PLAN])))["result"]
+    wrong = draft(item, readable, played(letter([PLAN], notes='- It says "seal shall be painted yellow" [S1].')))
+    assert label in wrong["result"]["answer"]
+    held = draft(item, readable, played(letter([PLAN], evaluation=f"Plan 53B is required, {beside} [S1]. {COST}")))["result"]["answer"]
+    assert label in held
+
+
+@pytest.mark.parametrize(("record", "given"), [({"state": "replied"}, False), ({"state": "company_text"}, True), ({"state": "unreadable"}, True), (None, True)])
+def test_the_querys_own_papers_stay_closed_once_a_reply_is_on_record(library, monkeypatch, record, given):
+    from app import technical_query_records
+
+    item, readable = library
+    _doc("ownpaper", "signed.pdf", "We confirm the invented answer: class 300.")
+    with db.connect() as conn:
+        message = conn.execute("SELECT id FROM query_messages WHERE query_id=?", (item["id"],)).fetchone()[0]
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) VALUES ('a1',?,'signed.pdf','application/pdf',1,'ownpaper','x')", (message,))
+    monkeypatch.setattr(technical_query_records, "for_email", lambda _row: record)
+    monkeypatch.setattr(D._Gate, "__call__", lambda _self, ids: frozenset(ids))
+    seen = []
+    draft(item, readable | {"ownpaper"}, played(letter([PLAN]), seen=seen), attachments=frozenset({"ownpaper"}))
+    assert ("ownpaper" in seen[0]["reader"].ids) is given and ("We confirm the invented answer" in seen[0]["task"]) is given
+
+
 def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     from app.answer import QUERY_QUOTE_LABEL
 
@@ -257,7 +296,9 @@ def test_d4_a_source_the_letter_names_but_does_not_give_is_labelled(library):
     ("is 5 bar or more", "it is 5 bar or more", "is 5 bar or more"), ("5 bar at the seal", "about 1.5 bar at the seal", None), ("it shall not exceed 5.", "it shall not exceed 5.5 bar", None),
     ("as in clause 7.2.", "as in clause 7.2.1 here", None), (".5 bar at the seal", "about 1.5 bar at the seal", None), ("2 inch valves are used", "1/2 inch valves are used", None),
     ("conforming seals are accepted", "non-conforming seals are accepted", None), ("it is so agreed here.", "It is so agreed here. Next", "It is so agreed here."), ("5 bar at the seal", "about -5 bar at the seal", None),
-    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None), ("short", "a short page", None), ("", "a page", None),
+    ("acceptable for sour service", "unacceptable for sour service, but acceptable for sour service water", "acceptable for sour service"), ("shall be", "it shall be so", None),
+    ("the rule INV-X-004 shall be read", "Here the rule INV-X-\n004 shall be read.", "the rule INV-X- 004 shall be read"), ("the high-pressure side is closed", "the high-\npressure side is closed", "the high- pressure side is closed"),
+    ("type- a seal accepted", "The type- A seal accepted here", "type- A seal accepted"), ("-29 C at the inlet", "a range of 10-\n29 C at the inlet", None), ("-29 C at the inlet", "about -29 C at the inlet", "-29 C at the inlet"), ("metallic seals are accepted", "non-\nmetallic seals are accepted", None), ("short", "a short page", None), ("", "a page", None),
 ])  # fmt: skip
 def test_a_quote_may_differ_only_in_spacing_case_and_the_shape_of_marks(quote, page, found):
     assert D.on_page(quote, page) == found
@@ -279,7 +320,7 @@ def test_the_forms_company_boxes_and_this_querys_own_reply_are_never_given(libra
 
     item, readable = library
     _doc("form", "INV-TQ-0002.pdf", "The contractor asks which plan applies. COMPANY writes: the hidden invented answer.")
-    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed: ("The contractor asks which plan applies.", frozenset({"form"})))
+    monkeypatch.setattr(M, "material", lambda conn, query_id, allowed, **_k: ("The contractor asks which plan applies.", frozenset({"form"})))
     monkeypatch.setattr(M, "form_begun", lambda document_id: True)
     monkeypatch.setattr(D._Gate, "_refusal", lambda self, ids: None)
     seen = []
@@ -349,6 +390,16 @@ def test_the_waiting_line_leaves_a_reply_that_another_press_is_writing(library, 
 
     monkeypatch.setattr(api, "generate_query_draft", refuse)
     assert AD.write(item["id"], {}) == "skipped" and noted == [None]
+
+
+@pytest.mark.parametrize(("paper", "shown"), [("INVENTED PIPING SCHEDULE K", "INVENTED PIPING SCHEDULE K"), ("Schedule Z of another paper", "merged pages"), ("", "merged pages"),
+                                                 ("INV-900 welding of pipes", "merged pages"), ("Piping schedule", "merged pages"), ("Part two valves", "Part two valves")])
+def test_a_part_the_app_named_itself_is_called_by_its_printed_title(library, paper, shown):
+    item, readable = library
+    _doc("part", "Part 3 - merged pages 10-20.pdf", "Invented piping schedule K\nPart two\nValves\nSee also INV-900 welding of pipes.\nThe blue valve shall stay closed at all times.", role="CONTRACT_DOCUMENT")
+    source = {"n": 1, "document_id": "part", "page": 1, "paper": paper, "clause": "", "quote": "The blue valve shall stay closed at all times."}
+    made = draft(item, readable | {"part"}, played(letter([source], evaluation="The valve stays closed [S1]."), opens=(("read_pages", {"document_id": "part", "first_page": 1}),)))
+    assert shown in made["result"]["answer"].split("**Basis**")[1].split("Notes")[0]
 
 
 def test_the_marks_follow_their_source_when_the_numbers_change(library):
@@ -444,6 +495,14 @@ names = [t["name"] for t in ask(2, "tools/list")["tools"]]
 page = ask(3, "tools/call", name="read_pages", arguments={"document_id": "spec", "first_page": 1})
 out(type="assistant", message={"id": "m1", "model": "claude-invented", "content": []})
 if "WAIT" in task: time.sleep(60)
+def part(**event): out(type="stream_event", event=event)
+if "--include-partial-messages" in sys.argv:
+    for said in ("I open a page. ", "The first line. "), ("Ten days. ", "The clause says so."):
+        part(type="message_start", message={"id": said[0]})
+        part(type="content_block_delta", delta={"type": "thinking_delta", "thinking": "a hidden thought"})
+        for words in said:
+            part(type="content_block_delta", delta={"type": "text_delta", "text": words})
+            time.sleep(0.5)
 secrets = sorted(k for k in os.environ if "KEY" in k or "TOKEN" in k and k != "MAX_MCP_OUTPUT_TOKENS")
 out(type="result", subtype="success", is_error="FAIL" in task, result=json.dumps({"tools": names, "page": page["content"][0]["text"], "secrets": secrets, "argv": sys.argv}))
 '''
@@ -480,6 +539,30 @@ def test_d6_a_session_reads_through_the_relay_without_a_key_and_leaves_nothing_o
     assert _left() == []
     line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
     assert line["documents"] == ["spec"] and "Plan" not in json.dumps(line)
+
+
+def test_the_words_are_told_while_they_are_written_and_never_its_thinking(library, program):
+    told = []
+    answer = _session(said=told.append)
+    assert answer.ended == claude_session.FINISHED and "tools" in answer.text  # the answer is the program's own last word, not the pieces
+    assert told[-1] == "Ten days. The clause says so." and "Ten days. " in told  # whole so far, and a new message begins anew
+    assert not [t for t in told if "hidden" in t or ("page" in t and "Ten" in t)]
+    line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
+    assert 0 < line["first_heard"] <= line["last_words_from"] <= line["seconds"] and "Ten" not in json.dumps(line)
+
+
+def test_without_a_listener_the_program_is_asked_as_before(library, program):
+    answer = _session()
+    assert "--include-partial-messages" not in json.loads(answer.text)["argv"]
+    line = json.loads((settings.data_dir / "logs" / "mcp-usage.jsonl").read_text().splitlines()[-1])
+    assert line["first_heard"] > 0 and line["last_words_from"] is None
+
+
+def test_a_piece_that_is_no_piece_is_passed_over():
+    talk = claude_session._Talk()
+    for event in (None, "x", {}, {"type": "content_block_delta"}, {"type": "content_block_delta", "delta": None}, {"type": "content_block_delta", "delta": {"type": "text_delta"}}):
+        talk.hear(json.dumps({"type": "stream_event", "event": event}))
+    assert talk.writing == "" and not talk.done
 
 
 def test_d6_a_failed_stopped_late_or_paid_session_gives_no_answer(library, program, monkeypatch):
@@ -693,6 +776,14 @@ def test_d8_a_remark_goes_to_claude_with_the_present_reply_and_the_new_one_stays
     assert "REMARK" not in told[1]
 
 
+def test_d8_an_old_letter_with_working_notes_is_no_pattern_for_the_new_one():
+    old = {"id": "d1", "model": "claude-x", "answer": "Refused (cited words: shall not be used).", "citations_json": '[{"document_id": "std"}]', "earlier_rulings_json": '{"queries": []}'}
+    for draft_, goes in ((old, False), ({**old, "answer": "Refused."}, True)):
+        item = {"id": "q", "status": "awaiting_review", "drafts": [draft_], "events": [{"event": technical_query_remark.EVENT, "detail": "draft=d1; Shorter.", "actor_user_id": "u1"}]}
+        said, papers, _replies = technical_query_remark.task(item, lambda ids: ids, "u1")
+        assert "Shorter." in said and ("Refused" in said) is goes and bool(papers) is goes
+
+
 def test_d8_a_failed_try_keeps_the_remark_for_the_next(library, monkeypatch):
     from fastapi import HTTPException
 
@@ -770,14 +861,43 @@ def test_d9_a_reply_of_the_small_ai_is_never_ready_for_approval_while_claude_wri
         assert (technical_query_auto.SMALL_AI_REASON in technical_query_auto.approval_reasons(local)) is lane
         status = technical_query_inbox.delivery_status(row, local, [])
         assert status == (technical_query_inbox.DRAFT if lane else technical_query_inbox.AWAITING)
-        assert (technical_query_inbox.next_action(row, status, "none") == "Write this reply again with Claude") is lane
+        assert (technical_query_inbox.next_action(row, status, "none") == "Have this reply written again") is lane
         for other in (claude, word, typed):
             assert not technical_query_approval.small_ai(other)
             assert technical_query_inbox.delivery_status(row, other, []) == technical_query_inbox.AWAITING
 
 
+def test_d9_an_old_letter_with_working_notes_in_it_is_never_offered_for_approval():
+    from app import technical_query_approval, technical_query_inbox
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    row, note = {"status": "awaiting_review"}, "The tank is refused (cited words: shall not be used)."
+    old = {"id": "d", "model": "claude-x", "answer": note, "earlier_rulings_json": '{"queries": []}'}
+    assert technical_query_approval.old_reply(old) and technical_query_auto.WORKING_NOTES_REASON in technical_query_auto.approval_reasons(old)
+    assert technical_query_inbox.delivery_status(row, old, []) == technical_query_inbox.DRAFT
+    assert technical_query_approval.working_notes({**old, "earlier_rulings_json": "{bad"})
+    for other in ({**old, "earlier_rulings_json": '{"named": []}'}, {**old, "model": None}, {**old, "prompt_version": "word-import-1"},
+                  {**old, "answer": f"The tank is refused.\n\n{NOTES_HEADING}\n- {note}"}, {**old, "answer": None}, None):  # fmt: skip
+        assert not technical_query_approval.working_notes(other)
+    assert technical_query_inbox.delivery_status(row, {**old, "answer": "The tank is refused."}, []) == technical_query_inbox.AWAITING
+
+
+def test_d9_the_list_says_old_reply_for_such_a_letter(library):
+    from app import technical_query_inbox
+
+    item, _readable = library
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,model,created_at) VALUES ('o1',?,1,'Refused (cited words: shall not be used).','claude-x','2026')", (item["id"],))
+        conn.execute("UPDATE technical_queries SET status='awaiting_review' WHERE id=?", (item["id"],))
+        lines = technical_query_inbox.describe(conn, [{**item, "status": "awaiting_review"}], read=False)
+    assert next(r for r in tq.list_queries("u1", False, True) if r["id"] == item["id"])["reply_by"] == "old"
+    assert lines[item["id"]]["status"] == technical_query_inbox.DRAFT
+
+
 @pytest.mark.parametrize("text", ["COMPANY confirms that the invented sheet Rev. 00 governs the tank.", "COMPANY confirms the invented drawing Rev. B for the tank.",
-                                  "COMPANY confirms the invented drawing Rev. C01 for the tank."])  # fmt: skip
+                                  "COMPANY confirms the invented drawing Rev. C01 for the tank.",
+                                  "COMPANY accepts the invented seal of bid answer Sr. No. 12 for the tank.", "COMPANY accepts the invented seal of Sr. 12 for the tank.", "COMPANY accepts the invented seal of S. No. 12 for the tank.",
+                                  "COMPANY confirms the invented paving height El. +104.050 for the tank."])  # fmt: skip
 def test_e1_a_label_never_stands_inside_a_revision(text):
     from app import technical_query_unsupported as U
 
@@ -790,8 +910,87 @@ def test_e1_a_label_never_stands_inside_a_revision(text):
     ("COMPANY accepts the deviation to 10 bar Min.", "3 tests are required by clause 4 [S1]."),
     ("COMPANY accepts the invented seal, see Ref.", "A valve is needed by clause 4 [S1]."),
     ("COMPANY accepts the invented sheet in its first Rev.", "A test is required [S1]."),
+    ("COMPANY accepts the invented grade S.", "3 tests are required [S1]."),
+    ("COMPANY confirms the answer is No.", "3 tests are required [S1]."),
 ])  # fmt: skip
 def test_e1_a_position_never_borrows_the_source_of_the_next_sentence(first, second):
     from app import technical_query_unsupported as U
 
     assert U.label(f"{first} {second}", [], [])[0] == f"{first} {U.POSITION_LABEL} {second}"
+
+
+def test_the_brief_never_has_the_letter_show_the_contractor_the_way_to_a_claim():
+    """25 Dec 2026: eight of seventeen approved replies told the contractor under which clause to ask for more; COMPANY's own words never do."""
+    brief = D.BRIEF.lower()
+    assert "never invites, suggests or explains a claim" in brief and "the contractor may ask for it" not in brief and "points the contractor to a change" not in brief
+    assert "cost and time are two questions" in brief and "a further paper, other than those two" in brief and "the notes always have a \"decide first:\" line on cost and time" in brief
+    for open_line in ("This reply does not decide cost or time.", "This reply does not decide time.", "This reply does not decide cost."):
+        assert open_line in D.BRIEF and not technical_query_cost.states(open_line)  # the app's own check reads it as open, not as a position
+
+
+def test_a_right_reply_is_not_doubted_and_a_short_time_line_is_not_missed():
+    """Trial of 25 Dec 2026: three right replies carried false alarms, and their short "Time:" lines were not held for a person."""
+    from app import technical_query_auto as A
+    from app import technical_query_cost as K
+    from app.technical_query_reply_format import NOTES_HEADING
+
+    # a list dash before a paper's number is no minus sign; a minus sign still is one
+    assert D.on_page("99-PAINT-005 (Painting of Water Pumps)", "Papers: -99-PAINT-005 (Painting of Water Pumps)")
+    assert D.on_page("99 C is the lowest invented temperature", "at -99 C is the lowest invented temperature") is None
+    assert D.on_page("99-PAINT is the lowest invented value", "at -99-PAINT is the lowest invented value") is None
+    # a short word in quotation marks is paired before it is left out: what stands between two quotes is no quote
+    line = 'Tick "No" for both. If so, write "the invented pump is red" [S1].'
+    assert A.unsupported_quotes(line, {1: "the invented pump is red"}) == 0 and A.unsupported_quotes(line, {1: "it is blue"}) == 1
+    # an inch sign opens nothing: the real quote behind it is still read, exactly as before
+    for inch in ('The nozzle is 6", "the valve is purple" [S1].', 'DN 50 (2"), "the valve is purple" [S1].', '2" "the valve is purple" [S1].', 'a "2" "the valve is purple" [S1].', '"a 6" valve is purple" [S1].'):
+        assert A.unsupported_quotes(inch, {1: "the valve is green"}) >= 1
+    # the app's own sentence, suggested in a note, is nobody's quotation; in the letter it still is checked
+    own = 'write "This reply does not decide cost or time."'
+    reply = f"**Company evaluation**\nIt is red. {{}}\n\n{NOTES_HEADING}\n- Decide first: is it red? If not, {{}}"
+    result = {"passages": [], "page_texts": {1: "x"}}
+    assert A.label_reply_quotes(reply.format("", own), result, "")[1]["not_found"] == 0
+    assert A.label_reply_quotes(reply.format(own, "say so."), result, "")[1]["not_found"] == 1
+    assert A.label_reply_quotes(reply.format("", 'write "an invented sentence."'), result, "")[1]["not_found"] == 1
+    for said in ("Cost: nothing extra is due under Annex Q, 9.9 [S1].", "Time: no added time, because it was in scope from the start [S2].", "There is no extension of the invented date.", "Time: none.", "Cost, time: none", "Time impact: none.", "Cost - none", "This decision adds no time.", "No extension of time is due."):
+        assert K.states(said)
+    for plain in ("Time: This reply does not decide time.", "This reply does not decide cost or time.", "**Cost and time**", "No extension piece is needed on the nozzle.", "Schedule B: the invented valve is red.", "Time: 10 s closing time.", "Time: 30 minutes at test pressure.", "Price: see Schedule C.",
+                  "The valve does not need more time to close than 10 s.", "No extension of the stem is required.", "Give no more time for curing."):  # fmt: skip
+        assert not K.states(plain)
+
+
+def test_the_brief_never_leaves_the_contractor_waiting():
+    """25 Dec 2026: sixteen of seventeen approved replies left a point open without a date or a basis to work on."""
+    brief = " ".join(D.BRIEF.split())
+    assert "An open point never leaves the contractor waiting." in brief and "the letter gives the basis an opened paper supports, never an assumed value" in brief
+    assert "That no paper was found is never COMPANY's answer" in brief and "in the contract documents held.\"" in brief  # the one sentence the code reads word for word
+
+
+@pytest.mark.parametrize(("status", "draft", "words"), [
+    ("awaiting_review", {"model": "claude-x", "prompt_version": "word-import-1"}, "CORRECTED_REPLY_STAYS"),
+    ("awaiting_review", {"model": None}, "CORRECTED_REPLY_STAYS"),
+    ("approved", {"model": "claude-x"}, "APPROVED_REPLY_STAYS"),
+])  # fmt: skip
+def test_a_reply_that_may_not_be_written_over_is_said_before_the_ai_starts(library, monkeypatch, status, draft, words):
+    """25 Dec 2026: the AI wrote for eight minutes and only then heard that its reply was not taken."""
+    from fastapi import HTTPException
+
+    item, readable = library
+    kept = {**item, "status": status, "drafts": [{"id": "d1", "version": 1, "answer": "Yes.", **draft}]}
+    monkeypatch.setattr(api.technical_queries, "get", lambda *a, **k: kept)
+    monkeypatch.setattr(api.technical_query_wording, "renew", lambda query_id: False)
+    monkeypatch.setattr(claude_host, "state", lambda feature: "ready")
+    monkeypatch.setattr(claude_host, "ready", lambda feature: (True, None))
+    monkeypatch.setattr(claude_host, "busy_with_review", lambda: False)
+    monkeypatch.setattr(claude_host, "lane_on", lambda feature: True)
+    monkeypatch.setattr(api, "_direct_draft", lambda *a, **k: pytest.fail("the AI was started"))
+    for in_line in (False, True):  # the page's own press asks for the line
+        with pytest.raises(HTTPException) as refused:
+            api._generated(item["id"], AccessScope("u1", readable, capabilities=REVIEWER), api.GenerateDraftIn(engine="claude", in_line=in_line), [])
+        assert refused.value.status_code == 409 and getattr(technical_query_auto, words) in str(refused.value.detail)
+
+
+@pytest.mark.parametrize("item", [
+    {"status": "changes_requested", "drafts": [{"model": None}]}, {"status": "drafting", "drafts": [{"model": "claude-x"}]}, {"status": "triage", "drafts": []},
+])  # fmt: skip
+def test_a_reply_that_was_sent_back_may_be_written_again(item):
+    assert technical_query_auto.keeps_its_reply(item) is None

@@ -39,7 +39,9 @@ export function AnswerActions({
   disabled,
   feedback = null,
   onFeedback,
+  label = "Answer actions",
 }: {
+  label?: string;
   text: string | null;
   onRetry?: () => void;
   onExactWording?: () => void;
@@ -82,7 +84,7 @@ export function AnswerActions({
   };
   return (
     <div className="mt-2">
-      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Answer actions">
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label={label}>
         {text && (
           <button type="button" className={quiet} onClick={() => void copy()}>
             {copied === "ok" ? "Copied" : copied === "failed" ? "Could not copy" : "Copy"}

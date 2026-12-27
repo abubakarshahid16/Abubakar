@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import access, attachment_safety, technical_query_bundle, technical_query_files, technical_query_zip
+from . import access, attachment_safety, letter_mail, technical_query_bundle, technical_query_files, technical_query_zip
 from . import upload as upload_mod
 from .config import settings
 from .db import connect
@@ -53,6 +53,7 @@ OWN_MAIL = "sent from this mailbox (your own replies)"
 #: The app's own test copy (`technical_query_send`) read back: it answered nobody, so it is never kept as a reply "sent by us".
 TEST_COPY = "a test copy the app sent to this mailbox"
 OTHER_LABEL = "not under the chosen label"
+DRAFT_MAIL = "a draft that was not sent"
 #: A reply the app sent to COMPANY's own engineer for a check, or that engineer's answer (`technical_query_check_mail`): no query.
 CHECK_MAIL = "a check by COMPANY's own engineer"
 
@@ -63,9 +64,11 @@ def skip_reason(
     """`OTHER_LABEL`, `CHECK_MAIL`, `OWN_MAIL`, `TEST_COPY`, or None for a message to import (the one rule `_process_message` and the import job's count share)."""
     if label_id and label_id not in message.label_ids:
         return OTHER_LABEL
-    from . import technical_query_check_mail
+    if "DRAFT" in message.label_ids:  # not sent yet: when it goes, Gmail puts another message in its place
+        return DRAFT_MAIL
+    from . import letter_check_mail, technical_query_check_mail
 
-    if technical_query_check_mail.ours(getattr(message, "thread_id", None), message.subject, message.from_address):
+    if any(m.ours(getattr(message, "thread_id", None), message.subject, message.from_address) for m in (technical_query_check_mail, letter_check_mail)):
         return CHECK_MAIL
     if (
         mailbox_address
@@ -142,6 +145,24 @@ def take_in(
     return item
 
 
+def _content(client, message, source: dict[str, Any]) -> bytes | None:
+    """An attachment's bytes; None when the message does not give them."""
+    if source.get("attachment_id"):
+        content = client.attachment(message.provider_message_id, source["attachment_id"])
+    elif source.get("inline_data"):
+        encoded = source["inline_data"]
+        content = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    else:
+        return None
+    if source["size_bytes"] and len(content) != source["size_bytes"]:
+        raise ValueError("the Gmail attachment size did not match its metadata")
+    return content
+
+
+#: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
+_WAITED: set[tuple[str, str]] = set()
+
+
 def _process_message(
     client: GmailApiClient,
     message_id: str,
@@ -169,6 +190,23 @@ def _process_message(
         }
     if why:
         return None
+    fetched: dict[int, bytes | None] = {}
+
+    def content_of(source: dict[str, Any]) -> bytes | None:  # asked for twice, fetched once
+        if id(source) not in fetched:
+            fetched[id(source)] = _content(client, message, source)
+        return fetched[id(source)]
+
+    try:  # a letter is no question: it goes to the letters list
+        letter = letter_mail.take(message, mailbox_id, actor_user_id, admin_role, content_of, lambda: _store_raw_email(client.raw_message(message_id)))
+    except Exception as exc:  # noqa: BLE001 - whatever fails there, the e-mail goes the way it always did
+        if is_transient(exc) and (mailbox_id, message_id) not in _WAITED:
+            _WAITED.add((mailbox_id, message_id))  # Google did not answer: one more try, then it is stored among the questions, never left out
+            raise
+        log.warning("letter mail: not taken as a letter (%s)", type(exc).__name__)
+        letter = None
+    if letter:
+        return {"message_id": message_id, **letter}
     raw_hash, raw_ref = _store_raw_email(client.raw_message(message_id))
     item, duplicate = import_message(
         {
@@ -207,17 +245,9 @@ def _process_message(
             or stored.get("scan_status") in (technical_query_zip.OPENED, technical_query_zip.NOT_OPENED)
         ):
             continue
-        if source.get("attachment_id"):
-            content = client.attachment(
-                message.provider_message_id, source["attachment_id"]
-            )
-        elif source.get("inline_data"):
-            encoded = source["inline_data"]
-            content = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-        else:
+        content = content_of(source)
+        if content is None:
             continue
-        if source["size_bytes"] and len(content) != source["size_bytes"]:
-            raise ValueError("the Gmail attachment size did not match its metadata")
         if technical_query_zip.is_zip(source["filename"]):  # the forms inside are read like any other attachment
             technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
             continue
@@ -270,7 +300,20 @@ def is_transient(exc: BaseException) -> bool:
     )
 
 
-def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
+def is_gone(client, message_id: str, exc: BaseException) -> bool:
+    """Google says twice that this very message does not exist any more. A missing attachment of a mail that is there is a failure, and said."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 404:
+        return False
+    try:
+        client.message(message_id)
+    except httpx.HTTPStatusError as again:
+        return again.response.status_code == 404
+    except Exception:  # noqa: BLE001 - not known: it is counted as a failure
+        return False
+    return False
+
+
+def _note_failure(mailbox_id: str, message_id: str, exc: Exception, gone: bool = False) -> int:
     """Count one failed import of this message and say why in plain words (the exception type only, never its text). Returns the tries."""
     with connect() as conn:
         conn.execute(
@@ -282,7 +325,7 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
             (mailbox_id, message_id),
         ).fetchone()
         tries = (row["tries"] if row else 0) + 1
-        state = "failed" if tries >= MAX_TRIES else "retrying"
+        state = "gone" if gone else "failed" if tries >= MAX_TRIES else "retrying"
         conn.execute(
             "INSERT OR REPLACE INTO gmail_failed_messages(mailbox_id,provider_message_id,tries,reason,state,updated_at) VALUES (?,?,?,?,?,?)",
             (
@@ -295,6 +338,52 @@ def _note_failure(mailbox_id: str, message_id: str, exc: Exception) -> int:
             ),
         )
     return tries
+
+
+def give_up(mailbox_id: str, message_id: str, exc: Exception) -> None:
+    """A mail that cannot even be looked at is said on the page at once."""
+    while _note_failure(mailbox_id, message_id, exc) < MAX_TRIES:
+        pass
+
+
+def forget_failure(mailbox_id: str, message_id: str | None = None, up_to: str | None = None) -> None:
+    """A failed message was read after all; with no message: a person has looked at every one that was given up (until `up_to`, the newest the page showed)."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+            return
+        if message_id is not None:
+            conn.execute("DELETE FROM gmail_failed_messages WHERE mailbox_id=? AND provider_message_id=?", (mailbox_id, message_id))
+        else:
+            conn.execute("UPDATE gmail_failed_messages SET state='seen' WHERE mailbox_id=? AND state='failed' AND (? IS NULL OR updated_at<=?)", (mailbox_id, up_to, up_to))
+
+
+def given_up(conn, mailbox_id: str) -> list[str]:
+    """When the poll gave up on a message (the newest first): each may be a new query that is in no list. Said on the page until it is read or a person has looked."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+        return []
+    return [r["updated_at"] for r in conn.execute(
+        "SELECT f.updated_at FROM gmail_failed_messages f WHERE f.mailbox_id=? AND f.state='failed' AND NOT EXISTS (SELECT 1 FROM query_messages m WHERE m.mailbox_id=f.mailbox_id AND m.provider_message_id=f.provider_message_id) "
+        "ORDER BY f.updated_at DESC", (mailbox_id,))]  # fmt: skip
+
+
+def set_aside_gone(client: GmailApiClient, mailbox_id: str) -> int:
+    """A person asked to read the given-up messages again: one that Google says twice does not exist any more is kept as `gone`, so the page stops
+    asking for it (25 Dec 2026: two old numbers of our own changed drafts stood there after every new try). Returns how many."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+            return 0
+        ids = [r[0] for r in conn.execute("SELECT provider_message_id FROM gmail_failed_messages WHERE mailbox_id=? AND state='failed'", (mailbox_id,))]
+    aside = 0
+    for message_id in ids:
+        try:
+            client.message(message_id)
+        except httpx.HTTPError as exc:  # anything but a double 404 is not known now: the page goes on saying it
+            if not is_gone(client, message_id, exc):
+                continue
+            with connect() as conn:
+                aside += conn.execute("UPDATE gmail_failed_messages SET state='gone' WHERE mailbox_id=? AND provider_message_id=? AND state='failed'",
+                                      (mailbox_id, message_id)).rowcount  # fmt: skip
+    return aside
 
 
 def process_history(
@@ -329,6 +418,10 @@ def process_history(
                 mailbox_address=mailbox_address,
             )
         except Exception as exc:  # noqa: BLE001 - one bad message is counted, marked and, after MAX_TRIES, stepped over; never logged by text
+            if is_gone(client, message_id, exc):  # a draft that went out, a deleted mail: nothing to read. Kept as a trace, and the poll goes on
+                log.info("gmail import: a message is not in the mailbox any more")
+                _note_failure(mailbox_id, message_id, exc, gone=True)
+                continue
             log.warning("gmail import: a message failed (%s)", type(exc).__name__)
             if is_transient(exc):
                 raise  # an outage, a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad
@@ -358,7 +451,7 @@ def poll_mailbox(
     """Advance the cursor only after every changed message is persisted."""
     with connect() as conn:
         mailbox = conn.execute(
-            "SELECT owner_user_id,email,last_history_id,label_id,connection_state FROM gmail_mailboxes WHERE id=?",
+            "SELECT id,owner_user_id,email,last_history_id,label_id,connection_state FROM gmail_mailboxes WHERE id=?",
             (mailbox_id,),
         ).fetchone()
     if (
@@ -369,6 +462,7 @@ def poll_mailbox(
     ):
         raise PermissionError("mailbox is not active for this user")
     old_cursor = mailbox["last_history_id"]
+    cursor_lost = False
     try:
         message_ids, next_cursor = client.history_delta(old_cursor, mailbox["label_id"])
     except httpx.HTTPStatusError as exc:
@@ -380,6 +474,7 @@ def poll_mailbox(
         if not next_cursor:
             raise RuntimeError("Gmail did not return a recovery cursor") from exc
         message_ids = client.list_message_ids(mailbox["label_id"])
+        cursor_lost = True
     results = process_history(
         client,
         old_cursor,
@@ -389,6 +484,12 @@ def poll_mailbox(
         label_id=mailbox["label_id"],
         mailbox_address=mailbox["email"],
     )
+    from . import gmail_inbox_look
+
+    # after the labelled mails, so that nothing here holds one of them back; the cursor waits for both
+    if others := gmail_inbox_look.new_mails(client, mailbox, old_cursor, message_ids, cursor_lost):
+        results += process_history(client, old_cursor, actor_user_id, mailbox_id=mailbox_id, message_ids=others, mailbox_address=mailbox["email"])
+        gmail_inbox_look.taken(mailbox_id, others)
     with connect() as conn:
         updated = conn.execute(
             "UPDATE gmail_mailboxes SET last_history_id=?,updated_at=? WHERE id=? AND last_history_id=? AND connection_state='active'",

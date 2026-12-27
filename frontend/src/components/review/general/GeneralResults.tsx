@@ -72,18 +72,16 @@ type WrittenByAnswer = { sentence?: string | null; steps?: { step: string; words
 export function writtenByShort(w: WrittenByAnswer): string | null {
   if (!w?.sentence) return null;
   const names = [...new Set((w.steps ?? []).map((s) => s.words).filter((x) => x && x !== "code"))]
-    .map((x) => x.replace(/ through the Claude (app|API)$/, ""));
+    .map(engineWords);
   if (names.length > 0) return `Written by ${names.join(" and ")}.`;
   // an answer without the step list: the server sentence's own head ("Written by X.")
   const head = w.sentence.match(/^Written by .*?\.(?= Steps:|$)/);
   return head ? head[0] : null;
 }
 
-/** A model id in everyday words: "Claude (claude-opus-5-5)" -> "Claude Opus 5.5" (the same model, said the way the owner says it).
- *  Only that exact id pattern is renamed; any other engine's words are kept as the server wrote them. */
+/** Which AI, in the words a person reads: "the AI" (owner, 25 Dec 2026); its exact name stays in the run's record. */
 export function engineWords(words: string): string {
-  return words.replace(/\bClaude \(claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)\)/gi,
-    (_m, fam: string, major: string, minor: string) => `Claude ${fam.charAt(0).toUpperCase()}${fam.slice(1).toLowerCase()} ${major}.${minor}`);
+  return words.replace(/\bClaude(?: \([^()]*\)| (?:Opus|Sonnet|Haiku|Fable) [\d.]+)?(?: through the Claude (?:app|API))?/g, "the AI");
 }
 
 /** READABILITY (owner, 17 Dec 2026: the "Written by" paragraph repeated one engine nine times). Each engine is said ONCE: the engine
@@ -141,7 +139,7 @@ function WrittenBySteps({ engine }: { engine: GeneralReview["engine"] }) {
 /** A stop reason the server sends as a code, in words (H's review of the owner's file, R3: "aim_identify: local_too_long (...)" was
  *  shown raw). A code not known here points to where the details are. */
 export function stopSentence(reason: string): string {
-  if (/too_long|window/i.test(reason)) return "An earlier version of the AI on this computer could not read this long document in one go. Run the review again with Claude, or split the file.";
+  if (/too_long|window/i.test(reason)) return "An earlier version of the AI on this computer could not read this long document in one go. Run the review again with the AI, or split the file.";
   // a reason already in words ("the spend limit was reached") is said as it is; only a code ("run_cap: ...") points to the details
   if (/\b[a-z]+_[a-z_]+\b/.test(reason)) return "The reason is under \u201cHow it was made\u201d.";
   const words = reason.trim().replace(/\.$/, "");

@@ -256,8 +256,8 @@ export function ReadinessPanel({ metrics }: { metrics: Metrics }) {
       label: "Answering",
       ok: localModelsReady,
       detail: localModelsReady
-        ? "search is running on this computer; Claude answers through the Claude app"
-        : "waiting for the Claude app - open it on this computer and try again",
+        ? "search is running on this computer; the AI answers"
+        : "waiting for the AI: connect it and try again",
     },
     {
       label: "Uploads",

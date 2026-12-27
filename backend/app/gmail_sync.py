@@ -7,7 +7,7 @@ import threading
 
 import httpx
 
-from . import gmail_auth, gmail_credentials, gmail_import_jobs
+from . import gmail_auth, gmail_credentials, gmail_import_jobs, letter_reply, letters
 from .db import connect
 from .gmail_client import GmailApiClient
 from .gmail_worker import poll_mailbox
@@ -22,15 +22,33 @@ _log = logging.getLogger(__name__)
 _failed_last = False
 
 
+def read_letters() -> None:
+    """The letters whose files became ready since the last round are read; a fault never stops the mail."""
+    try:
+        letters.read_files()
+    except Exception as exc:  # noqa: BLE001 - logged by its class only
+        _log.warning("letters were not read (%s)", type(exc).__name__)
+
+
+def write_new_letters() -> None:
+    """The reply to a letter that came with the mail is begun by itself; a fault never stops the mail."""
+    try:
+        letter_reply.for_new_letters()
+    except Exception as exc:  # noqa: BLE001 - logged by its class only
+        _log.warning("new letters were not put in the line (%s)", type(exc).__name__)
+
+
 def run_once() -> int:
     global _failed_last
     _failed_last = False
     if not enabled():  # the way-back switch: no mailbox is polled, no socket opened
         return 0
+    read_letters()
     with connect() as conn:
         mailboxes = conn.execute(
             "SELECT id,owner_user_id FROM gmail_mailboxes WHERE connection_state='active'"
         ).fetchall()
+    write_new_letters()
     processed = 0
     for mailbox in mailboxes:
         with connect() as conn:

@@ -71,6 +71,8 @@ export function formatWhenDate(value: Date | number): string {
 /** "12 Nov 2026" (the day in the reader's zone); "" when there is no readable date. */
 export function formatDay(value: string | null | undefined): string {
   if (!value) return "";
+  const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value); // a paper that prints only its month: never a day it does not say
+  if (month) return `${MONTHS[Number(month[2]) - 1]} ${month[1]}`;
   const date = parseWhen(value);
   return date ? `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}` : "";
 }

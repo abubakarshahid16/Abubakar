@@ -54,7 +54,7 @@ def test_each_state_not_connected_says_its_one_sentence(data, state, words):
     assert body == {"enabled": True, "connected": False, "state": state, "words": words,
                     "since": "2026-12-01T08:00:00+00:00",
                     # Claude-only reasoning (16 Dec 2026): the answer also says how many AI steps wait for the app (none here)
-                    "waiting": 0, "waiting_words": None, "place_words": None}  # fmt: skip
+                    "waiting": 0, "waiting_words": None, "place_words": None, "manages": True, "may_connect": True}  # fmt: skip
 
 
 def test_no_status_file_is_not_installed(data):

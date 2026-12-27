@@ -103,8 +103,13 @@ describe("the library list: search and families", () => {
     await screen.findByRole("region", { name: "SAES standards" });
     fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "610" } });
     expect(screen.queryByRole("region", { name: "SAES standards" })).toBeNull();
+    // a first part of the answer is never counted as if it were all
+    expect(screen.getByTestId("standards-shown").textContent).toBe("Searching");
+    expect(screen.getByText("Still searching. More can follow, and the order can change.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "API standards" })).not.toHaveTextContent("match");
+    await waitFor(() => expect(screen.queryByText(/Still searching/)).toBeNull());
     expect(screen.getByTestId("standards-shown").textContent).toBe("1 of 4 in your library match");
-    expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API (1 of 1 match)");
+    expect(screen.getByRole("region", { name: "API standards" })).toHaveTextContent("API, oil and gas equipment (1 of 1 match)");
   });
 
   it("finds a subject with the server's word search, best match first, and says what it read", async () => {
@@ -138,14 +143,46 @@ describe("the library list: search and families", () => {
     mockApi({ standards: many(60) });
     render(<StandardsView />);
     await screen.findByRole("region", { name: "SAES standards" });
-    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(25);
-    // 25 more at a time (H's audit 27: a family of 272 drew all of them at once): 25 -> 50 -> 60, and the count says so
-    expect(screen.getByText("Showing 25 of 60.")).toBeTruthy(); // the kit's ShowMore; the family is named by its section
+    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(6);
+    // 25 more at a time (H's audit 27: a family of 272 drew all of them at once): 6 -> 31 -> 56 -> 60, and the count says so
+    expect(screen.getByText("Showing 6 of 60.")).toBeTruthy(); // the kit's ShowMore; the family is named by its section
     fireEvent.click(screen.getByRole("button", { name: "Show 25 more" }));
-    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(50);
-    fireEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(31);
+    fireEvent.click(screen.getByRole("button", { name: "Show 25 more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));
     expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(60);
     expect(screen.queryByText(/Showing \d+ of 60/)).toBeNull();
+  });
+
+  it.runIf(NEW_LOOK)("with many families it opens with one door each; a door lists its own and a search looks through all of them", async () => {
+    const one = (id: string) => ({ ...base, id, filename: `${id}.pdf`, document_number: id, title: null });
+    mockApi({ standards: [...many(8), one("API 610"), one("ISO 9001"), one("NFPA 20"), one("IEC 60079")] });
+    render(<StandardsView isAdmin />);
+    const door = await screen.findByRole("button", { name: /^SAES\s*8\s*engineering standards/ });
+    expect(screen.queryByRole("button", { name: /SAES-Z-/ })).toBeNull(); // no list nobody asked for
+    expect(screen.getByRole("button", { name: "Show superseded" })).toBeTruthy(); // what is left out can be brought back from here
+    fireEvent.click(door);
+    expect(document.activeElement?.textContent).toContain("SAES, engineering standards"); // the keyboard goes on at the list
+    expect(screen.getAllByRole("button", { name: /SAES-Z-/ })).toHaveLength(8);
+    expect(screen.queryByRole("button", { name: /^API/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "20" } });
+    expect(screen.getByRole("button", { name: /^NFPA 20/ })).toBeTruthy(); // not only in the opened family
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "All families" }));
+    expect(document.activeElement?.textContent).toBe("Which standards do you look for?");
+    fireEvent.click(screen.getByRole("button", { name: "Show superseded" }));
+    await waitFor(() => expect(screen.getByTestId("standards-shown")).toHaveTextContent("Superseded ones are left out"));
+    expect(screen.getByRole("button", { name: /^API\s*1/ })).toBeTruthy();
+    // notes stand folded under the list, never above it
+    expect(screen.getByTestId("standards-notes").closest("details")?.open ?? false).toBe(false);
+  });
+
+  it("two rows that read the same keep their file names, and one that reviews leave out says so", async () => {
+    mockApi({ standards: [{ ...base, id: "a", filename: "old copy.pdf" }, { ...base, id: "b", filename: "new copy.pdf", held_for_confirmation: true }, { ...base, id: "c", document_number: "SAES-A-900", filename: "nine.pdf" }] });
+    render(<StandardsView />);
+    expect(await screen.findByRole("button", { name: /old copy\.pdf/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /new copy\.pdf/ })).toHaveTextContent(NEW_LOOK ? "Reviews do not use it yet" : "new copy");
+    if (NEW_LOOK) expect(screen.getByRole("button", { name: /SAES-A-900/ }).textContent).not.toContain("nine.pdf");
   });
 
   it("names a book by its title when it has no number, and by the file name when it has neither", async () => {
@@ -192,11 +229,13 @@ describe("the library list", () => {
   });
 
   it.runIf(NEW_LOOK)("says how many standards wait for an administrator, and sends an administrator there; nothing is said when none waits", async () => {
-    mockApi({ standards: [{ ...base, held_for_confirmation: true }, { ...base, id: "doc_b", held_for_confirmation: true }, { ...base, id: "doc_c", held_for_confirmation: false }] });
+    mockApi({ standards: [{ ...base, held_for_confirmation: true }, { ...base, id: "doc_b", held_for_confirmation: true, set_kind: "Standard drawing" }, { ...base, id: "doc_c", held_for_confirmation: false }] });
     const { unmount } = render(<StandardsView isAdmin />);
-    expect(await screen.findByText("2 standards wait for an administrator")).toBeTruthy();
+    expect(await screen.findByTestId("standards-waiting")).toHaveTextContent("2 of these wait for an administrator, 1 of them drawings and forms. Everyone can read and search them; a review uses one only after it is confirmed.");
+    expect(screen.getByRole("heading", { name: /^Standard drawings, how a detail is built/ })).toBeInTheDocument();
+    expect(screen.getByTestId("standards-shown")).toHaveTextContent("3 in your library: 2 standards, 1 drawings and forms");
     expect(screen.getByRole("link", { name: /Open Administration/ })).toHaveAttribute("href", "/admin");
-    expect(screen.getAllByText("Not confirmed yet")).toHaveLength(2);
+    expect(screen.getAllByText("Reviews do not use it yet")).toHaveLength(2);
     unmount();
     mockApi();
     render(<StandardsView isAdmin />);
@@ -234,7 +273,8 @@ describe("the requirements tab", () => {
     });
     render(<StandardsView />);
     fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
-    expect(await screen.findByText("Clause number not found")).toBeTruthy();
+    // in the list, and a moment later in the panel beside it, too: how many there are depends on who is faster
+    expect((await screen.findAllByText("Clause number not found")).length).toBeGreaterThan(0);
     expect(screen.getByText("To confirm")).toHaveAttribute("title", "Waiting for an engineer to check");
   });
 

@@ -5,8 +5,7 @@
  * rendered page itself (the evidence panel, unchanged).
  *
  * The chip numbers are the answer's superscripts: chip 2 is `²` in the text.
- * A source that was supplied but not cited is still listed - the reader may
- * want to see what the model was given - but it says so.
+ * A source that was read but not used is no chip: "How I got this" names it.
  */
 import type { ReactNode } from "react";
 
@@ -45,18 +44,23 @@ function pageOf(s: PreviewSource): string | null {
 
 export function SourceChips({
   sources,
+  used,
   open,
   onOpen,
 }: {
   sources: PreviewSource[];
+  /** the numbers the answer uses: only these are drawn (absent, or none of them: all are) */
+  used?: ReadonlySet<number>;
   open: number | null;
   onOpen: (index: number | null) => void;
 }) {
   if (sources.length === 0) return null;
+  const some = used && sources.some((s) => used.has(s.n));
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
       <span className="text-slateish-500">Sources</span>
       {sources.map((s, i) => {
+        if (some && !used.has(s.n)) return null;
         const active = open === i;
         const page = pageOf(s);
         return (

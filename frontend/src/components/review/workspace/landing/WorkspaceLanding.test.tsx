@@ -42,7 +42,7 @@ vi.mock("../../../../api/paperPicker", () => {
   const items = names.map(([id, name]) => ({ id, name, number: null, title: null, role: "CONTRACTOR_SUBMITTAL" }));
   const empty = (name: string) => ({ name, count: 0, items: [] });
   return { paperPicker: { find: async () => ({ ok: true, data: { ids: [], partial: false } }), load: async () => ({ ok: true, data: { total: 4, boundary: "4 documents you may open",
-    groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), empty("Other")] } }) } };
+    groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Letters and messages"), empty("Other")] } }) } };
 });
 vi.mock("../NewReviewDropZone", () => ({
   NewReviewDropZone: ({ isAdmin }: { isAdmin?: boolean }) => <p data-testid="drop-zone">{`admin: ${String(isAdmin)}`}</p>,
@@ -513,7 +513,7 @@ it("the contractor's submittals stand first, then the other reviewed papers, and
   const runs = [run({ review_run_id: "run-1", submittal_document_id: "doc-1" }), run({ review_run_id: "run-9", submittal_document_id: "doc-9", submittal_filename: "Invented contract part.pdf" })];
   render(<WorkspaceLanding documents={[...DOCS, paper("lib-1", "Library paper.pdf")]} runs={runs} submittalsTotal={5} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} />);
   const names = (testId: string) => within(screen.getByTestId(testId)).getAllByTestId("landing-row").map((r) => r.querySelector("p")?.textContent);
-  expect(within(screen.getByTestId("landing-list")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Submittals from contractors (4)", "Other papers with a review (1)"]);
+  expect(within(screen.getByTestId("landing-list")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Submittals from contractors (4)", "Reviews of other papers, not marked as a contractor's submittal (1)"]);
   expect(names("landing-submittals")).toHaveLength(4);
   expect(names("landing-reviewed")).toEqual(["Invented contract part.pdf"]);
   const fold = screen.getByTestId("landing-library");
@@ -521,6 +521,12 @@ it("the contractor's submittals stand first, then the other reviewed papers, and
   expect(names("landing-library")).toEqual(["Library paper.pdf"]);
   await userEvent.type(screen.getByLabelText("Search by file name"), "library"); // a search looks through all of them
   expect(screen.getAllByTestId("landing-row")).toHaveLength(1);
+});
+
+it.each([{ documentsLoading: true }, { documentsFailed: true }])("says of no review that a contractor did not send it while the papers are not known: %o", (state) => {
+  render(<WorkspaceLanding documents={[]} runs={[run({ review_run_id: "run-1", submittal_document_id: "doc-1" })]} submittalsTotal={null} onOpenRun={vi.fn()} onReload={vi.fn()} loadReadyCounts={async () => ({})} {...state} />);
+  expect(screen.getAllByTestId("landing-row")).toHaveLength(1);
+  expect(screen.queryByText(/No contractor has sent|not marked as a contractor/)).toBeNull();
 });
 
 describe("opened from one row of the Dashboard's board (walk of 24 Dec 2026)", () => {

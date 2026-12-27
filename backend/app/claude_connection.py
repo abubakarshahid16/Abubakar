@@ -144,6 +144,11 @@ def _place(folder, run_id: str | None, user_id: str | None) -> str | None:
     return None
 
 
+def switched_off(data_dir=None) -> bool:
+    """A person pressed Disconnect, and nobody has pressed Connect since."""
+    return (root(data_dir) / "disconnect").exists()
+
+
 def connect(data_dir=None, *, keep_disconnect: bool = False) -> dict:
     """Ask the supervisor to start the host now: the disconnect file goes, a connect request is written.
 

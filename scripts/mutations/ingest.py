@@ -139,10 +139,12 @@ MUTATIONS: tuple[Mutation, ...] = (
                "            _refresh_page_ledger(doc_id)\n"
                "            _recognise_correspondence(doc_id)\n"
                "            _read_register(doc_id)  # a scan with no text: the register still reads its file name\n"
+               "            _close_new_contract_paper(doc_id)\n"
                "            return\n",
         replacement="                _finish_ingestion_jobs(conn, doc_id)\n"
                     "            _recognise_correspondence(doc_id)\n"
                     "            _read_register(doc_id)  # a scan with no text: the register still reads its file name\n"
+                    "            _close_new_contract_paper(doc_id)\n"
                     "            return\n",
         target=_B3_TEST, keyword="nothing_searchable_still_has_its_pages",
         tags=("honesty",),

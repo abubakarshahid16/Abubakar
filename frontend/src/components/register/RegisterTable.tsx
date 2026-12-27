@@ -23,7 +23,8 @@ import { formatDay } from "../../format/when";
 import { Button, Fold, LinkButton, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
 import { RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
-import { emptyWords, fromFileName, kindWords, standing, titleLine } from "./needWords";
+import { emptyWords, fromFileName, kindWords, numberWords, standing, titleLine } from "./needWords";
+import { useFolded } from "./foldedRows";
 import { familyOf, signOf } from "./typeFamily";
 
 const PAGE = 100;
@@ -55,7 +56,7 @@ export function buttonWords(label: string, count: number, hidden: number): strin
  *  correspondence rows). The two facts stay apart: a dash is a value this kind of paper does not carry, a question mark one that is
  *  on the paper but could not be read. The legend above the table says so in words; each mark carries its words as hidden text (a
  *  screen reader reads them, a copy of the cell takes them) and its reason on pointing. A value is never filled in. */
-export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", not_read: "?", not_yet: "…", not_found: "×", waiting: "…" };
+export const EMPTY_MARK: Record<RegisterFlag["state"], string> = { not_applicable: "–", by_date: "=", piece: "+", not_read: "?", not_yet: "…", not_found: "×", waiting: "…" };
 
 /** The Type cell: the recorded type, else the kind the one decision gave, marked as such (so the cell, the filter and the sort agree). */
 export function typeCell(row: { type: string | null; type_words: string }): string | null {
@@ -103,6 +104,8 @@ export function legendWords(rows: RegisterRow[]): string | null {
   for (const r of rows) for (const f of Object.values(r.flags)) if (f) used.add(f.state);
   const parts: string[] = [];
   if (used.has("not_applicable")) parts.push("– not on this kind of paper (a query or a letter has no revision or status)");
+  if (used.has("by_date")) parts.push("= a standard known by its issue date, it has no revision");
+  if (used.has("piece")) parts.push("+ pages cut from one merged contract file, no revision was read on them");
   if (used.has("not_read")) parts.push("? on the paper but could not be read");
   if (used.has("not_found")) parts.push("× not found on the paper");
   if (used.has("not_yet") || used.has("waiting")) parts.push(!used.has("waiting") ? "… not checked" : used.has("not_yet") ? "… not checked, or not read yet" : "… not read yet");
@@ -161,7 +164,9 @@ export function RegisterTable({
   useEffect(() => { if (was.current !== scoped) { was.current = scoped; setOffset(0); } }, [scoped]);
   useEffect(() => { if (place) place.current = { scope: scoped, sort, direction, offset, filters, teams }; }, [place, scoped, sort, direction, offset, filters, teams]);
   const keep = pick?.keep;
-  useEffect(() => { if (page) keep?.(page.rows.map((r) => r.document_id)); }, [page, keep]);
+  const folded = useFolded(page?.rows ?? [], { all: need !== null || !scope });
+  const seen = page ? folded.list.map((r) => r.row.document_id).join("\n") : null;
+  useEffect(() => { if (seen !== null) keep?.(seen ? seen.split("\n") : []); }, [seen, keep]);
   useEffect(() => () => keep?.([]), [keep]);
   const seq = useRef(0);
   const told = useRef(false);
@@ -231,7 +236,7 @@ export function RegisterTable({
       {scope ? (
         <Row gap={3} label="Sort">
           <SelectField id="register-order" label="Order" value={`${sort}-${direction}`} onChange={(e) => { const [s, d] = e.target.value.split("-") as [RegisterSort, "asc" | "desc"]; setSort(s); setDirection(d); setOffset(0); }}>
-            {ORDERS.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+            {ORDERS.map(([value, words]) => <option key={value} value={value}>{value === "title-asc" && button === "contract" ? "The contract's own order" : words}</option>)}
             {ORDERS.some(([value]) => value === `${sort}-${direction}`) ? null : <option value={`${sort}-${direction}`}>By the column pressed</option>}
           </SelectField>
         </Row>
@@ -259,13 +264,13 @@ export function RegisterTable({
       ) : scope ? (
         <RecordTable wide caption="Papers, all columns"
           columns={[sortable("title", "Title and number"), ...WIDE.map(([field, words]) => sortable(field, words))]}
-          rows={page.rows.map((r) => {
-            const stand = standing(r);
+          rows={folded.list.map(({ row: r, under, more }) => {
+            const stand = more && standing(r)?.word === "Same part" ? null : standing(r);
             return {
-              key: r.document_id, chosen: false, onChoose: () => (onChoose ?? onOpen)(r.document_id),
+              key: r.document_id, chosen: false, under, more, onChoose: () => (onChoose ?? onOpen)(r.document_id),
               pick: pick ? { label: `Tick ${titleLine(r)}, ${r.number ?? r.name}`, on: pick.ids.includes(r.document_id), onToggle: () => pick.onToggle(r.document_id) } : undefined,
               sign: <PaperSign type={signOf(r)} family={familyOf(signOf(r))} />, first: titleLine(r),
-              second: <>{r.number ?? "No number found"}{fromFileName(r) ? ", title from file name" : ""}{r.duplicate_of.length > 0 ? ", same content as another file" : ""}</>,
+              second: <>{numberWords(r)}{fromFileName(r) ? ", title from file name" : ""}{r.duplicate_of.length > 0 ? ", same content as another file" : ""}</>,
               tight: r.revision ? `revision ${r.revision}` : undefined, note: stand ? <RowNote why={stand.why}>{stand.word}</RowNote> : undefined,
               cells: WIDE.map(([field]) => wideCell(r, field)),
             };
@@ -300,7 +305,7 @@ export function RegisterTable({
         />
       </>)}
       <Row gap={3} label="Pages">
-        <Small>Showing {shownFrom} to {shownTo} of {page.total}.</Small>
+        <Small>Showing {shownFrom} to {shownTo} of {page.total}{folded.words}.</Small>
         <Button size="sm" variant="secondary" disabled={page.offset === 0} onClick={() => setOffset(Math.max(0, page.offset - PAGE))}>
           Previous
         </Button>

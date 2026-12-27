@@ -30,7 +30,7 @@ function message(id: string, role: "user" | "assistant", text: string, over: Rec
 const documentAnswer = message("a1", "assistant", "**Partly.** The test pressure is covered [S1].", {
   answer_type: "generated", answer_kind: "document",
   payload: { passages: [PASSAGE], cited: [1], rejected_citations: [], model: "claude", seconds: 6 },
-  used_line: "Checked your submittal · Claude · 6 s",
+  used_line: "Checked your submittal · AI · 6 s",
   verification: { verified: 1, total: 1, method: "quote found on the page" },
   steps: [{ label: "Searched your documents", count: 20, done: true }],
   sources: [{ n: 1, kind: "document", document_id: "d1", display_name: "Sample datasheet", document_number: "DS-1",
@@ -40,7 +40,7 @@ const documentAnswer = message("a1", "assistant", "**Partly.** The test pressure
 });
 
 const generalAnswer = message("a2", "assistant", "Sulfidation is sulfur attack on hot steel.", {
-  answer_kind: "general", used_line: "General knowledge, not from your documents · Claude · 3 s",
+  answer_kind: "general", used_line: "General knowledge, not from your documents · AI · 3 s",
 });
 
 function sse(events: [string, unknown][]): string {
@@ -82,7 +82,7 @@ async function mockApi(page: Page, api: Partial<Api> = {}): Promise<Api> {
     if (url.includes("/health")) return json({ ok: true, embed_model_present: true, answer_model_configured: true, ingestion: { alive: true, stalled: false, busy: false } });
     if (url.includes("/auth/me")) return json({ required: false, user: null });
     if (url.includes("/chat/models")) return json({ default: "claude", web_available: true, web_reason: null, models: [
-      { id: "claude", label: "Claude", model: "m", available: true, reason: null },
+      { id: "claude", label: "AI", model: "m", available: true, reason: null },
       { id: "local", label: "Local model", model: "l", available: true, reason: null }] });
     if (url.endsWith("/ask/stream")) return state.stream(JSON.parse(req.postData() ?? "{}"), route);
     if (url.includes("/cancel")) return json({ turn_id: "t1", cancelled: true });
@@ -101,6 +101,13 @@ async function mockApi(page: Page, api: Partial<Api> = {}): Promise<Api> {
   return state;
 }
 
+/** The saved chats: on a low window they stand behind one line of the menu. */
+async function recentChats(page: Page) {
+  const recent = page.getByRole("region", { name: "Recent chats" });
+  await recent.getByRole("button", { name: /^Recent chats/ }).click();
+  return recent;
+}
+
 async function openChat(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: /^Chat/ }).click();
@@ -117,7 +124,9 @@ test("a question streams in, shows how many points were found, and opens its sou
   await page.getByLabel("Your question").fill("does the datasheet meet the hydrotest requirement");
   await page.keyboard.press("Enter");
 
-  await expect(page.getByTestId("used-line")).toHaveText("Checked your submittal · Claude · 6 s");
+  // how the answer was made is one press away; the answer itself comes first (owner, 25 Dec 2026)
+  await page.getByText("How I got this", { exact: true }).click();
+  await expect(page.getByTestId("used-line")).toHaveText("Checked your submittal · AI · 6 s");
   await expect(page.getByText("1 of 1 point found on the page")).toBeVisible();
   await expect(page.getByText("Written by the AI, not the document's own words")).toBeVisible();
 
@@ -160,6 +169,8 @@ test("general knowledge is labelled, cites nothing, and can be rewritten", async
   await openChat(page);
   await page.getByLabel("Your question").fill("what is sulfidation");
   await page.keyboard.press("Enter");
+  await expect(page.getByText("General knowledge, not from your papers")).toBeVisible(); // in sight before anything is opened
+  await page.getByText("How I got this", { exact: true }).click();
   await expect(page.getByTestId("used-line")).toContainText("General knowledge, not from your documents");
   await expect(page.getByRole("button", { name: /^Source \d/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Points", exact: true }).click();
@@ -177,7 +188,7 @@ test("a drafted comment is filed only when pressed, and can be undone", async ({
     messages: [message("u1", "user", "write that as a comment"), { ...draft, ordinal: 2 }],
   });
   await openChat(page);
-  await page.getByRole("region", { name: "Recent chats" }).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
+  await (await recentChats(page)).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
   const card = page.getByRole("region", { name: "Draft comment" });
   await expect(card.getByText("Needs an engineer")).toBeVisible();
   expect(api.calls.some((c) => c.url.includes("/comment"))).toBe(false);
@@ -196,7 +207,7 @@ test("a web question asks first and sends nothing until Search once", async ({ p
   });
   const api = await mockApi(page, { conversations: [conv], messages: [message("u1", "user", "newer edition online?"), { ...consent, ordinal: 2 }] });
   await openChat(page);
-  await page.getByRole("region", { name: "Recent chats" }).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
+  await (await recentChats(page)).getByRole("button", { name: "Hydrotest requirements", exact: true }).click();
   const offer = page.getByRole("group", { name: "Web search" });
   await expect(offer.getByText('"newer edition iso 12944"')).toBeVisible();
   await offer.getByRole("button", { name: "Cancel" }).click();
@@ -207,7 +218,7 @@ test("a web question asks first and sends nothing until Search once", async ({ p
 test("a recent chat is deleted only after asking, and Undo keeps it", async ({ page }) => {
   const api = await mockApi(page, { conversations: [conv] });
   await openChat(page);
-  const recent = page.getByRole("region", { name: "Recent chats" });
+  const recent = await recentChats(page);
   await recent.getByRole("button", { name: "Hydrotest requirements", exact: true }).hover();
   await recent.getByRole("button", { name: "Delete conversation Hydrotest requirements" }).click();
   await recent.getByRole("button", { name: "Delete", exact: true }).click();

@@ -22,6 +22,7 @@ hashes only: never the reply's words. Nothing here sends anything; no model, no 
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from typing import Any
 
@@ -212,6 +213,30 @@ def small_ai(draft: dict[str, Any] | None) -> bool:
 
     model = str((draft or {}).get("model") or "").strip().lower()
     return bool(model) and "claude" not in model and not is_import(draft) and claude_host.lane_on(claude_host.TECHNICAL_QUERY)
+
+
+#: How a working note of the way Claude's replies were written before 24 Dec 2026 begins inside the letter (`answer._needed_words`).
+WORKING_NOTE = "(cited words: "
+
+
+def working_notes(draft: dict[str, Any] | None) -> bool:
+    """Claude wrote this reply the earlier way and working notes stand inside the letter itself (25 Dec 2026): it is written again, never offered for
+    approval. A reply of the present way keeps such words beside a label a person clears; a person's own words are never judged."""
+    from .technical_query_reply_format import letter_part
+    from .technical_query_word_import import is_import
+
+    text = str((draft or {}).get("answer") or "")
+    if WORKING_NOTE not in text or "claude" not in str(draft.get("model") or "").lower() or is_import(draft) or WORKING_NOTE not in letter_part(text):
+        return False
+    try:
+        return "named" not in (json.loads(draft.get("earlier_rulings_json") or "{}") or {})  # kept with every reply of the present way
+    except (TypeError, ValueError):
+        return True
+
+
+def old_reply(draft: dict[str, Any] | None) -> bool:
+    """A reply that is written again before anybody is asked to approve it."""
+    return small_ai(draft) or working_notes(draft)
 
 
 def _on_record(item: dict[str, Any]) -> bool:

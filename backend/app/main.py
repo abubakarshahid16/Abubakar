@@ -2,17 +2,20 @@ import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
+from . import ai_words
+from .brand import APP_NAME
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
 from . import sealed_access as sealed_access_mod, source_page
+from . import document_copies
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -303,8 +306,12 @@ async def lifespan(app: FastAPI):
     chat_contract_jobs.start()
     citations_ahead_mod.start()  # the standards each paper names, read ahead for the missing-standards list
     aim_review_runs_mod.count_ahead()  # the numbers of the review list, for its first opening
+    from . import morning
+
+    morning.start()  # once a day after 07:00 PKT: public news, then the Dashboard's readings
     warmup_mod.start()
     yield
+    morning.stop()
     citations_ahead_mod.stop()
     gmail_sync_mod.stop()
     from . import chat_contract_jobs as _contract_jobs
@@ -325,7 +332,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="RAG Intelligence System",
+    title=APP_NAME,
     version="0.1.0",
     lifespan=lifespan,
     # A trailing slash previously resolved to the same route via a redirect,
@@ -396,6 +403,8 @@ from .api import upload_role_suggestion as upload_role_suggestion_mod  # noqa: E
 app.include_router(upload_role_suggestion_mod.router)  # one upload: the suggested role's switch and the review roles
 from .api import correspondence as correspondence_api_mod  # noqa: E402  owner 2 Dec 2026: recognised correspondence, numbers held out
 app.include_router(correspondence_api_mod.router)
+from .api import letters as letters_api_mod  # noqa: E402  owner 25 Dec 2026: the letters list on the TQ and CFC page
+app.include_router(letters_api_mod.router)
 from .api import uploads as api_uploads  # noqa: E402  owner order of 2 Dec 2026: a large upload in parts
 
 app.include_router(api_uploads.router)
@@ -430,6 +439,15 @@ app.include_router(api_claude_connection.router)
 from .api import assistant as api_assistant  # noqa: E402
 
 app.include_router(api_assistant.router)
+from .api import money as api_money  # noqa: E402
+from .api import heard as api_heard  # noqa: E402
+from .api import learned as api_learned  # noqa: E402
+from .api import news as api_news  # noqa: E402
+
+app.include_router(api_money.router)
+app.include_router(api_learned.router)
+app.include_router(api_heard.router)
+app.include_router(api_news.router)
 
 
 #: The interactive API description. A map of every route, every parameter and
@@ -584,6 +602,10 @@ async def security_headers(request: Request, call_next):
     if "server" in response.headers:
         del response.headers["server"]
     return response
+
+
+# Added LAST, so it runs outermost: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
+app.add_middleware(ai_words.PlainAiNames)
 
 
 # ------------------------------------------------------------------ health
@@ -943,6 +965,9 @@ def revoke_user_tokens(user_id: str,
     atomically, so existing bearer tokens fail on their next request while a
     subsequent login receives the new epoch.
     """
+    from . import system_owner
+
+    system_owner.check_may_manage(user_id, _actor)
     if not auth_mod.revoke_user_tokens(user_id):
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, "no such user"))
@@ -1004,7 +1029,7 @@ def _analysis_or_503(fn, *args, **kwargs):
             status_code=503,
             detail=errors.safe_error(
                 errors.MODEL_UNAVAILABLE,
-                f"the local answer model could not be reached ({exc})"),
+                exc.words or f"the answer model could not be reached ({exc})"),
         ) from exc
 
 
@@ -1380,7 +1405,7 @@ def download_report(report_id: str,
             content=data, media_type="application/pdf",
             headers={
                 "Cache-Control": "private, no-store",
-                "Content-Disposition": f'attachment; filename="rag-intelligence-report-{report_id}-recreated.pdf"',
+                "Content-Disposition": f'attachment; filename="sanad-report-{report_id}-recreated.pdf"',
             },
         )
     # private, no-store - NOT the max-age page images use. A page image is a
@@ -1388,7 +1413,7 @@ def download_report(report_id: str,
     # The download name is the server-assigned id, never the question.
     return FileResponse(
         path, media_type="application/pdf",
-        filename=f"rag-intelligence-report-{report_id}.pdf",
+        filename=f"sanad-report-{report_id}.pdf",
         headers={"Cache-Control": "private, no-store"},
     )
 
@@ -1749,6 +1774,25 @@ def review_dashboard(
     return review_dashboard_figures(scope)
 
 
+def _newest_reviews(allowed: frozenset[str] | None) -> tuple[list[dict], Any]:
+    """(every run of the earlier method, the newest review of each paper whichever method made it): the ONE home of "waits for a signature"."""
+    # THE NEWEST REVIEW OF EACH PAPER, whichever method made it (V2 audit: 87 runs over 5 papers made "82 awaiting a decision" read as
+    # 82 open jobs; order 14: a general review is counted too, a signed one is done). `list_review_runs` is newest first. Earlier
+    # runs stay readable in the review list; they are not counted on these cards.
+    runs = submittal_review_mod.list_review_runs(allowed_document_ids=allowed)
+    seen_papers, old_latest = set(), []
+    for run in runs:
+        if run["submittal_document_id"] not in seen_papers:
+            seen_papers.add(run["submittal_document_id"])
+            old_latest.append(run)
+    return runs, aim_review_dashboard_mod.newest(connect(), allowed, old_latest, len(runs))
+
+
+def reviews_awaiting(scope: access.AccessScope) -> list[str]:
+    """The papers whose newest review waits for a signature, without the Dashboard's other figures: those read the whole text of every submittal."""
+    return _newest_reviews(scope.allowed_document_ids)[1].awaiting()
+
+
 def review_dashboard_figures(scope: access.AccessScope) -> dict:
     """The dashboard's figures: the ONE home, read by the route above and by the management report (no second calculation)."""
     allowed = scope.allowed_document_ids
@@ -1760,23 +1804,15 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
             " ON c.document_id = d.id" + where +
             " AND c.document_role = 'CONTRACTOR_SUBMITTAL'", args)
     ]
+    once, once_args = _document_scope(document_copies.without_copies(connect(), allowed))  # a paper held twice counts once
     standards_available = connect().execute(
         "SELECT COUNT(*) AS n FROM documents d JOIN document_classification c"
-        " ON c.document_id = d.id" + where +
-        " AND c.document_role = 'COMPANY_STANDARD'", args).fetchone()["n"]
+        " ON c.document_id = d.id" + once +
+        " AND c.document_role = 'COMPANY_STANDARD'", once_args).fetchone()["n"]
 
-    runs = submittal_review_mod.list_review_runs(allowed_document_ids=allowed)
+    runs, newest = _newest_reviews(allowed)
     reviewed = {run["submittal_document_id"] for run in runs
                 if (run.get("status") or "") == "completed"}
-    # THE NEWEST REVIEW OF EACH PAPER, whichever method made it (V2 audit: 87 runs over 5 papers made "82 awaiting a decision" read as
-    # 82 open jobs; order 14: a general review is counted too, a signed one is done). `list_review_runs` is newest first. Earlier
-    # runs stay readable in the review list; they are not counted on these cards.
-    all_old, seen_papers, old_latest = runs, set(), []
-    for run in all_old:
-        if run["submittal_document_id"] not in seen_papers:
-            seen_papers.add(run["submittal_document_id"])
-            old_latest.append(run)
-    newest = aim_review_dashboard_mod.newest(connect(), allowed, old_latest, len(all_old))
     reviewed |= {g["submittal_document_id"] for g in newest.general if g["status"] == "completed"}
     runs = newest.old  # the papers whose newest review is the earlier method keep the earlier method's counts
     running = sum(1 for run in runs if (run.get("status") or "") == "running") + newest.running_general()
@@ -1811,7 +1847,7 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
                 row["text"] or "" for row in connect().execute(
                     "SELECT text FROM chunks WHERE document_id = ?",
                     (document_id,)))
-            names = datasheets_mod.referenced_standards(text)
+            names = applicability_mod.rule_names(datasheets_mod.referenced_standards(text))
             # THE SAME RULE THE CRS USES, from its one home. This inline copy
             # compared identifiers against document ids and reported every
             # cited standard missing: the tile read "21 of 21 cited standards

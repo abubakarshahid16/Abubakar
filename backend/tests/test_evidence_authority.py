@@ -64,7 +64,7 @@ def test_each_class_comes_from_its_recorded_facts(facts, cls):
 def test_every_class_has_plain_words_and_unknown_is_shown_only_where_asked():
     assert set(EA.WORDS) == set(EA.CLASSES)
     assert EA.words(EA.CONTRACTOR) == "contractor's document, not a COMPANY requirement"
-    assert EA.words(EA.CORRESPONDENCE) == "correspondence, not a signed reply"
+    assert EA.words(EA.CORRESPONDENCE) == "a letter or message, not a signed reply"
     assert (
         EA.words(EA.UNKNOWN) == "source type not recorded"
     )  # the technical query's evidence rows only

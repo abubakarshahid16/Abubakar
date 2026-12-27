@@ -12,7 +12,7 @@ describe("LeavingList", () => {
   it("lists every document that will be sent with its title, kind and why, never an id", () => {
     render(<LeavingList leaving={leaving} notSent={[]} notReadable={0} textLeaves />);
     const box = within(screen.getByTestId("leaving-list"));
-    expect(box.getByText("These documents will be sent to Claude")).toBeInTheDocument();
+    expect(box.getByText("The AI will read these documents")).toBeInTheDocument();
     expect(box.getByText("Pump datasheet rev B.pdf")).toBeInTheDocument();
     expect(box.getByText(/rule book, cited by the paper/)).toBeInTheDocument();
     expect(box.queryByText(/doc_1|doc_2/)).toBeNull();
@@ -49,7 +49,7 @@ describe("LeavingList", () => {
   });
 
   it("says the online search may send public names of books not held, only when the plan says so", () => {
-    const words = "After the AI review, the public names of rule books this paper cites that the library does not hold may be sent to Claude's web search";
+    const words = "After the AI review, the public names of rule books this paper cites that the library does not hold may be sent to the AI's web search";
     const { unmount } = render(<LeavingList leaving={leaving} notSent={[]} notReadable={0} textLeaves webSearch={words} />);
     expect(screen.getByTestId("leaving-web-search")).toHaveTextContent(words);
     unmount();

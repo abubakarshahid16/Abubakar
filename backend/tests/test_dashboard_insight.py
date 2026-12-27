@@ -33,6 +33,20 @@ def test_a_person_is_named_for_a_kind_of_work_and_taken_away_again():
     assert dashboard_insight.insight(EVERYTHING)["people"] == {"submittal": "B. Example"}
 
 
+def test_who_may_name_somebody_chooses_from_the_people_with_an_account():
+    with db.connect() as conn:
+        for uid, name, active in (("u-1", "B. Example", 1), ("u-2", "", 1), ("u-3", "Gone Example", 0)):
+            conn.execute(
+                "INSERT INTO users (id, email, display_name, password_hash, is_active, created_at) VALUES (?,?,?,'x',?,'2026-01-01')",
+                (uid, f"{uid}@company.example", name, active),
+            )
+        conn.commit()
+    got = dashboard_insight.insight(EVERYTHING)["accounts"]
+    assert "B. Example" in got and "u-2@company.example" in got and "Gone Example" not in got
+    reader = access.AccessScope(allowed_document_ids=frozenset(), unrestricted=False, capabilities=frozenset(), user_id="u-1")
+    assert dashboard_insight.insight(reader)["accounts"] == []
+
+
 def test_a_standard_counts_once_a_question_however_it_is_spelt():
     one, two, three, four = (_query(n, None) for n in (1, 2, 3, 4))
     _pages(one, "The pump follows API 610 and API-610, 11th edition.")

@@ -187,6 +187,14 @@ class WorkKindOut(BaseModel):
     #: The day the longest waiting one came or was reviewed; `not_timed`: open ones whose day the app does not know.
     since: str | None = None
     not_timed: int = 0
+    #: Letters, as their own page counts them (null: it holds none yet): how many still need a reply, and how many of the open ones are late.
+    answer_wanted: int | None = None
+    answer_late: int = 0
+    #: Letters whose reply is written and not sent (the contractor still waits), and how many of them are past their date.
+    answer_written: int = 0
+    answer_written_late: int = 0
+    #: Days left of every open one with a date, the longest late first (below 0: that many days late).
+    days: list[int] = []
     page: str
     search: str | None = None
     items: list[WorkItemOut]
@@ -256,6 +264,8 @@ class DashboardInsightOut(BaseModel):
     standards: NamedStandardsOut | None = None
     #: Whether this person may name somebody.
     may_name: bool
+    #: For who may name somebody: the people with an active account, to choose from.
+    accounts: list[str] = []
 
 
 class PersonIn(BaseModel):

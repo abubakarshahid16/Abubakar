@@ -18,18 +18,30 @@ import json
 import logging
 import re
 import sqlite3
+from collections import Counter
 
-from . import access, document_names, merged_state, states
+from . import (
+    access,
+    contract_papers,
+    document_copies,
+    document_issuer_list,
+    document_names,
+    letters,
+    merged_state,
+    states,
+)
 from . import document_register as R
 from . import document_register_search as search
 from . import document_register_shown as shown_only
-from .db import connect
+from .db import connect, dicts_at_once, rows_at_once
 
 log = logging.getLogger(__name__)
 
 SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at", "best")
 BEST = "best"  # best match first: only with words in the find box; without them, by number
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
+# the words a kind is found by: letters are also found by the word the page used before 25 Dec 2026
+SEARCH_WORDS = {**dict(R.BUTTONS), "correspondence": f"{dict(R.BUTTONS)['correspondence']}, correspondence"}
 MAX_LIMIT = 200
 NOT_YET = "not recorded"  # of the value, not the paper: the reader has not come to it, or it stores nothing for a contract or a standard
 
@@ -44,7 +56,7 @@ def _evidence(raw) -> dict:
 
 def _teams(conn, ids: set[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
-    for r in conn.execute(
+    for r in dicts_at_once(conn,
         "SELECT DISTINCT dra.document_id, r.name FROM document_role_access dra JOIN roles r ON r.id = dra.role_id"
         " WHERE dra.permission = 'read' AND r.kind = 'discipline' ORDER BY r.name"
     ):
@@ -94,8 +106,13 @@ NOT_APPLICABLE_FLAG = {
     "why": "a letter, a technical query or a CFC has no issue status or discipline: those belong to a deliverable",
 }
 QUERY_RECORD = "technical query record"
+#: A standard with an issue date and no revision: the date IS its edition (owner), so nothing is missing.
+BY_DATE_FLAG = {"state": "by_date", "words": "known by its issue date", "why": "no revision was read on this standard; the issue date it prints is its edition"}
 NOT_FOUND_FLAG = {"state": "not_found", "words": "not found on the paper",
                   "why": "the app searched the file name, the first pages and the contract's document list and did not find it"}
+#: Loose sheets of the contract, cut from one merged file: they are known by their pages in it.
+PIECE_FLAG = {"state": "piece", "words": "part of a merged file",
+              "why": "this paper is pages {} to {} of one merged contract file, and no revision was read on it"}
 PAPER_WAITS_FLAG = {"state": "waiting", "words": "not read yet", "why": "the paper itself is still waiting to be read"}
 
 
@@ -222,11 +239,11 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         return []
     conn = connect()
     docs = {
-        r["id"]: dict(r)
-        for r in conn.execute(f"SELECT id, filename, display_name, uploaded_at, status, {document_names.shown_sql('')} AS shown FROM documents")
+        r["id"]: r
+        for r in dicts_at_once(conn, f"SELECT id, filename, display_name, uploaded_at, status, {document_names.shown_sql('')} AS shown FROM documents")
         if r["id"] in allowed
     }
-    cls = {r["document_id"]: dict(r) for r in conn.execute("SELECT * FROM document_classification") if r["document_id"] in docs}
+    cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT * FROM document_classification") if r["document_id"] in docs}
     pointed: dict[str, str] = {}
     for c in cls.values():
         if c.get("superseded_by"):
@@ -235,6 +252,8 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     dups = _duplicates(conn, set(docs))
     kind = _kinds(conn, set(docs), scope.allowed_document_ids)  # THE one answer to "what kind is this document" (below)
     from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
+    for d, said in letters.for_register(conn, set(docs)).items():  # what the letter itself says comes before the day its e-mail came
+        from_query[d] = from_query.get(d, {}) | said
     # a contract's or a standard's own fields are never written by the reader: what its name and title block say is SHOWN instead
     open_ids = set(scope.allowed_document_ids)  # a contract list the person may open may name a paper (rule 5)
     blank = shown_only.for_documents(conn, {
@@ -242,6 +261,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         if cls.get(i, {}).get("document_role") in _TYPE_ECHOES_ROLE and kind[i] != "correspondence"
         and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
     }, open_ids)
+    pieces = _contract_pieces(conn, set(docs))
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -267,6 +287,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             "teams": teams.get(doc_id, []),
             "flags": {},
             "where": {},
+            "piece": pieces.get(doc_id),
         }
         correspondence = kind[doc_id] == "correspondence"
         known = from_query.get(doc_id, {})
@@ -301,19 +322,63 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             # the paper was read and its first pages were searched: say so, never "not read yet"
             if name in row["flags"] and row["flags"][name]["state"] == "not_yet" and doc_id in blank:
                 row["flags"][name] = NOT_FOUND_FLAG if row["read"] else PAPER_WAITS_FLAG
+        if row["piece"] and row["flags"].get("revision", {}).get("state") == "not_found":
+            row["flags"]["revision"] = {**PIECE_FLAG, "why": PIECE_FLAG["why"].format(*row["piece"])}
+        own_date = row["date"] and not document_issuer_list.from_list(row["where"].get("date"))
+        if (c.get("document_role") == "COMPANY_STANDARD" and own_date and not document_issuer_list.is_drawing(d["filename"])
+                and row["flags"].get("revision", {}).get("state") == "not_found"):  # a drawing has a revision, read or not
+            row["flags"]["revision"] = BY_DATE_FLAG
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
         named = R.label_of(row["type"])
         # a stored id that no list names any more is a code, not a word for a reader ("g73", walk of 24 Dec 2026)
         row["type_words"] = (None if echo or named == row["type"] else named) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
+        if row["type"] in (None, "standard") and "issuer_type" in blank.get(doc_id, {}):  # the publisher's own word: "Library drawing"
+            row["type_words"], row["where"]["type"] = blank[doc_id]["issuer_type"]
         row["role_suggestion"] = shown_only.role_suggestion(d["filename"], kind[doc_id]) if in_need(row, "role") else None
         out.append(row)
     library = allowed if not with_kept_apart else library_ids(scope.allowed_document_ids)
+    # loose sheets are the contract's, but no named part of it: a comment sheet that names a schedule is not that schedule
+    loose = {i for i in pieces if blank.get(i, {}).get("contract_kind", ("",))[0] == "design"}
+    _contract_parts(conn, out, open_ids, {i: d["filename"] for i, d in docs.items()},
+                    frozenset(i for i in docs if isinstance(e := _evidence(cls.get(i, {}).get("register_evidence")).get(R.FIELDS["title"]), dict) and e.get("where") == R.WHERE_BY_HAND), library - loose)
     _same_number(out, library, conn)
+    readable = frozenset(scope.allowed_document_ids)
+    now = document_copies.aside(conn)
+    kept_papers = set(now.values())
+    for row in out:
+        row["copies"] = document_copies.copies_of(conn, row["document_id"], readable, now) if row["document_id"] in kept_papers else []
     for row in out:
         row["needs"] = [need for need in NEEDS if in_need(row, need)]  # what the page marks on the row: the lists' own answer
     return out
+
+
+def _contract_parts(conn, rows: list[dict], open_ids: set[str], files: dict[str, str], by_hand: frozenset[str], library) -> None:
+    """The contract's papers by the part they are (`contract_papers`): their order, their names in the contract's own index, and which file
+    is an older revision of a part held newer. `library`: a paper set aside as a copy is said by its own line (`copies`), not here too; nor loose sheets."""
+    for row in rows:
+        row["part"], row["older_than"], row["also_held"] = None, None, []
+    mine = [r for r in rows if r["button"] == "contract" and r["document_id"] in library]
+    if not mine:
+        return
+    ids = [r["document_id"] for r in mine]
+    pages: dict[str, list[str]] = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i : i + 500]
+        for r in conn.execute(
+            "SELECT p.document_id, p.text, o.text FROM pages p"  # a scanned page has its words in `page_ocr`
+            " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL"
+            f" WHERE p.document_id IN ({','.join('?' * len(part))}) AND p.page_no <= ? ORDER BY p.document_id, p.page_no",
+            (*part, contract_papers.INDEX_PAGES)):
+            pages.setdefault(r[0], []).append((r[1] or "").strip() or r[2] or "")
+    # the contract's own index, one the person may open (the fullest, when two are held)
+    index, names = max(((i, contract_papers.index_names(pages.get(i, []))) for i in sorted(ids) if i in open_ids), key=lambda x: len(x[1]), default=(None, {}))
+    first = {i: (pages.get(i) or [""])[0] for i in ids}
+    contract_papers.mark(
+        mine, {r["document_id"]: contract_papers.part_of([r["name"], files[r["document_id"]]], r["title"], first[r["document_id"]], pages.get(r["document_id"])) for r in mine}, names,
+        {i: shown_only.name_revision(files[i]) for i in ids}, {i: n for i in ids if (n := contract_papers.number_of(first[i], files[i]))},
+        contract_papers.number_of(first.get(index)), by_hand)
 
 
 def _same_number(rows: list[dict], library, conn) -> None:
@@ -324,8 +389,8 @@ def _same_number(rows: list[dict], library, conn) -> None:
     apart by a printed date or revision (`document_same_number.relation`), so somebody still has to look. `same_number_why`: which."""
     from . import document_same_number as N
 
-    stamps = dict(conn.execute("SELECT id, indexed_at FROM documents").fetchall())
-    files = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
+    held = rows_at_once(conn, "SELECT id, indexed_at, filename FROM documents")
+    stamps, files = {i: at for i, at, _name in held}, {i: name for i, _at, name in held}
     groups: dict[str, list[dict]] = {}
     for row in rows:
         row["same_number"], row["same_number_open"], row["same_number_why"] = [], False, None
@@ -340,7 +405,9 @@ def _same_number(rows: list[dict], library, conn) -> None:
             for r in group:
                 papers.append({**N.words(conn, r["document_id"], stamps.get(r["document_id"])), "name": r["name"],
                                "ext": (files.get(r["document_id"]) or "").rsplit(".", 1)[-1].lower(),
-                               "revision": r["revision"], "date": r["date"]})
+                               "revision": r["revision"],
+                               # the list's date says nothing of which edition the held file is
+                               "date": None if document_issuer_list.from_list(r["where"].get("date")) else r["date"]})
             how, why = N.relation(papers)
             linked = N.LINKED if any(r["state"] == "current" for r in group) else N.REPLACED
             for row in group:
@@ -365,6 +432,8 @@ def _sort_key(column: str):
         if column == "revision":
             k = _rev_key(row["revision"])
             return (0, k) if k is not None else (1, (str(row["revision"]).casefold(),))
+        if column == "title" and row.get("contract_order"):
+            return row["contract_order"]  # the contract's own order, the newest revision of a part first
         return _shown(row, column).casefold()
 
     return key
@@ -385,6 +454,8 @@ def _applies(row: dict, need: str) -> bool:
     """Can this need stand on this paper at all? A letter, a technical query or a CFC has no revision, and is known
     by its kind, so it needs no role either - when its own file name or a person says it is one: a data sheet that only CITES a query on
     its first page is typed as one too, and must stay on the list. Only a numbered paper can share."""
+    if need == "revision" and row.get("piece"):
+        return False  # sheets cut from one merged file: the revision is that file's, not theirs
     if need in ("role", "revision"):
         own = str(row["where"].get("type") or "").startswith((R.WHERE_FILE_NAME, R.WHERE_BY_HAND))
         return not (row["button"] == "correspondence" and own)
@@ -439,15 +510,21 @@ def listing(
     """The register page: the buttons with their counts and the page of rows, from ONE set of rows (see the module docstring)."""
     rows = all_rows(scope)
     wanted = {k: str(v).strip().casefold() for k, v in (filters or {}).items() if k in FILTERS and str(v or "").strip()}
+    if "type" in wanted:
+        # an address kept from before 25 Dec 2026 says "Correspondence: letter"
+        old = {"correspondence": str(dict(R.BUTTONS)["correspondence"]).casefold()}
+        wanted["type"] = old.get(wanted["type"], wanted["type"].removeprefix("correspondence: "))
+    # a type named in full is that type alone: "Letter" is not "Letters and messages", which a paper with no recorded type shows
+    whole = wanted.get("type") in {str(t["label"]).casefold() for t in R.types()} | {_shown(row, "type").casefold() for row in rows}
 
     def passes(row: dict) -> bool:
-        return all(v in _shown(row, k).casefold() for k, v in wanted.items())
+        return all(_shown(row, k).casefold() == v if k == "type" and whole else v in _shown(row, k).casefold() for k, v in wanted.items())
 
     on_teams = [t for t in (teams or []) if t]
     found = [r for r in rows if passes(r)]
-    matches, partial, read_as = None, False, ()
+    matches, partial, read_as, missing = None, False, (), {}
     if str(q or "").strip():
-        matches, partial, read_as = search.rank(connect(), found, str(q), dict(R.BUTTONS), known=rows)
+        matches, partial, read_as, missing = search.rank(connect(), found, str(q), SEARCH_WORDS, known=rows)
         found = [r for r in found if r["document_id"] in matches]
     base = [r for r in found if not needs or in_need(r, needs)]
     with_team = [r for r in base if not on_teams or set(r["teams"]) & set(on_teams)]
@@ -467,9 +544,17 @@ def listing(
     blank = [r for r in listed if _shown(r, column) == ""]
     filled.sort(key=lambda r: (key(r), r["document_id"]), reverse=direction == "desc")
     blank.sort(key=lambda r: r["name"].casefold())
+    if button == "contract" and column == "title" and direction != "desc":  # the contract's own parts first, then what stands beside it
+        filled.sort(key=lambda r: not r.get("contract_order"))
     ordered = filled + blank  # an empty value sorts last either way: it is not "smallest"
     if sort == BEST and matches is not None:
-        ordered = sorted(listed, key=lambda r: (-matches[r["document_id"]], (r["title"] or r["name"]).casefold(), r["document_id"]))
+        by_title = _sort_key("title")
+        fits = dict(matches)
+        for r in listed:  # an older revision never stands before the newer one of the same paper
+            newer = (r.get("older_than") or {}).get("document_id")
+            if newer in matches:
+                fits[r["document_id"]] = min(matches[r["document_id"]], matches[newer] - 0.01)
+        ordered = sorted(listed, key=lambda r: (-fits[r["document_id"]], by_title(r) or r["name"].casefold(), r["document_id"]))
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
     return {
@@ -477,6 +562,7 @@ def listing(
         "buttons": buttons,
         "button": button or "all",
         "partial_match": partial and bool(listed),  # no paper has every word that was typed: these miss one of them
+        "missing_words": [{"word": w, "papers": n} for w, n in Counter(missing[r["document_id"]] for r in listed if r["document_id"] in missing).most_common()] if partial else [],
         "read_as": [{"typed": a, "read": b} for a, b in read_as],  # a mistyped word and the printed word it was read as
         "total": len(listed),
         "offset": offset,
@@ -489,7 +575,7 @@ def listing(
         # attachments not filed in the library, for an administrator too
         "boundary": " ".join(filter(None, (
             "Counts cover the library documents you can open."
-            + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
+            + _kept_words(*counted_apart(scope.allowed_document_ids)),
             left_out_words(scope),
         ))),
         # over the same rows as the buttons, before the button and the need themselves narrow them
@@ -512,12 +598,27 @@ def listing(
 def library_ids(allowed_document_ids) -> set[str]:
     """THE ONE BOUNDARY of every count by kind: the documents the person may open (their read grants, rule 5; the scope already leaves
     out documents held out of search and query attachments not filed in the library: `access.scope_for_user`), less the merged
-    files kept as the original (`merged_state.kept_apart_sql`): their parts are the documents, as on the Dashboard."""
+    files kept as the original (`merged_state.kept_apart_sql`): their parts are the documents, as on the Dashboard; and less the copy
+    of a paper held twice (`document_copies`)."""
+    return set(allowed_document_ids or ()) - _merged_files(allowed_document_ids) - _copies(allowed_document_ids)
+
+
+def _merged_files(allowed_document_ids) -> set[str]:
     allowed = set(allowed_document_ids or ())
     if not allowed:
         return set()
-    kept = {r[0] for r in connect().execute(f"SELECT id FROM documents WHERE id IN {merged_state.kept_apart_sql()}")}
-    return allowed - kept
+    return allowed & {r[0] for r in connect().execute(f"SELECT id FROM documents WHERE id IN {merged_state.kept_apart_sql()}")}
+
+
+def _copies(allowed_document_ids) -> set[str]:
+    allowed = frozenset(allowed_document_ids or ())
+    return set(allowed - document_copies.without_copies(connect(), allowed)) if allowed else set()
+
+
+def counted_apart(allowed_document_ids) -> tuple[int, int]:
+    """(merged files kept as the original, copies of a paper held twice) that `library_ids` leaves out, each file once."""
+    merged = _merged_files(allowed_document_ids)
+    return len(merged), len(_copies(allowed_document_ids) - merged)
 
 
 #: The register reader's type for these roles is the role itself ("the document's role", `document_register.read_type`), not a
@@ -540,18 +641,32 @@ def type_of(register_kind: str | None, recorded: dict | None, role: str | None =
     return register_kind or recorded.get("kind") or None
 
 
-def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
-    """`allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
+def _contract_pieces(conn, ids) -> dict[str, tuple[int, int]]:
+    """{paper: (first page, last page)} of the CONTRACT papers among `ids` that were cut out of one merged file (`merged_split`). Such a
+    piece may be a few loose sheets with no title page: it belongs to the contract, and it has no kind or revision of its own to ask for."""
+    try:
+        return {r["child_id"]: (r["first_page"], r["last_page"]) for r in dicts_at_once(conn,
+            "SELECT p.child_id, p.first_page, p.last_page FROM merged_pdf_parts p"
+            " JOIN document_classification c ON c.document_id = p.child_id AND c.document_role = 'CONTRACT_DOCUMENT'"
+            " WHERE p.child_id IS NOT NULL ORDER BY p.done_at, p.parent_id, p.part_no") if r["child_id"] in ids}
+    except sqlite3.OperationalError:
+        return {}  # no merged file was ever split here: no table
+
+
+def _kinds(conn, ids: set[str], allowed=None, *, sheets: bool = True) -> dict[str, str]:
+    """`sheets=False`: loose sheets of a merged contract stay of unknown kind, for the two places that decide who may open a paper.
+    `allowed`: every id the person may open (a contract's document list among them may name a paper); default: only `ids`."""
     if not ids:
         return {}
-    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
+    cls = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, register_kind, document_role, register_evidence, title FROM document_classification")
            if r["document_id"] in ids}
-    rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
+    rec = {r["document_id"]: r for r in dicts_at_once(conn, "SELECT document_id, kind, confirmed_by FROM document_kinds")
            if r["document_id"] in ids}
-    names = dict(conn.execute("SELECT id, filename FROM documents").fetchall())
+    names = dict(rows_at_once(conn, "SELECT id, filename FROM documents"))
     # the role says where a paper came from (the contract package, the standards folder), not what it is: its own name and title do
     own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
                                    allowed)
+    pieces = _contract_pieces(conn, ids) if sheets else {}
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)
@@ -572,7 +687,7 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
             elif out[doc_id] == "contract":  # not the contract itself: the kind the reader recorded, else a design paper with no known kind
                 recorded = R.button_of(kind, None) if kind else "other"
                 out[doc_id] = recorded if recorded not in ("other", "contract", "standard") else "design"
-        elif role == "COMPANY_STANDARD":
+        elif role == "COMPANY_STANDARD" and "issuer_type" not in got:  # a paper on the publisher's list is a standard, whatever its title
             out[doc_id] = shown_only.standard_kind(names[doc_id], got.get("title", (None,))[0]) or out[doc_id]
         elif role == "SUPPORTING_DOCUMENT" and out[doc_id] == "other":
             out[doc_id] = shown_only.supporting_kind(names[doc_id]) or "other"
@@ -582,6 +697,8 @@ def _kinds(conn, ids: set[str], allowed=None) -> dict[str, str]:
         if out[doc_id] in ("other", "design", "submittal") and doc_id in names:
             title = got.get("title", (None,))[0] or (c["title"] if c else None)
             out[doc_id] = shown_only.named_kind(names[doc_id], title) or out[doc_id]
+        if out[doc_id] in KIND_UNCLEAR and doc_id in pieces:
+            out[doc_id] = "contract"  # loose sheets of the contract's own file
     return out
 
 
@@ -599,11 +716,18 @@ def kinds_among(document_ids, allowed_document_ids) -> dict[str, str]:
     return _kinds(connect(), library_ids(frozenset(document_ids) & allowed), allowed)
 
 
+def kinds_for_search(document_ids, readable) -> dict[str, str]:
+    """The kinds of papers to be SEARCHED, not counted: a file still being split and a copy whose kept paper failed answer searches, so they
+    are not left out here (the search leaves out what it does not read). `readable`: every id the person may open, for a contract's list."""
+    allowed = frozenset(readable or ())
+    return _kinds(connect(), set(document_ids) & allowed, allowed)
+
+
 def read_ahead() -> None:
     """The title pages of the contracts and standards, read once after a start, so that the first opening of Documents or of the
     Standards Library does not wait (8 seconds in the live app, 24 Dec 2026). Reads only."""
     conn = connect()
-    every = {r[0] for r in conn.execute("SELECT id FROM documents")}
+    every = {i for (i,) in rows_at_once(conn, "SELECT id FROM documents")}
     _kinds(conn, every, every)
 
 
@@ -617,7 +741,7 @@ def kind_of(document_id: str, allowed_document_ids) -> str | None:
 #: so the picker can read `kinds` instead of its own fields (owner C.6 for C.10). A contractor submittal is a role, not a kind: by role.
 _GROUP_OF_KIND = {
     "contract": "Contracts and Specifications", "specification": "Contracts and Specifications",
-    "drawing": "Drawings", "pid": "Drawings", "correspondence": "Correspondence", "standard": "Standards",
+    "drawing": "Drawings", "pid": "Drawings", "correspondence": "Letters and messages", "standard": "Standards",
 }
 
 
@@ -645,11 +769,18 @@ def left_out_words(scope: access.AccessScope) -> str:
     return f"Not in this number: {', and '.join(parts)}." if parts else ""
 
 
-def boundary_words(kept: int) -> str:
+def copy_words(copies: int) -> str:
+    """What a count says of the copies it leaves out."""
+    return f"{copies} {'copy of a paper' if copies == 1 else 'copies of papers'} held twice {'is' if copies == 1 else 'are'} not counted"
+
+
+def boundary_words(kept: int, copies: int = 0) -> str:
     """What every count by kind covers, in one sentence (rule 4: a count states its boundary)."""
     words = "Counted over the library documents you can open"
     if kept:
         words += f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart ({'its' if kept == 1 else 'their'} parts are counted)"
+    if copies:
+        words += f"; {copy_words(copies)}"
     return words + "."
 
 
@@ -663,21 +794,22 @@ def kind_counts(allowed_document_ids) -> dict:
     per_kind = dict.fromkeys(R.BUTTON_IDS, 0)
     for kind in found.values():
         per_kind[R.SHOWN_AS.get(kind, kind)] += 1  # one "Type unclear", as on every page
-    typed = {r["document_id"] for r in conn.execute(
+    typed = {d for (d,) in rows_at_once(conn,
         "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
-    typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
+    typed |= {d for (d,) in rows_at_once(conn, "SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
     return {
         "documents": len(found),
         "by_kind": [{"kind": bid, "label": words, "count": per_kind[bid]} for bid, words in R.BUTTONS if bid not in R.SHOWN_AS],
         "awaiting_type": sum(1 for d in ids if d not in typed and found.get(d) in (None, "other")),
         "merged_files_kept": one["merged_files_kept"],
+        "copies_set_aside": one["copies_set_aside"],
         "boundary": one["boundary"],
     }
 
 
-def _kept_words(kept: int) -> str:
-    return (f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
-            "parts are counted).") if kept else ""
+def _kept_words(kept: int, copies: int = 0) -> str:
+    return ((f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
+            "parts are counted).") if kept else "") + (f" {copy_words(copies)}." if copies else "")
 
 
 # ------------------------------------------------------------------ THE ONE TOTAL AND THE REGISTER'S OWN FIELDS, FOR EVERY COUNT (goal 8)
@@ -693,16 +825,19 @@ NOT_APPLICABLE = "not applicable (correspondence)"
 
 
 def total(allowed_document_ids) -> dict:
-    """THE ONE TOTAL: {"documents", "merged_files_kept", "boundary", "ids"} over `library_ids` (the Documents page's own count: the
+    """THE ONE TOTAL: {"documents", "merged_files_kept", "copies_set_aside", "boundary", "ids"} over `library_ids` (the Documents page's own count: the
     documents the person may open, less the merged files kept as the original, whose parts are counted)."""
     allowed = set(allowed_document_ids or ())
     ids = library_ids(allowed)
-    kept = len(allowed) - len(ids)
-    return {"documents": len(ids), "merged_files_kept": kept, "boundary": boundary_words(kept), "ids": frozenset(ids)}
+    kept, copies = counted_apart(allowed)
+    return {"documents": len(ids), "merged_files_kept": kept, "copies_set_aside": copies, "boundary": boundary_words(kept, copies),
+            "ids": frozenset(ids)}
 
 
-def kept_words(kept: int) -> str:
+def kept_words(kept: int, copies: int = 0) -> str:
     """'not counting N merged copies ...' in plain words ('' when none): every total that leaves them out says so (rule 4)."""
+    if copies:
+        return ", ".join(w for w in (kept_words(kept), copy_words(copies)) if w)
     if not kept:
         return ""
     return (f"not counting {kept} merged {'copy' if kept == 1 else 'copies'} kept as the original, "
@@ -720,7 +855,7 @@ def recorded_fields(allowed_document_ids) -> dict[str, dict[str, str | None]]:
     conn = connect()
     kind = _kinds(conn, ids, allowed_document_ids)
     marks = ",".join("?" for _ in ids)
-    stored = {r[0]: (r[1], r[2]) for r in conn.execute(
+    stored = {r[0]: (r[1], r[2]) for r in rows_at_once(conn,
         f"SELECT document_id, discipline, issue_status FROM document_classification WHERE document_id IN ({marks})", sorted(ids))}
     out: dict[str, dict[str, str | None]] = {}
     for doc in ids:
@@ -754,5 +889,5 @@ def names(document_ids) -> dict[str, str]:
     if not ids:
         return {}
     marks = ",".join("?" for _ in ids)
-    return {r[0]: r[1] for r in connect().execute(
-        f"SELECT id, {document_names.shown_sql('')} FROM documents WHERE id IN ({marks})", ids)}
+    return {i: name for i, name in rows_at_once(connect(),
+        f"SELECT id, {document_names.shown_sql('')} AS shown FROM documents WHERE id IN ({marks})", ids)}

@@ -230,6 +230,30 @@ def test_stop_ends_a_call_within_two_seconds_even_before_the_first_byte(monkeypa
     assert got == []
 
 
+def test_stop_pressed_while_the_connection_is_still_opening_ends_the_call_too(monkeypatch):
+    """The watcher found no connection to end, went home, and the call ran on for its whole time (seen as a rare failure of the test above
+    on a busy computer, 27 Dec 2026)."""
+    server, port = _slow_ollama_server()
+    monkeypatch.setattr(settings, "ollama_url", f"http://127.0.0.1:{port}")
+    cancel, got = threading.Event(), []
+    opening = model_transport._Abort.trace
+
+    def stop_first(self, name, info):
+        if name == "connection.connect_tcp.started":
+            cancel.set()
+            self.watcher.join(timeout=3)  # it has looked, and found nothing
+        opening(self, name, info)
+
+    monkeypatch.setattr(model_transport._Abort, "trace", stop_first)
+    worker = threading.Thread(
+        target=lambda: got.extend(model_transport.stream_json("/api/generate", {"model": "m", "prompt": "p"}, timeout=60, cancel=cancel)), daemon=True
+    )
+    worker.start()
+    worker.join(timeout=5)
+    server.shutdown()
+    assert cancel.is_set() and not worker.is_alive() and got == []
+
+
 def _answer_in_thread(convo, question, turn, **kw):
     out = {}
 

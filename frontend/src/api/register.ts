@@ -12,7 +12,8 @@ export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at" | "b
 
 export interface RegisterFlag {
   /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
-  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting";
+  /** by_date: a standard with an issue date and no revision, the date is its edition. */
+  state: "not_read" | "not_yet" | "not_applicable" | "not_found" | "waiting" | "by_date" | "piece";
   words: string;
   why: string;
   /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */
@@ -61,9 +62,15 @@ export interface RegisterRow {
   state_words: string | null;
   superseded_by: string | null;
   duplicate_of: string[];
+  /** Which part of the contract it is; the higher revision held of the same part; other files of the same part and revision. */
+  part?: string | null;
+  older_than?: { document_id: string; revision: string | null } | null;
+  also_held?: string[];
   same_number?: SameNumber[];
   /** What tells the papers of one number apart, in words, as far as the app could see. */
   same_number_why?: string | null;
+  /** The copies of this paper set aside for it, each with the words that differ ("" when none do). */
+  copies?: { id: string; filename: string; difference: string; set_at: string }[];
   /** What the app takes this paper to be for, and why; a person confirms it. */
   role_suggestion?: { role: string; label: string; reason: string } | null;
   /** The page's lists this paper stands on: the server's one answer, never worked out again here. */
@@ -103,6 +110,8 @@ export interface RegisterPage {
   needs?: RegisterNeed[];
   /** No paper has every word of the search, so these have all but one. Absent on an older server. */
   partial_match?: boolean;
+  /** Then: each missing word, and from how many of these papers it is missing. */
+  missing_words?: { word: string; papers: number }[];
   /** Mistyped words and the printed words they were read as. Absent on an older server. */
   read_as?: { typed: string; read: string }[];
 }

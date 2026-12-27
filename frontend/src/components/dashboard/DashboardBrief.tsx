@@ -13,19 +13,23 @@ import { documentsApi, reviews as reviewsApi } from "../../api/client";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
-import { Button, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
+import { Button, Fold, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, BandPart, Columns, DayBars, DueList, Feed, Files, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
 import { OnCard, Pair } from "../kit/KitManager";
+import { PagePart } from "../kit/KitStanding";
 import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
 import { visit } from "./lastVisit";
-import { DecisionPart, DoorsPart, ManagerBand, SinceLast } from "./ManagerPage";
-import { TodayPart } from "./TodayPart";
+import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
+import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
+import { NewsPart } from "./NewsPart";
+import { lateness } from "./standingWords";
+import { dayOf, TodayView, useDay } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
-import { busyWeeks, weeksWords } from "./workWords";
-import { Trend, WhoAndWhy } from "./WhoAndWhy";
+import { busyWeeks, quickest, weeksWords } from "./workWords";
+import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
   addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
@@ -80,28 +84,46 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
+  const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   if (brief && work) {
     const list = needs(figures);
+    const beside = { points: money.points, time: money.time, sure: money.sure, old: money.old, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
+    const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
+    const row = (key: "lose" | "save" | "delay", one: string, many: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? [])]), proven = points.filter((p) => p.proven !== false), open = points.length - proven.length;
+      return { key, value: proven.length, words: proven.length === 1 ? one : many, names: proven.map((p) => p.title), more: open > 0 ? `${open} ${proven.length > 0 ? "more" : open === 1 ? one : many}, not proven by a paper` : undefined, none: open > 0 ? "" : kjo?.sure ? `No ${one} found by the AI` : `${many.charAt(0).toUpperCase()}${many.slice(1)}: not known now`, onOpen: () => { const at = document.getElementById(`today-title-${key}`); at?.scrollIntoView({ behavior: "smooth", block: "center" }); at?.focus({ preventScroll: true }); } }; };
+    const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined };
     return (
       <>
-        <ManagerBand work={work} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <TodayPart day={brief.today} actions={actions} onOpen={onOpen} counted={(buttons) => <DecisionPart actions={buttons} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
-          <DoorsPart brief={brief} work={work} onOpen={onOpen} />
-          <Pair>
-            <Trend brief={brief} />
+          <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
+          <MoneyPart part={money} told={day.today !== null} />
+          <PagePart id="progress-title" title="Progress, and what comes next">
+            <Pair>
+              <Late work={work} />
+              <Trend brief={brief} />
+            </Pair>
             {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
-          </Pair>
-          <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))}
-            who={<WhoAndWhy brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} onOpen={onOpen} />} />
+            <Pair>
+              <WhoHasIt brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} />
+              <Changed brief={brief} onOpen={onOpen} />
+            </Pair>
+          </PagePart>
+          <NewsPart />
+          <DoorsPart brief={brief} work={work} onOpen={onOpen}>
+            <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
+              <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />
+            </Fold>
+          </DoorsPart>
         </div>
       </>
     );
   }
   const list = needs(figures);
-  const current = list.find((x) => x.id === chosen) ?? list[0];
+  // the reviews and standards arrive first: alone they would look like the whole day, so nothing is listed before the day is read
+  const current = brief === undefined ? undefined : list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
 
   return (
@@ -130,8 +152,8 @@ const ROWS_SHOWN = 5;
 function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
   return (
-    <Insight testId="changes" title="What changed since yesterday">
-      {rows.length === 0 ? <Small>Nothing new since yesterday.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
+    <Insight testId="changes" title="What changed yesterday and today">
+      {rows.length === 0 ? <Small>Nothing yesterday or today.</Small> : <Feed rows={rows.map((c) => ({ key: c.key, when: changedAt(c.at, brief.today), text: c.query_id ? <OpenButton onClick={() => onOpen({ view: "technicalQueries", id: c.query_id! })}>{c.words}</OpenButton> : c.words }))} />}
     </Insight>
   );
 }
@@ -187,6 +209,18 @@ function Deadlines({ queries: q, onOpen, ahead = false }: { queries: NonNullable
   );
 }
 
+/** How late what is late is, and how much comes next, one colour a kind. */
+function Late({ work }: { work: Work }) {
+  const l = lateness(work);
+  if (!l) return null;
+  return (
+    <Insight testId="lateness" title={l.title} note={l.note}>
+      <StackBars label="Open questions and letters by how late they are or when they are due" kinds={l.kinds.map((k) => ({ id: k.id, name: k.label, tone: Math.min(6, work.kinds.indexOf(k) + 1) }))}
+        weeks={l.steps.map((s) => ({ key: s.key, name: s.name, about: s.about, counts: s.counts, group: s.late ? "Late" : "To come" }))} />
+    </Insight>
+  );
+}
+
 /** What came in, week by week, one colour a kind. */
 function WorkWeeks({ work }: { work: Work }) {
   const w = weeksWords(work);
@@ -236,7 +270,6 @@ function Findings({ brief, missing, onOpen, library = [], who }: { brief: Brief;
   return (
     <Stack gap={12}>
       <Columns>
-        {brief.work ? <Changed brief={brief} onOpen={onOpen} /> : null}
         {who}
         {brief.work && brief.work.kinds.some((k) => k.page !== "technicalQueries" && brief.work!.weeks.some((w) => (w.counts[k.id] ?? 0) > 0)) ? <WorkWeeks work={brief.work} /> : null}
         {brief.work ? <Reviewed work={brief.work} onOpen={onOpen} /> : null}
@@ -254,7 +287,7 @@ function Findings({ brief, missing, onOpen, library = [], who }: { brief: Brief;
         {spread ? <Insight testId="added" title={addedTitle(d.added)} note={`Papers added each day, the last ${d.added.length} days: ${d.added.reduce((s, x) => s + x.count, 0).toLocaleString("en-US")} in all.`}>
           <DayBars label="Papers added each day" days={d.added.map((x, i) => ({ key: x.day, name: String(dayParts(x.day).date), value: x.count, strong: i >= d.added.length - 2 }))} />
         </Insight> : null}
-        {brief.work ? null : <Insight testId="changes" title="What changed since yesterday">
+        {brief.work ? null : <Insight testId="changes" title="What changed yesterday and today">
           {changes.length === 0 ? <Small>No new paper, correction, question or reply since yesterday.</Small> : (
             <Feed rows={changes.slice(0, CHANGES).map((c, i) => ({
               key: `${c.what}-${c.query_id ?? ""}-${c.at}-${i}`, when: changedAt(c.at, brief.today),

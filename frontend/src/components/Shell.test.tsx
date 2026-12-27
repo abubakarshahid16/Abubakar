@@ -117,8 +117,8 @@ describe("connection state", () => {
     mockFetch(() => Promise.reject(new TypeError("Failed to fetch")));
     render(<App />);
 
-    expect(await screen.findByText(/backend is not running/i)).toBeInTheDocument();
-    expect(screen.getByText(/Backend offline/i)).toBeInTheDocument();
+    expect(await screen.findByText(/app is not answering/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Not answering$/)).toBeInTheDocument();
   });
 
   it("does not present stale numbers as live after the backend goes away", async () => {
@@ -130,13 +130,13 @@ describe("connection state", () => {
     // /api/health is unauthenticated and the exact name and version is
     // fingerprinting material. The name is on the Dashboard, from the scoped
     // metrics route.
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
     expect(screen.queryByText("qwen3.5:4b")).toBeNull();
 
     online = false;
     // the poller re-checks; the badge must flip and the warning must appear
     await waitFor(
-      () => expect(screen.getByText(/backend is not running/i)).toBeInTheDocument(),
+      () => expect(screen.getByText(/app is not answering/i)).toBeInTheDocument(),
       { timeout: 8000 },
     );
     expect(screen.getByText(/may be out of date/i)).toBeInTheDocument();
@@ -167,9 +167,9 @@ describe("connection state", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByText(/backend is not running/i);
+    await screen.findByText(/app is not answering/i);
     const before = attempts;
-    await user.click(screen.getByRole("button", { name: /retry connection/i }));
+    await user.click(screen.getByRole("button", { name: /try now/i }));
     await waitFor(() => expect(attempts).toBeGreaterThan(before));
   });
 });
@@ -184,15 +184,15 @@ describe("connection stability", () => {
       return polls === failOn ? Promise.reject(new TypeError("blip")) : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
 
     failOn = polls + 1;
     // Wait until the poll AFTER the failed one has been sent: with a single
     // failure treated as an outage, the banner is on screen at this moment
     // and the view beneath it has been unmounted.
     await waitFor(() => expect(polls).toBeGreaterThan(failOn), { timeout: 9000 });
-    expect(screen.queryByText(/backend is not running/i)).toBeNull();
-    expect(screen.queryByText(/Backend offline/i)).toBeNull();
+    expect(screen.queryByText(/app is not answering/i)).toBeNull();
+    expect(screen.queryByText(/^Not answering$/)).toBeNull();
   }, 15000);
 
   it("does not say the backend is not running when health ANSWERS with an error", async () => {
@@ -208,35 +208,35 @@ describe("connection stability", () => {
         : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
 
     failing = true;
     const from = polls;
     await waitFor(() => expect(polls).toBeGreaterThan(from + 1), { timeout: 12000 });
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText(/backend is not running/i)).toBeNull();
+    expect(screen.queryByText(/app is not answering/i)).toBeNull();
   }, 20000);
 });
 
 describe("answer model badge (#656)", () => {
-  it("does not blame the local model when it is not configured (Claude-only)", async () => {
+  it("does not blame the local model when it is not configured (AI-only)", async () => {
     mockFetch(() => json({ ...healthOnline, answer_model_configured: false }));
     render(<App />);
     // under Claude-only the local model's setting does not decide what the menu says (walk W2, 17 Dec 2026)
-    expect(await screen.findByText(/^AI: Claude app$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI: on$/)).toBeInTheDocument();
   });
 });
 
 describe("the AI's name is for administrators (owner, 7 Dec 2026)", () => {
-  it("shows the Claude app's own connection status in the menu (walk W2)", async () => {
+  it("shows the AI's own connection status in the menu (walk W2)", async () => {
     mockFetch((url) => (/claude-connection/.test(url) ? json({ enabled: true, connected: true, state: "running", words: "ok" }) : json(healthOnline)));
     render(<App />);
-    expect(await screen.findByText("AI: Claude app (connected)")).toBeInTheDocument();
+    expect(await screen.findByText("AI: connected")).toBeInTheDocument();
   });
-  it("a person who is not an administrator sees 'AI: Claude app' with no model name behind it", async () => {
+  it("a person who is not an administrator sees 'AI: on' with no model name behind it", async () => {
     mockFetch((url) => (/\/metrics\b/.test(url) ? json({ models: { answer_model: "invented-model:9b" } }) : json(healthOnline)));
     render(<App />);
-    const badge = await screen.findByText(/^AI: Claude app$/);
+    const badge = await screen.findByText(/^AI: on$/);
     expect(badge).not.toHaveAttribute("title");
     expect(badge.textContent).not.toMatch(/invented-model/);
   });

@@ -202,7 +202,7 @@ def test_a_stop_while_it_reads_gives_no_other_answer(monkeypatch):
     from app import chat_stream
 
     monkeypatch.setattr(chat_stream, "cancelled", lambda: True)
-    out = chat_queries.answer("how many tqs are aproved", user_id="u1", readable=frozenset(), reader=lambda q, beside: None)
+    out = chat_queries.answer("how many tricky tqs", user_id="u1", readable=frozenset(), reader=lambda q, beside: None)
     assert out["answer_type"] == "cancelled" and out["answer"] is None
 
 
@@ -264,7 +264,7 @@ def test_a_short_reply_through_chat_is_read_with_what_was_asked_back(monkeypatch
 def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(monkeypatch):
     from app import chat, chat_model, claude_host
 
-    for question in ("tq cnt", "cfc approvl pendng", "latst cfc"):
+    for question in ("tq zzt", "cfc brrt pls"):
         assert chat_queries.not_read(question)["answer"] == chat_queries.NOT_READ and ask(question) is None
     for question in ("what is a gate valve", "what does the contract say about TQs", "summarise this document", "which spec applies to TQ-9053", "is TQ-9053 covered by the agreement", "TQ response time in the agreement", "TQ about API 610", "TQs API 610", "agreement TQ time", "What is a TQ", "TQ SAES", "tq specs"):
         assert chat_queries.not_read(question) is None
@@ -274,7 +274,7 @@ def test_with_claude_away_a_few_words_about_the_queries_are_answered_at_once(mon
     def said(question):
         return chat.ask(convo, question, allowed_document_ids=frozenset(), model=chat_model.CLAUDE, include_unowned_records=True)["answer"]
 
-    assert said("tq cnt") == chat_queries.NOT_READ
+    assert said("tq zzt") == chat_queries.NOT_READ
     assert reader_.asked_back(convo) is None  # it asked nothing back
     for counted in ("How many TQs are overdue?", "how many specs and TQs do we have"):  # code counts these without Claude
         assert said(counted) != chat_queries.NOT_READ
@@ -358,7 +358,7 @@ def test_late_and_which_comes_first_is_the_dashboards_own_list(question):
     out = ask(question)
     late = dashboard_brief.brief(access.scope_for_user("u1"))["queries"]["late"]
     assert [r["id"] for r in out["query_records"]["rows"]] == [r["id"] for r in late["rows"]] == ["q03", "q07"]
-    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval, 4 days overdue (20 Dec 2026).")
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: for an engineer to check, 4 days overdue (20 Dec 2026).")
     assert "Counted on 24 Dec 2026" in out["answer"] and out["query_records"]["summary"].startswith("Start with")
 
 
@@ -394,7 +394,7 @@ def test_what_needs_approval_and_which_comes_first_begins_with_one_that_waits():
     with db.connect() as conn:  # approved and the longest late: it needs sending, not approval
         conn.execute("UPDATE technical_queries SET due_at='2026-11-15T00:00:00Z' WHERE id='q04'")
     out = ask("what needs my approval and which comes first")
-    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: awaiting approval") and "q04" not in ids(out)
+    assert out["answer"].startswith("Start with **INV-ABC-XYZ-TQ-09053**: for an engineer to check") and "q04" not in ids(out)
     assert ask("who must answer the overdue iqs")["answer"].startswith("No IQ is overdue now")
 
 

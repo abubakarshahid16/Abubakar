@@ -14,6 +14,8 @@ The rules it keeps:
   * A merged PDF and the papers it was split into move together or not at all.
   * Every paper that does not move is counted, with the reason (`HELD_BACK`).
   * It only adds: no row and no file of the library is changed or removed.
+  * A contract paper, a price or a letter starts closed: only the administrator opens it, whatever the copy let a team or a person open
+    (`admin_only_papers`), and it is closed before the papers become visible. The other papers keep the rights they had in the copy.
   * It refuses when a table of the copy holds rows of these papers that this file does not name (`MOVED`, `LEFT`): nothing is lost unsaid.
   * Files are copied first and proven by their hash. After a failure they stay: their name is their hash, no row names them, the next run
     uses them, and a paper that came in by itself meanwhile may already do so.
@@ -260,7 +262,7 @@ def _rows(conn, table: str, column: str) -> int:
 
 def move(conn, copy_dir: Path, data_dir: Path, ids: list[str]) -> dict:
     """The files, then all rows and the keyword index in one transaction. On any failure no row stays."""
-    from app import fts_index
+    from app import admin_only_papers, fts_index
 
     if not conn.execute("PRAGMA foreign_keys").fetchone()[0]:
         raise Refused("this connection does not check that rows point to something that exists")
@@ -281,6 +283,10 @@ def move(conn, copy_dir: Path, data_dir: Path, ids: list[str]) -> dict:
             want = conn.execute(f'SELECT COUNT(*) FROM copy."{table}" WHERE "{column}" IN (SELECT id FROM moving)').fetchone()[0] if table in there else 0
             if counts.get(table, 0) != want:
                 raise Refused(f"{table}: {counts.get(table, 0)} rows came over, not {want}")
+        try:
+            counts["closed, for the administrator only"] = admin_only_papers.close_moved_in(conn, ids)
+        except admin_only_papers.CannotClose as exc:
+            raise Refused(str(exc)) from exc
         conn.execute("INSERT INTO main.audit_events (at, actor_username, action, resource_type, outcome, detail)"
                      " VALUES (?, 'library_transfer', 'library.papers_moved_in', 'library', 'ok', ?)",
                      (datetime.now(UTC).isoformat(timespec="seconds"), json.dumps({"papers": len(ids), "from": copy_dir.name})))  # fmt: skip

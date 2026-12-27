@@ -52,7 +52,7 @@ export function WorkBoard({ id, title, rows, stages, foot }: { id: string; title
 
 /** What came in each week, one bar a week, one colour a kind; the week's total stands over it. */
 export function StackBars({ label, kinds, weeks }: {
-  label: string; kinds: Array<{ id: string; name: string; tone: number }>; weeks: Array<{ key: string; name: string; about: string; counts: Record<string, number> }>;
+  label: string; kinds: Array<{ id: string; name: string; tone: number }>; weeks: Array<{ key: string; name: string; about: string; counts: Record<string, number>; /** Written over the first bar of each group; a line stands between two groups. */ group?: string }>;
 }) {
   const sum = (c: Record<string, number>) => kinds.reduce((s, k) => s + (c[k.id] ?? 0), 0);
   const most = Math.max(1, ...weeks.map((w) => sum(w.counts)));
@@ -60,8 +60,9 @@ export function StackBars({ label, kinds, weeks }: {
     <>
       <p className="kit-legend" aria-hidden="true">{kinds.map((k) => <span key={k.id}><i className={`kit-hue kit-hue--${k.tone}`} />{k.name}</span>)}</p>
       <ol className="kit-bars kit-stack" aria-label={label}>
-        {weeks.map((w) => (
-          <li key={w.key} className="kit-bar" title={w.about}>
+        {weeks.map((w, i) => (
+          <li key={w.key} className={w.group && i > 0 && w.group !== weeks[i - 1].group ? "kit-bar kit-bar--group" : "kit-bar"} title={w.about}>
+            {w.group ? <span className="kit-bar__group" aria-hidden="true">{w.group !== weeks[i - 1]?.group ? w.group : ""}</span> : null}
             <span className="kit-bar__value" aria-hidden="true">{n(sum(w.counts))}</span>
             <span className="sr-only">{w.about}</span>
             <span className="kit-stack__track" aria-hidden="true">

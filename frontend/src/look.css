@@ -161,6 +161,34 @@
   color: #ffffff;
 }
 
+/* THE WHOLE MENU IN ONE WINDOW (owner, 25 Dec 2026: "side bar problem"): twelve lines and the foot fit without a scroll bar of their own;
+   a lower window gets lower lines. The layout test measures it. */
+@media (min-width: 768px) and (max-height: 900px) {
+  :root[data-look="new"] #sidebar-nav .menu-item { min-height: 36px; padding-block: 4px; font-size: 0.875rem; }
+  :root[data-look="new"] #sidebar-nav .menu-name { padding-block: 14px 8px; }
+  :root[data-look="new"] #sidebar-nav .menu-list { padding-bottom: 8px; }
+  :root[data-look="new"] #sidebar-nav .menu-rule { margin-top: 6px; padding-top: 6px; }
+}
+@media (min-width: 768px) and (max-height: 780px) {
+  :root[data-look="new"] #sidebar-nav .menu-item { min-height: 28px; padding-block: 2px; }
+  :root[data-look="new"] #sidebar-nav .menu-name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; padding-block: 8px 4px; }
+  :root[data-look="new"] #sidebar-nav .menu-name__line { margin-top: 0; }
+  :root[data-look="new"] #sidebar-nav .menu-foot { padding-block: 8px; }
+}
+@media (min-width: 768px) and (max-height: 640px) {
+  :root[data-look="new"] #sidebar-nav .menu-item { min-height: 24px; padding-block: 0; }
+}
+
+/* Chat's saved chats on a low window: one line; open, they take the place of the menu's lines, so neither is a slit */
+@media (min-width: 768px) and (max-height: 780px) {
+  :root[data-look="new"] #sidebar-nav .menu-chats { min-height: 0; padding-block: 4px; }
+  :root[data-look="new"] #sidebar-nav .menu-chats__title { display: none; }
+  :root[data-look="new"] #sidebar-nav .menu-chats__fold { display: block; }
+  :root[data-look="new"] #sidebar-nav .menu-chats:not([data-unfolded]) { flex: none; }
+  :root[data-look="new"] #sidebar-nav .menu-chats:not([data-unfolded]) .menu-chats__list { display: none; }
+  :root[data-look="new"] #sidebar-nav:has(.menu-chats[data-unfolded]) .menu-list { display: none; }
+}
+
 /* Controls: 44-48px tall, 12px radius (buttons and inputs of every page; chips keep their own small size). */
 /* .inline-note-number: the small evidence number inside a sentence of a reply (WCAG 2.5.8 inline exception, index.css); a 40px box
    pushed every line that carried one apart (readability pass 2, 22 Dec 2026) */
@@ -305,4 +333,24 @@
 :root[data-look="new"] main section .dash-stat:not(.bg-pill-fail-bg) {
   box-shadow: none;
   background-color: var(--color-ink-900);
+}
+
+/* THE FOOT OF THE MENU (MenuAccount.tsx): the person, and the small menu that opens above the line */
+:root[data-look="new"] #sidebar-nav .menu-foot { position: relative; }
+:root[data-look="new"] #sidebar-nav .menu-account__line { display: flex; align-items: center; gap: 10px; margin-inline: -8px; padding: 6px 8px; border-radius: 12px; cursor: pointer; list-style: none; }
+:root[data-look="new"] #sidebar-nav .menu-account__line::-webkit-details-marker { display: none; }
+:root[data-look="new"] #sidebar-nav .menu-account__line:hover, :root[data-look="new"] #sidebar-nav .menu-account[open] .menu-account__line { background: var(--color-ink-700); }
+:root[data-look="new"] #sidebar-nav .menu-account__initial { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--color-signal-500); font-size: 15px; font-weight: 700; color: var(--color-ink-950); }
+:root[data-look="new"] #sidebar-nav .menu-account__who { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-account__who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="new"] #sidebar-nav .menu-account__who > strong { font-size: 14px; font-weight: 600; color: var(--color-slateish-100); }
+:root[data-look="new"] #sidebar-nav .menu-account__sign { flex: none; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-account[open] .menu-account__sign { rotate: 180deg; }
+:root[data-look="new"] #sidebar-nav .menu-account__more { margin-top: 8px; padding: 14px; border: 1px solid var(--color-ink-600); border-radius: 14px; background: var(--color-ink-800); }
+:root[data-look="new"] #sidebar-nav .menu-state { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--color-slateish-400); }
+:root[data-look="new"] #sidebar-nav .menu-state > span { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-signal-500); }
+:root[data-look="new"] #sidebar-nav .menu-state--bad { font-weight: 600; color: var(--color-danger-500); }
+:root[data-look="new"] #sidebar-nav .menu-state--bad > span { background: var(--color-danger-500); }
+@media (min-width: 48rem) {
+  :root[data-look="new"] #sidebar-nav .menu-account__more { position: absolute; inset: auto 8px calc(100% + 6px); z-index: 20; margin: 0; max-height: calc(100dvh - 110px); overflow-y: auto; box-shadow: 0 16px 40px rgb(0 0 0 / 0.45); }
 }

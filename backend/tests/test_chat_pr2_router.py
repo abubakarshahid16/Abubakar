@@ -113,7 +113,7 @@ def test_hi_gets_a_natural_reply_and_nothing_is_searched(monkeypatch):
     upload(client)
     convo = client.post("/api/conversations").json()["id"]
     body = _ask(client, convo, "hi")
-    assert body["answer"].startswith("Hi!")
+    assert body["answer"].startswith("Hello!")
     assert searched == []
     assert body["answer_kind"] == "general" and body["used_line"] == ""
 

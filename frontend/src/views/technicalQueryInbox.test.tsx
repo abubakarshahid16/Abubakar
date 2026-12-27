@@ -9,7 +9,7 @@ import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { CHIPS, countLine, recordWords, dayHeading, dayPlus, daysWords, quickMatch, type QuickView } from "./technicalQueryInbox";
 
 const api = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), setDeadline: vi.fn(), investigation: vi.fn(),
+  list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), givenUpSeen: vi.fn(), notTaken: vi.fn(), assignees: vi.fn(), routingRules: vi.fn(), reopenOffers: vi.fn(), setDeadline: vi.fn(), investigation: vi.fn(),
 }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: { ofDocument: vi.fn(), confirm: vi.fn() } }));
 
@@ -35,7 +35,8 @@ const rows = [
 const list = () => screen.getByLabelText("Technical query list");
 const rowsShown = () => [...list().querySelectorAll<HTMLElement>(".kit-grouped__row")];
 const names = () => rowsShown().map((r) => /Invented subject ([a-z]+)/.exec(r.textContent!)![1]);
-const filters = () => screen.getByRole("group", { name: "Inbox filters" });
+const chips = () => screen.getAllByRole("group", { name: /^(Inbox|More) filters$/ }).flatMap((g) => within(g).getAllByRole("button"));
+const openFilters = () => fireEvent.click(screen.getByRole("button", { name: "Filters" }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,42 +80,99 @@ describe("the filters", () => {
 });
 
 describe("the inbox on the page", () => {
-  it("shows the whole inbox first: the owner's columns, the newest e-mail first, under its day", async () => {
+  it("shows the whole inbox first: the owner's columns, what is late or due soon on top, then the newest e-mail first, under its day", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     expect(within(list()).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["TQ/CFC number", "Subject", "Received(Saudi time)", "Latestfollow-up", "Responsedeadline", "Days left", "Status", "Next action"]);
-    expect(names()).toEqual(["again", "due", "yday", "week", "old"]);
-    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Today, 10 Mar 2026 (2)", "Yesterday, 9 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
+    expect(names()).toEqual(["yday", "due", "again", "week", "old"]);
+    expect(screen.getAllByTestId("day-heading").map((h) => h.textContent)).toEqual(["Do first: late or due within a week (2)", "Today, 10 Mar 2026 (1)", "4 Mar 2026 (1)", "1 Feb 2026 (1)"]);
     expect(api.get).not.toHaveBeenCalled(); // no query is opened by itself
-    const again = rowsShown()[0]; // one row: when it first came and its follow-up
+    const again = rowsShown()[2]; // one row: when it first came and its follow-up
     expect(within(again).getByTestId("row-received").textContent).toBe("21 Feb 2026, 00:30");
     expect(within(again).getByTestId("row-follow-up").textContent).toBe("10 Mar 2026, 11:57");
-    expect(within(rowsShown()[2]).getByTestId("row-days")).toHaveClass("kit-late");
+    expect(within(rowsShown()[0]).getByTestId("row-days")).toHaveClass("kit-late");
     expect(within(rowsShown()[1]).getByTestId("row-days")).toHaveClass("kit-check");
     expect(within(rowsShown()[3]).queryByTestId("row-days")).toBeNull(); // sent: never overdue
-    expect(rowsShown()[2].textContent).toContain("Prepare the email and send it");
+    expect(rowsShown()[0].textContent).toContain("Prepare the email and send it");
+  });
+
+  it("late rows stand first, the most overdue on top; in a day the ones still owed stand before the finished; an empty filter is not offered", async () => {
+    const day = on("2026-03-10T06:00:00Z");
+    api.list.mockResolvedValue({ ok: true, data: { today: TODAY, can_review: true, items: [
+      query("done", "CFC", "1", "approved", { ...on("2026-03-10T09:00:00Z"), status: "Approved", days_left: 3, deadline: "2026-03-13" }), query("open", "CFC", "2", "awaiting_review", { ...day, status: "Awaiting approval" }),
+      query("late", "TQ", "3", "awaiting_review", { ...on("2026-02-01T08:00:00Z"), status: "Awaiting approval", deadline: "2026-03-09", days_left: -1 }),
+      query("later", "TQ", "4", "awaiting_review", { ...on("2026-02-02T08:00:00Z"), status: "Awaiting approval", deadline: "2026-03-01", days_left: -9 }),
+      query("far", "TQ", "5", "awaiting_review", { ...on("2026-02-03T08:00:00Z"), status: "Awaiting approval", deadline: "2026-04-09", days_left: 30 })] } });
+    render(<TechnicalQueriesView />);
+    await waitFor(() => expect(rowsShown()).toHaveLength(5));
+    expect(names()).toEqual(["later", "late", "done", "open", "far"]); // "done" is approved, due in 3 days and not recorded as sent
+    openFilters();
+    const offered = chips().map((b) => b.textContent);
+    expect(offered).toContain("Received Today 2");
+    expect(offered.filter((w) => / 0$/.test(w!))).toEqual([]);
   });
 
   it("each chip has its number, filters on a press, is kept in the address, and a second press shows all", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(filters()).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Received Today 2", "Yesterday 1", "Last 7 Days 4", "Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1", "Sent 1", "Deadline to confirm 1"]);
-    for (const { view, words } of CHIPS) {
-      const chip = within(filters()).getByRole("button", { name: new RegExp(`^${words} \\d`) });
-      fireEvent.click(chip);
+    // the work that waits stays in sight, every other figure is behind "Filters" (owner, 25 Dec 2026)
+    expect(chips().map((b) => b.textContent)).toEqual(["Due Today 1", "Overdue 1", "Awaiting Review 1", "Approved and Ready to Send 1"]);
+    openFilters();
+    expect(chips().slice(4).map((b) => b.textContent)).toEqual(["Received Today 2", "Yesterday 1", "Last 7 Days 4", "Sent 1", "Due within a week 1", "Deadline to confirm 1"]);
+    for (const { view, words } of CHIPS.filter((c) => c.view !== "compare" && c.view !== "held")) {
+      const chip = () => screen.getAllByRole("button", { name: new RegExp(`^${words} \\d`) })[0];
+      fireEvent.click(chip());
       expect(names().sort()).toEqual(rows.filter((q) => quickMatch(view, q, TODAY)).map((q) => q.id).sort());
-      expect(chip).toHaveAttribute("aria-pressed", "true");
+      expect(chip()).toHaveAttribute("aria-pressed", "true");
       expect(window.location.search).toBe(`?show=${view}`);
-      fireEvent.click(chip);
+      fireEvent.click(chip());
       expect(rowsShown()).toHaveLength(5);
     }
+  });
+
+  it("an approved reply beside COMPANY's own text is not called ready to send, and All shows all again", async () => {
+    const both = [...rows, query("beside", "CFC", "10", "approved", { ...on("2026-03-09T08:00:00Z"), status: "Approved", compare_first: true, next_action: "Compare it with COMPANY's text in the form" }), query("held", "CFC", "11", "approved", { ...on("2026-03-09T08:00:00Z"), status: "Approved", on_hold: true })];
+    api.list.mockResolvedValue({ ok: true, data: { items: both, today: TODAY, can_review: true } });
+    render(<TechnicalQueriesView />);
+    await waitFor(() => expect(rowsShown()).toHaveLength(7));
+    expect(screen.getByRole("button", { name: "Approved, but on hold 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approved and Ready to Send 1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Approved, compare with COMPANY.s text first 1$/ }));
+    expect(names()).toEqual(["beside"]);
+    expect(screen.getByRole("button", { name: "All 7" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "All 7" }));
+    expect(rowsShown()).toHaveLength(7);
+  });
+
+  it("says an e-mail that could not be read in, and lets a person say that they looked", async () => {
+    const box = { id: "mb", email: "a@invented.test", connection_state: "active", import_job: null, given_up: ["2026-03-09T21:15:00Z"] };
+    api.mailboxes.mockResolvedValue({ ok: true, data: { items: [box] } });
+    api.givenUpSeen.mockResolvedValue({ ok: true, data: { items: [{ ...box, given_up: [] }] } });
+    render(<TechnicalQueriesView />);
+    expect(await screen.findByText("1 e-mail could not be read in")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "I have looked at it in the mailbox" }));
+    expect(api.givenUpSeen).toHaveBeenCalledWith("mb", "2026-03-09T21:15:00Z");
+    await waitFor(() => expect(screen.queryByText("1 e-mail could not be read in")).toBeNull());
+  });
+
+  it("says a new e-mail that was not taken in, and a person decides what it is", async () => {
+    const box = { id: "mb", email: "a@invented.test", connection_state: "active", import_job: null, not_taken: [{ id: "m1", subject: "An invented paper", received_at: "2026-03-09T21:15:00Z" }, { id: "m2", subject: null, received_at: null }] };
+    api.mailboxes.mockResolvedValue({ ok: true, data: { items: [box] } });
+    api.notTaken.mockResolvedValue({ ok: true, data: { items: [{ ...box, not_taken: [box.not_taken[1]] }] } });
+    render(<TechnicalQueriesView />);
+    expect(await screen.findByText("2 e-mails not taken in: is it a question?")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Read it in" })[0]!);
+    expect(api.notTaken).toHaveBeenCalledWith("mb", "m1", true);
+    expect(await screen.findByText("1 e-mail not taken in: is it a question?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "No question" }));
+    expect(api.notTaken).toHaveBeenLastCalledWith("mb", "m2", false);
   });
 
   it("TQ or CFC goes together with a chip, and the numbers follow it", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
     fireEvent.click(screen.getByRole("button", { name: "TQ 2" }));
+    openFilters();
     fireEvent.click(screen.getByRole("button", { name: "Last 7 Days 1" }));
     expect(names()).toEqual(["week"]);
   });
@@ -130,7 +188,7 @@ describe("the inbox on the page", () => {
   it("a doubtful deadline says so and why; a person confirms it on the row", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    expect(within(rowsShown()[0]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
+    expect(within(rowsShown()[2]).getByTestId("row-deadline").textContent).toBe("3 Apr 2026 Please confirm");
     fireEvent.click(screen.getByRole("button", { name: "Please confirm" }));
     expect(screen.getByText(/day and the month could be the other way round/)).toBeInTheDocument();
     const box = screen.getByLabelText("Response deadline", { selector: "input" });
@@ -157,7 +215,7 @@ describe("the inbox on the page", () => {
     const onShow = vi.fn();
     render(<TechnicalQueriesView onShow={onShow} />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));
-    fireEvent.click(within(rowsShown()[2]).getByTestId("status-chip"));
+    fireEvent.click(within(rowsShown()[0]).getByTestId("status-chip"));
     expect((await screen.findByTestId("query-deadline")).textContent).toContain("8 Mar 2026 (read from the form) · 2 days overdue");
     expect(screen.getByTestId("query-status").textContent).toBe("Approved. Next: prepare the email and send it.");
     expect(onShow).toHaveBeenLastCalledWith("yday");

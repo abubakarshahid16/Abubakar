@@ -15,7 +15,7 @@ export function withStep(steps: ChatStep[], next: ChatStep): ChatStep[] {
   return [...(same ? steps.slice(0, -1) : steps).map((s) => ({ ...s, done: true })), next];
 }
 
-export interface Writing { question: string; steps: ChatStep[]; text: string; verification: ChatVerification | null; turnId: string | null; stopping: boolean }
+export interface Writing { question: string; steps: ChatStep[]; text: string; first?: string; verification: ChatVerification | null; turnId: string | null; stopping: boolean }
 
 export function useAssistantThread(on: boolean) {
   const [id, setId] = useState<string | null>(null);
@@ -61,6 +61,7 @@ export function useAssistantThread(on: boolean) {
           if (e.event === "turn") change((w) => ({ ...w, turnId: e.data.turn_id }));
           else if (e.event === "step") change((w) => ({ ...w, steps: withStep(w.steps, e.data) }));
           else if (e.event === "delta") change((w) => ({ ...w, text: w.text + e.data.text }));
+          else if (e.event === "first") change((w) => ({ ...w, first: e.data.text }));
           else if (e.event === "verification") change((w) => ({ ...w, verification: e.data }));
         },
       });

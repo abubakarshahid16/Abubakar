@@ -30,7 +30,8 @@ describe("the reply inside the contractor's own document", () => {
     expect(screen.getByTestId("returned-download")).toHaveTextContent(/^Download Word$/);
     expect(screen.getByTestId("returned-download").className).not.toContain("kit-btn--primary");  // a draft is never the main action
     expect(screen.queryByTestId("reply-email-open")).toBeNull();
-    expect(screen.getByTestId("reply-email-why")).toHaveTextContent("after an engineer approves");
+    expect(screen.queryByTestId("prepare-email")).toBeNull();
+    expect(screen.getByTestId("contractor-later")).toHaveTextContent("After the approval: the e-mail to the contractor");
     expect(screen.queryByTestId("returned-choice")).toBeNull();  // one form: nothing to choose
   });
 

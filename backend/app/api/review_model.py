@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import admin as admin_mod
-from .. import review_model_setting
+from .. import review_model_setting, system_owner
 
 router = APIRouter()
 
@@ -76,14 +76,14 @@ class ReviewModelChoice(BaseModel):
 
 @router.get("/api/admin/review-model", response_model=ReviewModelOptions)
 def review_model_options(
-    _admin: dict | None = Depends(admin_mod.current_admin),
+    _admin: dict | None = Depends(system_owner.current_owner),
 ) -> dict:
     return review_model_setting.options()
 
 
 @router.put("/api/admin/review-model", response_model=ReviewModelSaved)
 def save_review_model(
-    choice: ReviewModelChoice, actor: dict | None = Depends(admin_mod.current_admin)
+    choice: ReviewModelChoice, actor: dict | None = Depends(system_owner.current_owner)
 ) -> dict:
     if actor is None:
         raise HTTPException(status_code=403, detail=SIGN_IN_FIRST)

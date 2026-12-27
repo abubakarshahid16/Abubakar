@@ -33,6 +33,7 @@ describe("5. chat citations", () => {
     render(<EvidencePanel passages={[passage]} selected={0} onSelect={() => {}} onClose={() => {}} question="invented question" />);
     fireEvent.click(screen.getByRole("button", { name: "Side by side" }));
     const view = await screen.findByTestId("side-by-side");
+    expect(view.closest(".app-page")).not.toBeNull(); // outside `main` its two columns (`lg:`) need a measure of their own
     await waitFor(() => expect(evidencePage).toHaveBeenCalledTimes(1));
     expect(evidencePage).toHaveBeenCalledWith({ documentId: "doc_inv", page: 7, quote: "The invented limit shall be 42 units.", clause: null });
     const source = within(within(view).getByRole("group", { name: "The source" }));

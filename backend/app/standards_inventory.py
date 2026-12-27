@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import datasheets, db, standard_ids, standards
-from .db import connect, schema_once
+from .db import connect, dicts_at_once, schema_once
 
 log = logging.getLogger("uvicorn.error")
 
@@ -448,12 +448,12 @@ def inventory_rows(*, allowed_document_ids: frozenset[str],
         return []
     ids = [row["id"] for row in base]
     marks = ",".join("?" for _ in ids)
-    extra = {r["document_id"]: dict(r) for r in connect().execute(
+    extra = {r["document_id"]: r for r in dicts_at_once(connect(),
         f"""SELECT c.document_id, c.standard_family, c.licence_status,
                    d.sha256
             FROM document_classification c
             JOIN documents d ON d.id = c.document_id
-            WHERE c.document_id IN ({marks})""", ids).fetchall()}
+            WHERE c.document_id IN ({marks})""", ids)}
     cited = _cited_identifiers(allowed_document_ids=allowed_document_ids)
 
     out = []
@@ -503,14 +503,14 @@ def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
         return []
     marks = ",".join("?" for _ in allowed_document_ids)
     roles = ",".join("?" for _ in _CITING_ROLES)
-    return connect().execute(
+    return dicts_at_once(connect(),
         f"""SELECT d.id, d.filename, d.chunk_signature, c.document_role,
                    (SELECT COUNT(*) || ':' || COALESCE(MAX(ch.rowid), 0) FROM chunks ch WHERE ch.document_id = d.id) AS held
             FROM documents d JOIN document_classification c ON c.document_id = d.id
             WHERE d.id IN ({marks})
               AND c.document_role IN ({roles})
             ORDER BY d.id""",
-        [*sorted(allowed_document_ids), *_CITING_ROLES]).fetchall()
+        [*sorted(allowed_document_ids), *_CITING_ROLES])
 
 
 #: (database, paper) -> its text's mark, and for each set of held families asked with (two callers may hold different rule books) the

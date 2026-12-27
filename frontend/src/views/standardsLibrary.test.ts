@@ -23,6 +23,10 @@ describe("familyOf", () => {
   it("reads the family from the number, then the file name, then the title", () => {
     expect(familyOf(row({ document_number: "SAES-A-105" }))).toBe("SAES");
     expect(familyOf(row({ filename: "API_610_2021.pdf" }))).toBe("API");
+    expect(familyOf(row({ document_number: "SAES-A-105", set_kind: "Standard drawing" }))).toBe("Standard drawings");
+    expect(familyOf(row({ filename: "IR123456.pdf", set_kind: "Inspection requirement form" }))).toBe("Inspection and submittal forms");
+    expect(groupByFamily([row({ id: "d", set_kind: "Library drawing" }), row({ id: "s", document_number: "SAES-B-1" })], true).map((g) => g.family)).toEqual(["SAES", "Standard drawings"]); // a drawing never hides the standard
+    expect(groupByFamily([row({ id: "o", document_number: "GUIDE-9" }), row({ id: "s", document_number: "SAES-B-1" })], true).map((g) => g.family)).toEqual(["SAES", "Other"]); // nor does a paper of no known family
     expect(familyOf(row({ filename: "x.pdf", title: "ASME B31.3 piping" }))).toBe("ASME");
     expect(familyOf(row({ filename: "BPVC Sec VIII Div 1.pdf", title: "Invented (ASME)" }))).toBe("ASME"); // "Sec" alone is a section, not a directive
     expect(familyOf(row({ filename: "SEC-01 Invented.pdf" }))).toBe("HCIS");
@@ -36,7 +40,7 @@ describe("familyOf", () => {
     const of = (document_number: string) => familyOf(row({ document_number }));
     expect(["32-SAMSS-900", "SAEP-900", "00-SAIP-90", "SAF-90", "SEC-90", "ASTM A900"].map(of)).toEqual(["SAMSS", "SAEP", "SAIP", "HCIS", "HCIS", "ASTM"]);
     expect(["01-15_Marine Instructions.pdf", "Executive Regulation for Invented Things.pdf"].map((filename) => familyOf(row({ filename })))).toEqual(["Marine instructions", "Environmental regulations"]);
-    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", ""]);
+    expect([familyAbout("SAEP"), familyAbout("API")]).toEqual(["engineering procedures", "oil and gas equipment"]);
     expect(familyOf(row({ filename: "Section 9 safety.pdf" }))).toBe("Other"); // a word that only begins like a code
   });
   it("is Other when nothing says, and does not match a word that only contains a family name", () => {

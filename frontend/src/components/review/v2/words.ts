@@ -34,8 +34,8 @@ export function methodLine(info: MethodInfo | null): string | null {
  *  words as the backend's `aim_review_gate.EARLIER_VERSION`. */
 export const EARLIER_VERSION = "Earlier version";
 
-export const ENGINE_LABELS: Record<"automatic" | "claude", string> = { automatic: "Automatic", claude: "Claude" };
-export const NEEDS_YES = "is a contract: Automatic keeps it on this computer, so choose Claude to send it to Claude";
+export const ENGINE_LABELS: Record<"automatic" | "claude", string> = { automatic: "Automatic", claude: "AI" };
+export const NEEDS_YES = "is a contract: Automatic keeps it on this computer, so choose the AI for it to be read";
 
 export const TILE_ORDER = ["not_met", "questions", "met", "does_not_apply"] as const;
 export const TILE_LABELS: Record<(typeof TILE_ORDER)[number], string> = {
@@ -47,15 +47,15 @@ const usd = (n: number) => `USD ${Number.isInteger(n) ? n : n.toFixed(2)}`;
 /** "Engine: Claude. Text of this paper and of 4 rule books will leave this computer." The first line of the engine line. */
 export function engineWords(plan: ReviewPlan): string {
   if (plan.refused && plan.choice === "automatic" && plan.unscored) {
-    return "Choose Claude to request a draft review of this unscored document type. The plan will show any further requirements before starting.";
+    return "Choose the AI to request a draft review of this unscored document type. The plan will show any further requirements before starting.";
   }
   if (plan.refused) return plan.refused.endsWith(".") ? plan.refused : `${plan.refused}.`;
   const onClaude = plan.parts.filter((p) => p.engine === "claude");
-  const name = onClaude.length ? "Claude" : "this computer";
+  const name = onClaude.length ? "the AI" : "this computer";
   if (!plan.text_leaves) return `Reviewed by: ${name}. No text leaves this computer.`;
   const n = plan.documents.rule_books.length;
   const books = n > 0 ? `of ${n} rule book${n === 1 ? "" : "s"}` : "of its rule books";
-  return `Reviewed by: ${name}. Text of this paper and ${books} will leave this computer.`;
+  return `Reviewed by: ${name}. It reads this paper and the text ${books}.`;
 }
 
 /** "Cost: about USD 0.50, limit USD 15" (the last review's real cost, read from the spend ledger, when there is one) or "Cost: limit USD 15"
@@ -75,7 +75,7 @@ export function wontRunWords(plan: ReviewPlan): string[] {
   for (const p of plan.parts) {
     // under the general review there is no earlier rule check to speak of: "it will not run" would only puzzle a new user
     if (p.name === "rule_check" && plan.method === "general") continue;
-    if (p.engine === "not_run" && p.why) out.push(`${p.name === "ai_review" ? "The AI review" : "The rule check"} will not run: ${p.why.replace(/^the AI review needs Claude and will not run; /i, "")}`);
+    if (p.engine === "not_run" && p.why) out.push(`${p.name === "ai_review" ? "The AI review" : "The rule check"} will not run: ${p.why.replace(/^the AI review needs (?:Claude|the AI) and will not run; /i, "")}`);
   }
   for (const w of plan.wont_run) out.push(`${w.part}: ${w.why}`);
   return out.map((s) => (s.endsWith(".") ? s : `${s}.`));

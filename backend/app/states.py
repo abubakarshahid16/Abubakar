@@ -108,13 +108,15 @@ def searchable_scope(allowed_document_ids: frozenset[str]) -> frozenset[str]:
     """
     if not allowed_document_ids:
         return frozenset()
+    from . import document_copies
     from .db import connect   # lazy: this module stays importable without a DB
 
     marks = ",".join("?" * len(NOT_SEARCHABLE_STATES))
     stopped = {r[0] for r in connect().execute(
         f"SELECT id FROM documents WHERE status IN ({marks})",
         tuple(sorted(NOT_SEARCHABLE_STATES)))}
-    return frozenset(allowed_document_ids) - stopped
+    # one paper held twice takes one place: its copy steps back for the kept file
+    return document_copies.without_copies(connect(), frozenset(allowed_document_ids) - stopped)
 
 #: A document is only "ready" when embedding has finished. Anything earlier
 #: that can answer is "partially searchable" - never labelled ready.

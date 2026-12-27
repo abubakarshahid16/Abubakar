@@ -25,6 +25,7 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
+from . import ai_words
 from . import review_point_decisions as decisions_mod
 from .db import connect
 
@@ -508,7 +509,7 @@ def checked_files(paper_id: str, scope) -> dict:
     from . import crs_one
     from . import review_points_service as svc
 
-    listing, raw, facts = svc.export_listing(paper_id, scope)
+    listing, raw, facts = ai_words.shown(svc.export_listing(paper_id, scope))  # before the file is written AND compared
     out = {}
     for copy, build in (
         ("team", crs_one.build_team),
@@ -532,7 +533,7 @@ def file_or_refuse(paper_id: str, scope, copy: str, **build_kw) -> bytes:
     from . import crs_one
     from . import review_points_service as svc
 
-    listing, raw, facts = svc.export_listing(paper_id, scope)
+    listing, raw, facts = ai_words.shown(svc.export_listing(paper_id, scope))  # before the file is written AND compared
     # FTU-1: no finished review and no point on the page (an engineer's added point is one), so nothing to put in a CRS file
     if not_reviewed(raw, facts):
         raise Incomplete(not_reviewed_report(paper_id))

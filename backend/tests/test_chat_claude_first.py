@@ -80,15 +80,15 @@ def _ask(client, convo, question, **extra):
 
 # --------------------------------------------------------------- small talk
 
-def test_hi_gets_a_natural_reply_with_no_tools_and_no_citation(monkeypatch, tmp_path):
+def test_hi_is_answered_by_code_with_no_model_call_and_no_citation(monkeypatch, tmp_path):
     _on(monkeypatch, tmp_path)
     calls: list = []
-    _scripted(monkeypatch, [_text("Hi there! Ask me anything about your documents.")], calls)
+    _scripted(monkeypatch, [], calls)
     client = TestClient(app)
     convo = client.post("/api/conversations").json()["id"]
     body = _ask(client, convo, "hi")
-    assert len(calls) == 1, "small talk must not call a tool"
-    assert body["answer_type"] == "general"
+    assert calls == [], "a greeting is answered at once by code (owner, 25 Dec 2026: too slow), never by a model"
+    assert body["answer_type"] == "guidance" and body["answer"]
     assert body["sources"] == []
     assert body["verification"] is None
     assert "[S" not in body["answer"]
@@ -229,7 +229,7 @@ def test_extended_thinking_is_off_for_a_simple_question(monkeypatch, tmp_path):
     _scripted(monkeypatch, [_text("Hi there.")], calls)
     client = TestClient(app)
     convo = client.post("/api/conversations").json()["id"]
-    body = _ask(client, convo, "hi")
+    body = _ask(client, convo, "What is a gate valve?")
     assert "thinking" not in calls[0]
     assert "Thought for" not in (body["used_line"] or "")
 

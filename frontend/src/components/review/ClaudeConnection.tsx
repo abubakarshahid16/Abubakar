@@ -4,6 +4,9 @@
  *  Nothing is drawn while the first answer is not in, when the answer cannot be read (never an error wall), or when Claude through
  *  this computer is switched off (the review then uses Claude the usual way). Being connected sends nothing.
  *
+ *  DISCONNECT IS THE SYSTEM OWNER'S (`manages`, said by the server; owner, 25 Dec 2026); others may start it again when it stopped by
+ *  itself (`may_connect`), never after the owner switched it off.
+ *
  *  `isAdmin` false (15 Dec 2026, review A of #2259): the status is shown, the Connect / Disconnect buttons are not (the server refuses
  *  Disconnect to anyone but an administrator; chat shows the status to everyone). Undefined: shown, as the review screens decide. */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,7 +16,7 @@ import { Button, LinkButton, Row, Small, StatusChip } from "../kit/Kit";
 
 export const POLL_MS = 15_000;
 
-export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?: string } = {}) {
+export function ClaudeConnection({ isAdmin, runId, whenAway = false }: { isAdmin?: boolean; runId?: string; /** draw it only while the AI is not connected: the menu says "connected" already */ whenAway?: boolean } = {}) {
   const controls = isAdmin !== false;
   const [seen, setSeen] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,16 +46,16 @@ export function ClaudeConnection({ isAdmin, runId }: { isAdmin?: boolean; runId?
     if (r.ok) setSeen(r.data);
   }
 
-  if (!seen || !seen.enabled) return null;
+  if (!seen || !seen.enabled || (whenAway && seen.connected)) return null;
   return (
     <div data-testid="claude-connection">
-      <Row gap={2} label="Claude on this computer">
-        <StatusChip word={seen.connected ? "Claude connected" : "Claude not connected"} />
+      <Row gap={2} label="The AI">
+        <StatusChip word={seen.connected ? "Connected" : "Not connected"} />
         <Small>{seen.words}</Small>
-        {!controls ? null : seen.connected ? (
+        {!controls || !(seen.connected ? seen.manages : seen.may_connect) ? null : seen.connected ? (
           <LinkButton tone="action" size="sm" disabled={busy} onClick={() => void press("disconnect")}>Disconnect</LinkButton>
         ) : (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect the AI</Button>
         )}
       </Row>
       {typeof seen.engine_words === "string" && seen.engine_words ? (

@@ -210,7 +210,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="OPEN THE TABLE LIST TO ANY SIGNED-IN CALLER, which hands "
                     "every table name in the system to a non-admin",
         path=APP / "api/admin.py",
-        anchor="    actor: dict | None = Depends(admin_mod.current_admin),\n):\n"
+        anchor="    actor: dict | None = Depends(system_owner.current_owner),\n):\n"
                "    \"\"\"Every user table with its row count.",
         replacement="    actor: dict | None = None,\n):\n"
                     "    \"\"\"Every user table with its row count.",
@@ -225,7 +225,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         path=APP / "api/admin.py",
         anchor="    limit: int = Query(50, ge=1, description=\"rows to return; capped server-side\"),\n"
                "    offset: int = Query(0, ge=0, description=\"rows to skip\"),\n"
-               "    actor: dict | None = Depends(admin_mod.current_admin),",
+               "    actor: dict | None = Depends(system_owner.current_owner),",
         replacement="    limit: int = Query(50, ge=1, description=\"rows to return; capped server-side\"),\n"
                     "    offset: int = Query(0, ge=0, description=\"rows to skip\"),\n"
                     "    actor: dict | None = None,",

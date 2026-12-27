@@ -117,10 +117,10 @@ FIXED_TYPES: dict[str, str] = {
     CONTRACT: "Contract",
     STANDARD: "Standard",
     PID: "P&ID",
-    TQ: "Correspondence: TQ",
-    CFC: "Correspondence: CFC",
-    IQ: "Correspondence: IQ",
-    LETTER: "Correspondence: letter",
+    TQ: "Technical query (TQ)",
+    CFC: "Conflict finding clarification (CFC)",
+    IQ: "Information query (IQ)",
+    LETTER: "Letter",
     "company_procedure": "Company procedure or regulation",
     "list": "List or register",
     "requisition": "Requisition or purchase order",
@@ -142,7 +142,7 @@ BUTTONS: tuple[tuple[str, str], ...] = (
     ("list", "Lists and registers"),
     ("requisition", "Requisition"),
     ("design", "Design paper, type unclear"),
-    ("correspondence", "Correspondence"),
+    ("correspondence", "Letters and messages"),
     ("submittal", "Submittal"),
     ("other", "Type unclear"),
 )
@@ -355,6 +355,20 @@ def _labels(stem: str) -> tuple[str, list[re.Match]]:
     for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER):
         rest = shape.sub(lambda m: " " * len(m.group(0)), rest)
     return rest, list(_LABEL.finditer(rest))
+
+
+#: The word right at the start of what is left of a file name beside its query's number ("Rev 00" may stand between them). Further on it
+#: is the title's: "Clarification on Annex B".
+_ATTACHED = re.compile(
+    r"[\W_]*(?:rev(?:ision)?[\s_.]*\w{1,3}[\W_]+)?(?:attachments?|attached[\s_]+files?|att|annex(?:es|ures?)?|appendix|appendices|encl(?:osures?)?)(?![A-Za-z])",
+    re.IGNORECASE)
+
+
+def is_attached_file(filename: str) -> bool:
+    """Is this a file that came WITH a query ("<query number>-ATTACHMENT_1")? It carries the query's number and is no revision of it."""
+    stem = _stem(filename)
+    rest = _LABEL.sub(" ", CORRESPONDENCE_NUMBER.sub(" ", stem))
+    return rest != stem and bool(_ATTACHED.match(rest))
 
 
 def _lead_conflict(stem: str) -> bool:

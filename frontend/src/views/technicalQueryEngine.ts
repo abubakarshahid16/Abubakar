@@ -1,8 +1,6 @@
 // Kept apart from technicalQueryQuestion.ts (which the first page load carries): only the query page, loaded on demand, needs these.
 import { currentSources } from "./technicalQueryQuestion";
 
-/** The model name the connected Claude app reported, after the server's `claude_host.MODEL_PREFIX` ("claude (through MCP) <name>"). */
-const MCP_PREFIX = /^claude \(through mcp\)\s*/i;
 /** A record without a model name (an older draft, or an app that reported none): the words reviews and chat use (`model_words`). */
 export const NOT_RECORDED = "model not recorded";
 const SAFE_NAME = /^[A-Za-z0-9._:-]+(?: [A-Za-z0-9._:-]+)*$/;
@@ -24,10 +22,9 @@ export function draftEngine(d: { system?: boolean | null; model?: string | null;
   const model = (d.model ?? "").trim();
   if (!model) return `Written by an AI (${NOT_RECORDED}).`;
   if (/\(through mcp/i.test(model)) {
-    const name = MCP_PREFIX.test(model) ? model.replace(MCP_PREFIX, "").trim() : "";
-    return `Written by Claude (${safeName(name)}) through the Claude app.`;
+    return "Written by the AI.";
   }
-  if (/claude/i.test(model)) return `Written by Claude (${safeName(model)}) through the Claude API.`;
+  if (/claude/i.test(model)) return "Written by the AI.";
   return `Written by the AI on this computer (earlier version, ${safeName(model)}).`;
 }
 
@@ -56,7 +53,7 @@ export function sourceWhy(e: { named_number?: string | null; item_no?: number | 
 }
 
 /** Said in plain words when the Claude app is not there to write the reply (never a silent fall back to the local model). */
-export const APP_AWAY = "Waiting for the Claude app. Open the Claude app on this computer and try again.";
+export const APP_AWAY = "Waiting for the AI. Connect the AI and try again.";
 
 type Engines = { claude?: { available?: boolean | null; via?: string | null; connected?: boolean | null } | null; local?: { available?: boolean | null } | null; claude_only?: boolean | null } | null | undefined;
 
@@ -95,14 +92,14 @@ export function querySteps(q: {
       // a reply that cites no source is written, but not ready: never a plain tick (F's walk, 27 Nov 2026)
       : citesNoSource(q.drafts[q.drafts.length - 1]) ? { label: "Reply written: uses no source yet", state: "warn" }
       // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which), until a person approved it
-      : !approved && !closedApproved && (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: check by hand that every request is answered", state: "warn" }
+      : !approved && !closedApproved && (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: look whether every request is answered", state: "warn" }
       : { label: "Reply written", state: "done" },
     closed && !closedApproved ? { label: /^(a reply is on record|an approved COMPANY reply)/.test(q.resolution_reason ?? "") ? "Answered outside the app" : "Closed without an approval here", state: "done" } : { label: "Approved", state: approved || closedApproved ? "done" : "todo" },
   ];
 }
 
 /** The server's marks for a reply that leaves numbered requests unanswered (technical_query_auto.unanswered_mark). */
-export const UNANSWERED = /^The reply does not (?:answer question|say which of the numbered)/;
+export const UNANSWERED = /^Look whether (?:questions? |each numbered question )/;
 
 /** The latest reply cites no source: its citations are empty (an unreadable record counts as none). */
 function citesNoSource(draft: { citations_json?: string | null } | undefined): boolean {
@@ -117,9 +114,9 @@ function citesNoSource(draft: { citations_json?: string | null } | undefined): b
 /** Claude's sign-in on the computer that runs the app is about to end (its latest day is known; it may end up to three days earlier). */
 export function signInNote(ends: string | null | undefined, today: string | null | undefined): string | null {
   if (!ends) return null;
-  if (ends === "signed out") return "Claude is not signed in on the app\u2019s computer";
+  if (ends === "signed out") return "The AI is not signed in on the app\u2019s computer";
   const left = Math.round((Date.parse(ends) - Date.parse(today || new Date().toISOString().slice(0, 10))) / 86400000);
   if (!(left <= 7)) return null;
   const day = new Date(ends).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-  return left < 0 ? "Claude\u2019s sign-in on the app\u2019s computer has ended" : `Claude\u2019s sign-in on the app\u2019s computer ends by ${day}, perhaps up to three days earlier`;
+  return left < 0 ? "The AI\u2019s sign-in on the app\u2019s computer has ended" : `The AI\u2019s sign-in on the app\u2019s computer ends by ${day}, perhaps up to three days earlier`;
 }

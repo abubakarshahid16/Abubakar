@@ -440,3 +440,28 @@ def test_a_reader_is_not_retried_on_any_other_error():
     with pytest.raises(sqlite3.OperationalError, match="no such table"):
         conn.execute("SELECT * FROM missing")
     assert _FailsFirst.calls == 1
+
+
+class _KeywordTableBusy(sqlite3.Connection):
+    """SQLite's answer while another connection adds a table: the keyword table can't be opened until the list of tables is read anew."""
+
+    stale, words = True, "vtable constructor failed: chunks_fts_labelled"
+
+    def execute(self, sql, *args):
+        if "sqlite_master" in sql:
+            self.stale = False
+        elif self.stale:
+            raise sqlite3.OperationalError(self.words)
+        return super().execute(sql, *args)
+
+
+def test_a_keyword_table_met_during_a_schema_change_is_read_again():
+    """Seen in CI on 25 Dec 2026 (twice): a plain count was told "vtable constructor failed: chunks_fts_labelled"."""
+    class Reader(db.SchemaRetryConnection, _KeywordTableBusy):
+        pass
+
+    assert sqlite3.connect(":memory:", factory=Reader).execute("SELECT 7").fetchone()[0] == 7
+    other = sqlite3.connect(":memory:", factory=Reader)
+    other.words = "no such table: x"
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        other.execute("SELECT 7")

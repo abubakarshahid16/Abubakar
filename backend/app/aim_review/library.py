@@ -157,11 +157,15 @@ def library(
 
 
 def identifier_of(entry: dict) -> str:
+    return _identifier(entry.get("document_number") or "", entry.get("filename") or "")
+
+
+@lru_cache(maxsize=32768)  # thousands of books, each asked for every paper
+def _identifier(number: str, name: str) -> str:
     from app import applicability
 
-    name = entry.get("filename") or ""
     return (
-        entry.get("document_number")
+        number
         or applicability.library_identifier(name)
         or applicability._file_identifier(name)
         or re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name)
@@ -313,12 +317,18 @@ def resolve(lib: list[dict], cited: str) -> dict | None:
     own file name (its stem, without a leading sequence number and a revision tail), compared whole. Never a partial name."""
     from app import applicability
 
+    from . import cited_sheets
+
     found = applicability.find_standard(
         [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE], cited
     )
-    if found:
-        return found
     want = _fold(cited)
+    if found:
+        return (
+            found
+            if found.get("document_number")
+            else cited_sheets.exactly(lib, want) or found
+        )
     if len(want) < 6:
         return None
     best = None
@@ -555,39 +565,19 @@ def _paper_citations(conn, paper_id: str) -> list[str]:
     caller narrows the books it may read. 2 Dec 2026: another number of a HELD book's family is read too (`cited_with_held`)."""
     from app import agent_review_standards, standard_ids
 
-    from . import book_names, kept_out_books
+    from . import book_names, cited_sheets, kept_out_books
 
     pages = agent_review_standards.read_book(conn, str(paper_id)).pages
     text, lib = "\n".join(t for _n, t in sorted(pages.items())), kept_out_books.named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
     names = standard_ids.cited_with_held(text, book_names.held_identifiers(lib))  # fmt: skip
-    have = {_fold(n) for n in names}
+    have, sheets = {_fold(n) for n in names}, cited_sheets.numbers_in_sheets(lib)
     for e in lib:
-        number = str(identifier_of(e) or "").strip()  # the recorded number, else the identifier its file name records  # fmt: skip
-        if is_rule_book(e) and _fold(number) not in have and _number_in(number, text):
+        # the recorded number, else the one its file name records
+        number = cited_sheets.named_in(e, text, sheets) if is_rule_book(e) else None
+        if number and _fold(number) not in have:
             names.append(number)
             have.add(_fold(number))
     return names
-
-
-def citation_evidence(conn, paper_id: str) -> list[dict]:
-    """Read citation names and their exact source lines without a model call."""
-    from app import agent_review_standards, standard_ids
-
-    from . import book_names, kept_out_books
-
-    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, kept_out_books.named_books(conn, frozenset({str(paper_id)}))  # fmt: skip
-    # a company standard number counts only for a family the library holds (review of update 6a, B1; never a name shape)
-    families = frozenset(f for e in lib if is_rule_book(e) and (f := standard_ids.company_family(identifier_of(e))))  # fmt: skip
-    held = book_names.held_bodies(lib)  # another number of a readable company family  # fmt: skip
-    found = []
-    for page, text in sorted(pages.items()):
-        cited = standard_ids.find_citations(text, bodies=held) + standard_ids.company_citations(text, families)  # fmt: skip
-        for name, start, end in sorted(cited, key=lambda c: c[1]):
-            line_start = text.rfind("\n", 0, start) + 1
-            line_end = text.find("\n", end)
-            quote = text[line_start : line_end if line_end >= 0 else len(text)]
-            found.append({"name": name, "page": page, "quote": quote, "verified": True})
-    return found
 
 
 def cited_rule_books(

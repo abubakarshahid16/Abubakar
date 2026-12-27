@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { MoreText } from "./MoreText";
-import { AnalysisHeader } from "../views/analysis/AnalysisHeader";
+import { AnalysisHeader, HowChecked } from "../views/analysis/AnalysisHeader";
 
 describe("MoreText", () => {
   it("shows the one line, hides the rest by default, keeps it in the page, and opens on More", async () => {
@@ -19,7 +19,7 @@ describe("MoreText", () => {
 
 describe("Analysis header", () => {
   it("folds the three rule paragraphs, with their text kept", () => {
-    render(<AnalysisHeader />);
+    render(<HowChecked />);
     const evidence = screen.getByText(/A statement about a document is shown only when the page/); // everyday words (owner, 26 Nov 2026)
     expect(evidence.closest("details:not([open])")).not.toBeNull();
     expect(screen.getByText("How answers are checked")).toBeInTheDocument();

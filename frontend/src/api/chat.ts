@@ -97,6 +97,8 @@ export type StreamEvent =
   | { event: "turn"; data: { turn_id: string } }
   | { event: "step"; data: ChatStep }
   | { event: "delta"; data: { text: string } }
+  /** The first sentence of an answer that is still being written and checked; empty: take it away again. */
+  | { event: "first"; data: { text: string } }
   | { event: "sources"; data: { sources: ChatSource[] } }
   | { event: "verification"; data: ChatVerification }
   | { event: "notice"; data: { text: string } };
@@ -115,7 +117,7 @@ function offlineError(e: unknown, fallback: string): ApiError {
   return r.ok ? { code: "internal", message: fallback } : r.error;
 }
 
-const STREAM_EVENTS = new Set(["turn", "step", "delta", "sources", "verification", "notice"]);
+const STREAM_EVENTS = new Set(["turn", "step", "delta", "first", "sources", "verification", "notice"]);
 
 /**
  * `ask`, streamed: progress steps, the text as it is written, then the same
@@ -244,7 +246,7 @@ export const chatApi = {
   /** Which engines can answer a chat question, and which one answers by
    *  default. Says WHY one is unavailable; never carries a key. */
   /** What the assistant shows before anyone asks: counted by code, nothing is sent. */
-  assistantBrief: () => request<AssistantBrief>("/assistant/brief", undefined, hasArrayField("figures")),
+  assistantBrief: (about: { page?: string; paper?: string; since?: string }) => request<AssistantBrief>(`/assistant/brief?${new URLSearchParams(about)}`, undefined, hasArrayField("figures")),
   assistantFindings: () => request<AssistantFindings>("/assistant/findings", undefined, hasArrayField("findings")),
   assistantQuery: (id: string) => request<AssistantQuery>(`/assistant/queries/${encodeURIComponent(id)}`, undefined, hasArrayField("missing")),
   chatModels: () =>

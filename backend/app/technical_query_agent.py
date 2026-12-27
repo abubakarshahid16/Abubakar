@@ -610,14 +610,14 @@ class Investigation(agentic_rag.Loop):
         alone is not)."""
         from . import technical_query_auto
         from . import technical_query_bid_answers as B
-        from .technical_query_contracts import contract_ids
+        from .technical_query_contracts import contracts_in_use
         from .technical_query_items import lead_of
 
         refs: list[str] = []
         try:
             items = technical_query_auto.items_of_question(self.question)
             with connect() as conn:
-                for passage in B.nearest(conn, contract_ids(self.readable), self.title, lead_of(self.question), items or [self.question]):
+                for passage in B.nearest(conn, contracts_in_use(self.readable), self.title, lead_of(self.question), items or [self.question]):
                     if (ref := self.add(conn, passage)) is not None and ref[0] == "S":
                         refs.append(ref)
         except Exception as exc:  # noqa: BLE001
@@ -630,10 +630,10 @@ class Investigation(agentic_rag.Loop):
         """The plans and procedures the held contract names (`technical_query_routes`), declared with every request; "" when it cannot be
         read (logged by its class: a help, never a reason to lose the look-through)."""
         from . import technical_query_routes as R
-        from .technical_query_contracts import contract_ids
+        from .technical_query_contracts import contracts_in_use
 
         try:
-            entries = R.named(contract_ids(self.readable))
+            entries = R.named(contracts_in_use(self.readable))
         except Exception as exc:  # noqa: BLE001
             log.info("technical query: the contract's plans were not listed (%s)", type(exc).__name__)
             return ""
@@ -750,10 +750,10 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
     """The investigation before a Claude-app reply with nothing ticked (api/technical_queries.generate_query_draft): the query's own
     mail and attachments as context (`technical_query_material`), the automatic selection as the first sources, the connected app as
     the provider; the history line written at the end."""
-    from . import claude_host, technical_query_material, technical_query_rulings
+    from . import claude_host, technical_query_material, technical_query_records, technical_query_rulings
 
     with connect() as conn:
-        material, own = technical_query_material.material(conn, query_id, allowed)
+        material, own = technical_query_material.material(conn, query_id, allowed, answered=technical_query_records.replied(item))
         if rulings is not None:  # the earlier query records (technical_query_rulings): context, never a source
             material = "\n\n".join(t for t in (material, technical_query_rulings.app_context(conn, rulings)) if t)
     # the documents an approved earlier reply cites ride with every request (declared, recorded first) as CITED papers

@@ -14,7 +14,11 @@ export interface ReplyLetter { header: string | null; text: string; lines: Lette
   direction?: string | null }
 
 /** One sentence of the reply a check could not confirm; `can_check` false: wrong as it stands, it is corrected. */
-export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; answers: { words: string; at: string }[] }
+export interface CheckMail { at: string; state: "sending" | "sent" | "failed" | "uncertain"; kind: "ready" | "decide"; version: number | null; /** Its letter reads as the one of now (ticking a sentence makes a new version, not another letter). */ same_letter?: boolean; /** An approved reply that a person sent to be passed on, not a check. */ passed_on?: boolean; answers: { words: string; at: string }[] }
+
+/** The button that sends a reply to COMPANY's own engineer: on, or the one reason that it is off and what to do about it. */
+export interface CheckSend { can: boolean; why: string | null; go: "google" | "setting" | null; /** This person may ask Google for the permission right here. */ mailbox_id: string | null }
+export interface CheckMailPreview { subject: string; html: string; attachment: string }
 
 export interface CheckMailSetting {
   address: string | null; on: boolean; own_engineer: boolean; per_day: number;
@@ -91,7 +95,7 @@ export interface TechnicalQuery {
   /** What a Claude draft may use, by the draft route's own rule (kept, current revision, not an attached file, readable): the contracts
    *  the engineer may tick, the held standards that go with them, and kept documents still waiting for their revision to be confirmed. */
   claude_documents?: { contracts: Array<{ document_id: string; name: string }>; standards: Array<{ document_id: string; name: string }>; waiting_revision: number } | null;
-  evidence?: Array<{ id: string; document_id: string; page_start: number | null; /** The pages the quote check matched ("page 12", "pages 12-13"), read by the server. */ pages_label?: string; quote_page_start?: number | null; quote_page_end?: number | null; /** The clause heading the passage stands under ("6.1 Painting"), read by code; null when none was found. */ locator?: string | null; /** How many of the question's key terms the passage holds, out of `match_terms`; `match_ok` 1 when at least half. */ match_count?: number | null; match_terms?: number | null; match_ok?: number | null; /** Which source the passage comes from (owner, 26 Nov 2026): "contract document", "company standard", "standard" or "document", and its number or name. */ source_kind?: string | null; source_name?: string | null; /** What the source IS (owner, 2 Dec 2026, corrective action 2): "contract requirement", "engineering standard", "approved COMPANY position ...", "contractor's document, not a COMPANY requirement", ...; with its class id. */ authority?: string | null; authority_words?: string | null; /** False when found for an earlier wording of the question (builder A). */ for_current_question?: boolean | null; /** The request item the passage was found for, 1-based into `ready.items`; null for the whole request (builder A, 27 Nov 2026). */ item_no?: number | null; /** True when found for this wording but not given to the draft: not on the question's subject by a word check (goal 17). */ not_given_to_draft?: boolean | null; /** The number by which the query itself names this source's document (technical_query_named), else null. */ named_number?: string | null; exact_quote: string; evidence_state: string; supersession_state: string }>;
+  evidence?: Array<{ id: string; document_id: string; page_start: number | null; /** The pages the quote check matched ("page 12", "pages 12-13"), read by the server. */ pages_label?: string; quote_page_start?: number | null; quote_page_end?: number | null; /** The clause heading the passage stands under ("6.1 Painting"), read by code; null when none was found. */ locator?: string | null; /** How many of the question's key terms the passage holds, out of `match_terms`; `match_ok` 1 when at least half. */ match_count?: number | null; match_terms?: number | null; match_ok?: number | null; /** Which source the passage comes from (owner, 26 Nov 2026): "contract document", "company standard", "standard" or "document", and its number or name. */ source_kind?: string | null; source_name?: string | null; /** What the source IS (owner, 2 Dec 2026, corrective action 2): "contract requirement", "engineering standard", "approved COMPANY position ...", "contractor's document, not a COMPANY requirement", ...; with its class id. */ authority?: string | null; authority_words?: string | null; /** False when found for an earlier wording of the question (builder A). */ for_current_question?: boolean | null; /** The request item the passage was found for, 1-based into `ready.items`; null for the whole request (builder A, 27 Nov 2026). */ item_no?: number | null; /** True when found for this wording but not given to the draft: not on the question's subject by a word check (goal 17). */ not_given_to_draft?: boolean | null; /** The number by which the query itself names this source's document (technical_query_named), else null. */ named_number?: string | null; /** The standard is held in two editions: whether the other one says the same, for the engineer (only beside a source the reply cites). */ other_edition?: string | null; exact_quote: string; evidence_state: string; supersession_state: string }>;
   /** True when the signed-in person holds the technical-query reviewer role. The server enforces it. */
   can_review?: boolean;
   drafts?: Array<{ id: string; version: number; answer: string; assumptions_json: string; unresolved_json: string; citations_json: string; model: string | null; /** The wording this draft answers (builder A, 26 Nov 2026). */ question?: string | null; /** True when a model wrote it, false when an engineer typed it. */ system?: boolean | null; /** Who wrote it, from its own record (`technical_query_writer`, `model_words`). */ written_by?: string | null; /** The reply in two layers: the clean letter and the evidence of each sentence (`technical_query_letter`). */ letter?: ReplyLetter | null;
@@ -133,6 +137,10 @@ export interface TechnicalQuery {
   /** The sentences of the latest reply that hold its approval (`technical_query_checked`). */
   /** The checks by COMPANY's own engineer by e-mail, newest first (`technical_query_check_mail`). */
   check_mails?: CheckMail[];
+  /** null: this person may not send it. */
+  check_send?: CheckSend | null;
+  /** Sentences of the letter that may show the contractor a way to a claim: a hint for a person, never proof. */
+  claim_ways?: string[];
   reply_holds?: { draft_id: string; points: HeldSentence[] } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
@@ -164,6 +172,10 @@ export interface QueryInbox {
   days_left: number | null;
   next_action: string;
   /** A reply known from outside the app: a register or an e-mail records one, or COMPANY's text stands unsigned in the form. */
+  /** Approved, but COMPANY's own text stands in the form and nobody has said which of the two goes out. */
+  compare_first?: boolean;
+  /** Approved, but its e-mail is held for another reason. */
+  on_hold?: boolean;
   on_record?: { state: "replied" | "company_text"; replied_on: string | null; held: boolean; source: string } | null;
   /** Made to try the app: in no figure of work. */
   test?: boolean;
@@ -229,6 +241,10 @@ export interface TechnicalQueryMailbox {
   label_id: string | null;
   last_checked_at?: string | null;
   status_note?: string | null;
+  /** When the app gave up on an e-mail it could not read in, the newest first: each may be a query that is in no list. */
+  given_up?: string[];
+  /** New e-mails of the inbox that the app did not take in, because nothing in them names a query or a letter: a person decides. */
+  not_taken?: Array<{ id: string; subject: string | null; received_at: string | null }>;
   import_job?: MailboxImportJob | null;
 }
 
@@ -351,6 +367,11 @@ export const technicalQueriesApi = {
   /** One click by an engineer: puts one such item back for review. A second click answers "nothing_to_do". */
   reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "linked" | "nothing_to_do"; query_id: string | null }>> =>
     request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
+  /** A person has looked in the mailbox at the e-mails the app could not read in. */
+  givenUpSeen: (mailboxId: string, upTo: string): Promise<Result<{ items: TechnicalQueryMailbox[] }>> => request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/given-up-seen?up_to=${encodeURIComponent(upTo)}`, { method: "POST" }),
+  /** A person says what such an e-mail is: a question to read in now, or none. */
+  notTaken: (mailboxId: string, messageId: string, readItIn: boolean): Promise<Result<{ items: TechnicalQueryMailbox[] }>> =>
+    request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/not-taken/${encodeURIComponent(messageId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ read_it_in: readItIn }) }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
   checkNow: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
@@ -377,6 +398,12 @@ export const technicalQueriesApi = {
     request(`/technical-queries/${encodeURIComponent(id)}/confirm-question`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }),
   classifyEvidence: (id: string, evidenceId: string, evidenceState: string, supersessionState: string): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evidence_state: evidenceState, supersession_state: supersessionState }) }),
+  /** The cited sources kept and the others not used, in ONE request: all are saved or none is. */
+  keepAndReject: (id: string, keep: readonly { id: string; supersession_state: string }[], reject: readonly { id: string; supersession_state: string }[]): Promise<Result<TechnicalQuery>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/evidence`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisions: [
+      ...keep.map((e) => ({ evidence_id: e.id, evidence_state: "verified", supersession_state: e.supersession_state })),
+      ...reject.map((e) => ({ evidence_id: e.id, evidence_state: "rejected", supersession_state: e.supersession_state })),
+    ] }) }),
   routingRules: (): Promise<Result<{ items: RoutingRule[] }>> =>
     request("/technical-queries/routing-rules", undefined, hasArrayField("items")),
   saveRoutingRule: (rule: Omit<RoutingRule, "id">): Promise<Result<{ items: RoutingRule[] }>> =>
@@ -410,6 +437,9 @@ export const technicalQueriesApi = {
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
+  checkMailPreview: (id: string): Promise<Result<CheckMailPreview>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-preview`),
+  /** Sends the reply on the page to the one stored address of COMPANY's own engineer. The server knows the address; none is given here. */
+  sendCheckMail: (id: string, draftId: string, approved: boolean): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/check-mail-send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId, approved }) }),
   /** The person sent the internal review e-mail from their own mail program: recorded once per version. */
   reviewSent: (id: string, draftId: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/review-sent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draftId }) }),
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),

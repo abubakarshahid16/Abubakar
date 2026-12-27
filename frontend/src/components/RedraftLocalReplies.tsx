@@ -87,14 +87,14 @@ export function RedraftLocalReplies() {
   const run = status?.run ?? null;
   // still to do; a query not written only because the app went away is taken again by Resume (the server's rule)
   const left = run ? run.items.some((i) => ["queued", "waiting_app", "cancelled", "preparing", "writing"].includes(i.state)
-    || (i.state === "not_written" && (i.words.includes("Waiting for the Claude app") || i.words.includes("its switch is off")))) : false;
+    || (i.state === "not_written" && (i.words.includes("Waiting for the AI") || i.words.includes("its switch is off")))) : false;
   // the app's sentence is said once: the run's own note only when it says something else
   const note = run?.note && run.note !== status?.app ? run.note : null;
   return (
     <div className="mt-2 text-base text-slateish-100" data-testid="redraft-local">
-      <p className="font-semibold">Write every missing, old and too long reply with Claude</p>
+      <p className="font-semibold">Let the AI write every missing, old and too long reply</p>
       <p className="mt-1">
-        For each query the sources are found again and the Claude app writes a new, short reply. The earlier reply is kept as an earlier
+        For each query the sources are found again and the AI writes a new, short reply. The earlier reply is kept as an earlier
         version. Replies an engineer approved or wrote are never touched.
       </p>
       {status && (
@@ -109,7 +109,7 @@ export function RedraftLocalReplies() {
           {CAP_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
         </SelectField>
         <Button variant="secondary" size="sm" disabled={busy || going || !status || status.candidates === 0 || status.app !== null}
-          onClick={() => act(() => redraftApi.start(cap))}>Write them with Claude</Button>
+          onClick={() => act(() => redraftApi.start(cap))}>Let the AI write them</Button>
         {run && RESUMABLE.has(run.state) && left && (
           <Button variant="secondary" size="sm" disabled={busy || status?.app !== null} onClick={() => act(redraftApi.resume)}>Resume</Button>
         )}

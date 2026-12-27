@@ -1,6 +1,6 @@
 /**
  * The grey line above an answer: what was used and how long it took, how many
- * of its points were found on the page, and - on request - how it got there.
+ * of its points were found on the page, and how it got there. It stands inside the closed "How I got this".
  *
  * Every word here is the server's (`used_line`, `verification`, `steps`); the
  * screen adds none. In particular the "found on the page" badge renders only
@@ -110,35 +110,22 @@ export function UsedLine({
   /** Which engine wrote the answer, in the server's words (`chat_presentation.engine`): said on every answer that has it. */
   engine?: { words: string } | null;
 }) {
-  const [open, setOpen] = useState(false);
-  const panel = useId();
-  const hasDetail = (steps?.length ?? 0) > 0 || Boolean(verification);
+  const hasDetail = (steps?.length ?? 0) > 0 || (verification?.total ?? 0) > 0;
   if (!text && !verification && !hasDetail && !label && !engine?.words) return null;
   return (
     <div className="mb-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slateish-500">
         <div className="flex flex-wrap items-center gap-2">
           {text && <span data-testid="used-line">{text}</span>}
-          {verification && <VerificationBadge verification={verification} />}
+          {verification && verification.total > 0 && <VerificationBadge verification={verification} />}
           {label && <span className="text-slateish-400">{label}</span>}
           {engine?.words && <span data-testid="answer-engine" className="text-slateish-400">Written by: {engine.words}</span>}
         </div>
-        {hasDetail && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={panel}
-            onClick={() => setOpen((o) => !o)}
-            className="text-xs text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300"
-          >
-            How I got this {open ? "▴" : "▾"}
-          </button>
-        )}
       </div>
-      {hasDetail && open && (
-        <div id={panel} className="mt-2 rounded-[var(--radius-sm)] border border-ink-700 bg-ink-850 px-3 py-2.5">
+      {hasDetail && (
+        <div className="mt-2 rounded-[var(--radius-sm)] border border-ink-700 bg-ink-850 px-3 py-2.5">
           {(steps?.length ?? 0) > 0 && <StepList steps={steps!} />}
-          {verification && (
+          {verification && verification.total > 0 && (
             <p className="mt-2 text-xs text-slateish-400">
               {verification.method === "verbatim quotation"
                 ? "The answer is the document's own words, so each quote is on its page."

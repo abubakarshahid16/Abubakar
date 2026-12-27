@@ -234,12 +234,13 @@ def with_cited_not_held(conn, paper_id: str, cited, not_held: list[dict]) -> lis
         L._fold(str(n.get("name") or "")) for n in not_held or [] if isinstance(n, dict)
     }
     out = list(not_held or [])
+    from . import cited_sheets
     from .cited_papers import Held
 
     held_paper = Held(
         conn, paper_id
     )  # a held schedule, attachment or specification the paper names (16 Dec 2026)
-    for c in [*(cited or []), *L.citation_evidence(conn, paper_id)]:
+    for c in [*(cited or []), *cited_sheets.citation_evidence(conn, paper_id)]:
         if not isinstance(c, dict) or not c.get("verified"):
             continue
         name = " ".join(

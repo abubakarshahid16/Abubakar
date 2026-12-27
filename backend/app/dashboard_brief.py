@@ -13,13 +13,20 @@ Days are the inbox's Saudi days. Read only: no model, no network, no write.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from . import access, dashboard_work, states, technical_queries, technical_query_inbox, technical_query_records
+from . import (
+    access,
+    dashboard_work,
+    states,
+    technical_queries,
+    technical_query_inbox,
+    technical_query_records,
+)
 from . import document_register as R
 from . import document_register_list as L
-from .db import connect
+from .db import connect, rows_at_once
 
 DAYS = 14
 #: How many rows of a list the brief names; the page it links to holds them all.
@@ -69,7 +76,35 @@ def brief(scope: access.AccessScope) -> dict[str, Any]:
             about,
             _from_library() if query_rows else set(),
             today,
+            letters=_letters(scope, today),
         ),
+    }
+
+
+def _letters(scope: access.AccessScope, today) -> dict[str, Any] | None:
+    """The letters as their own page counts them (None: that page holds none yet)."""
+    from . import letters
+
+    held = letters.overview(scope, today)
+    if not held["rows"]:
+        return None
+    return {
+        "total": len(held["rows"]),
+        "answer_wanted": held["counts"].get(letters.OPEN, 0),
+        # late among those that need a reply; one whose reply was found and waits for a yes is not among them
+        "answer_late": sum(
+            1
+            for r in held["rows"]
+            if r["days_late"] and r["state"] == letters.OPEN
+        ),
+        # a reply written and not sent: the contractor still waits, so the Letters page's headline counts these as well
+        "answer_written": sum(1 for r in held["rows"] if r["state"] == letters.WRITTEN and r.get("side") != letters.OUT),
+        "answer_written_late": sum(1 for r in held["rows"] if r["days_late"] and r["state"] == letters.WRITTEN and r.get("side") != letters.OUT),
+        "days": [
+            (date.fromisoformat(r["due"]) - today).days
+            for r in held["rows"]
+            if r["due"] and not r["due_doubt"] and r.get("side") != letters.OUT and r["state"] in (letters.OPEN, letters.WRITTEN)
+        ],
     }
 
 
@@ -223,7 +258,7 @@ def _weeks(pairs: list[tuple[dict, dict]], today) -> list[dict]:
 
 
 def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, Any]:
-    status = dict(connect().execute("SELECT id, status FROM documents").fetchall())
+    status = dict(rows_at_once(connect(), "SELECT id, status FROM documents"))
 
     def stage(row: dict) -> str:
         """Searchable now; finished but not searchable (a failed or stopped reading, a scan with no words, a workbook); else being read."""
@@ -290,8 +325,7 @@ def _documents(scope: access.AccessScope, rows: list[dict], today) -> dict[str, 
                 None,
                 (
                     L.boundary_words(
-                        len(set(scope.allowed_document_ids))
-                        - len(L.library_ids(scope.allowed_document_ids))
+                        *L.counted_apart(scope.allowed_document_ids)
                     ),
                     L.left_out_words(scope),
                 ),

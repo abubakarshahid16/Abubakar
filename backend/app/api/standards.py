@@ -53,7 +53,7 @@ def list_standards(
     subset of what the caller already holds.
     """
     reject_unknown_params(request, {"include_superseded", "limit", "offset"})
-    from .. import document_register, document_register_list, document_register_shown, readable_refs  # rule 5: the replacing standard is named only when the caller may open it
+    from .. import document_issuer_list, document_register, document_register_list, document_register_shown, readable_refs  # rule 5: the replacing standard is named only when the caller may open it
 
     rows = readable_refs.hide_superseded(standards_mod.list_standards(
         allowed_document_ids=scope.allowed_document_ids,
@@ -71,6 +71,7 @@ def list_standards(
                 **row,
                 "held_for_confirmation": row["id"] in held,
                 "kind": words.get(kinds.get(row["id"], "")),
+                "set_kind": document_issuer_list.kind_of(row["filename"]),
                 "shown_title": titles.get(row["id"], {}).get("title", (None,))[0],
             }
             for row in rows

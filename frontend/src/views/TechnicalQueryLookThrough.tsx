@@ -23,10 +23,10 @@ export function LookThrough({ queryId, idle }: { queryId: string; idle?: string 
   if (note) return <p data-testid="look-through" role="status" className="mt-1 text-xs text-slateish-300">{note}</p>;
   if (!now?.running && idle) return <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{idle}</p>;
   // before and after the look-through, until the new reply lands (owner's live CFC, 16 Dec 2026: two silent minutes)
-  if (!now?.running) return <p data-testid="claude-writing" role="status" className="mt-1 text-xs text-slateish-300">Claude is writing the reply&hellip; It replaces the reply shown when it is ready.</p>;
+  if (!now?.running) return <p data-testid="claude-writing" role="status" className="mt-1 text-xs text-slateish-300">The AI is writing the reply&hellip; It replaces the reply shown when it is ready.</p>;
   return (
     <p data-testid="look-through" role="status" className="mt-1 text-xs text-slateish-300">
-      The Claude app is looking through the documents: {now.requests} step{now.requests === 1 ? "" : "s"}, {now.sources}{" "}
+      The AI is looking through the documents: {now.requests} step{now.requests === 1 ? "" : "s"}, {now.sources}{" "}
       place{now.sources === 1 ? "" : "s"} looked at, {Math.round(now.seconds)} s.{" "}
       <LinkButton tone="action" onClick={stop}>Stop</LinkButton>
     </p>
