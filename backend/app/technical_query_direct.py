@@ -36,6 +36,7 @@ from . import (
     technical_query_second_reader,
     technical_query_sheet,
     technical_query_steps,
+    technical_query_whole_clause,
 )
 from .config import settings
 from .db import connect
@@ -495,6 +496,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own)
             third = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) if settings.technical_query_two_second_readers_enabled else None
             answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, third=third,
+                                                           lay=lambda text, points, had: _whole(text, points, had, scope.readable, gate, reader.ids), query=f"{task}\n{given}",
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
@@ -540,7 +542,7 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None, lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
     second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does); `again`: the bid answers nearest some questions;
@@ -550,7 +552,7 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, third=third)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, third=third, lay=lay, query=query)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
@@ -579,7 +581,7 @@ def _looks(task: str, other, third, *, run, stop, heard) -> list[Any]:
     return [errors.fell_back("technical_query_direct: one of two second readings failed; the other goes on", e, claude_session.Answer()) if e else b.result() for b, e in zip(both, failed, strict=True)]
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None, lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
@@ -594,6 +596,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
+    if lay and (beside_it := lay(answer.text, [], matter)):
+        matter = f"{matter}\n\n{beside_it}"
     looked = _looks(f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, third, run=run, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
@@ -632,6 +636,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
     if again and (asked := [o["question"] or o["better"] for o in points if o["about"] != "not asked"]) and (more := again(asked)):
         once_more = f"{once_more}\n\n{more}"
+    if lay and (beside_it := lay(answer.text, points, f"{whole}\n{once_more}")):
+        once_more = f"{once_more}\n\n{beside_it}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
@@ -650,7 +656,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     told_now = list(told_now.values())
     beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
     still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
-             *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
+             *R.after_mending(decisions, after), *left_out(after), *(_added(letter.text, text, query, sources, other.ids) if lay else [])]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
@@ -724,6 +730,57 @@ def _gone(first: str, second: str) -> list[str]:
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
     # the numbers of the first letter's sources name other pages now
     return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
+
+
+def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> str:
+    """The clauses the letter and the proven points cite, each whole, and the bid answers that name a paper the letter uses (`technical_query_whole_clause`).
+    A help: "" when it is switched off or fails (logged by its class)."""
+    from . import errors
+    from . import technical_query_bid_answers as B
+    from .technical_query_contracts import contracts_in_use
+
+    W = technical_query_whole_clause
+    if not settings.technical_query_whole_clauses_enabled:
+        return ""
+    try:
+        parts = parts_of(letter)
+        named = [*sources_of(parts["sources"]).values(), *(o for o in points if o["proven"])]
+        ids = gate(frozenset(s["document_id"] for s in named) & may_open)
+        with connect() as conn:
+            clauses = W.whole_clauses(conn, named, ids)
+            used = "\n".join([*parts["evaluation"], *parts["resolution"], *(" ".join(str(x or "") for x in r) for d in sorted(ids) for r in conn.execute(
+                "SELECT d.filename, c.title, c.document_number FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?", (d,))), *(s.get("paper") or "" for s in named)])
+            numbers = W.numbers_of(used)
+            contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open)) if numbers else []
+            answers = W.answers_naming(B.entries(conn, contracts), numbers) if contracts else []
+        given = gate(frozenset(e["document_id"] for e in answers) & may_open) if answers else frozenset()
+        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had)
+    except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before
+        return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
+
+
+def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: frozenset[str]) -> list[str]:
+    """What the second writing brought in and its page does not carry, or carries only with a condition."""
+    from . import errors
+    from .technical_query_unsupported import sentences
+
+    def said(parts: dict[str, list[str]]) -> list[str]:
+        text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+        return [text[a:b] for a, b in sentences(text)]
+
+    if not settings.technical_query_whole_clauses_enabled:
+        return []
+    try:
+        before, now = parts_of(first), parts_of(second)
+        named = sources_of(now["sources"]) | sources
+        with connect() as conn:
+            def page_of(n: int) -> str:
+                s = named.get(n)
+                return _page_text(conn, s["document_id"], s["page"], s["page"] + 1) if s and s["document_id"] in ids else ""
+
+            return technical_query_whole_clause.added(said(before), said(now), asked, page_of)
+    except Exception as exc:  # noqa: BLE001 - logged by type; every second letter is held for the engineer anyway
+        return errors.fell_back("technical_query_direct: what the second writing added was not compared", exc, [])
 
 
 def _weaker(first: str, second: str) -> bool:
