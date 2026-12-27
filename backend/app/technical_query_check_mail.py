@@ -354,6 +354,7 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     from .technical_query_position import SUSPECT_REASON
     from .technical_query_reply_checks import stored_first_person
     from .technical_query_second_look import DOUBT
+    from .technical_query_second_reader import REWRITTEN
     from .technical_query_unsupported import MARK_START as KEPT_OUT
 
     latest = item["drafts"][-1]
@@ -374,7 +375,11 @@ def open_points(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     said_above = (RC.UNCONFIRMED_MARK, RC.COST_KEPT_MARK, RC.OLD_COST_KEPT_MARK, RC.FIRST_PERSON_MARK,
                   A.RECOMMENDATION_MARK, A.FALSE_QUOTE_MARK, A.BARE_MARK, A.QUOTE_CHECK_MARK_HEAD, KEPT_OUT, CHECKED, EDITED, *A._UNKNOWN_SOURCE_STARTS)  # fmt: skip
     decide = _decisions(latest)
-    check = [note for note in _notes(latest) if note not in decide and has(note, DOUBT)]
+    twice = [n for n in decide if has(n, REWRITTEN)]  # true of two replies in three: said with the sentences to look at, not among the points it hid
+    if any(_DECIDE.search(n) for n in decide if n not in twice):  # alone it stays a point: it holds the approval
+        decide = [n for n in decide if n not in twice]
+    check = [note for note in _notes(latest) if note not in decide and note not in twice and has(note, DOUBT)]
+    check += [n for n in twice[:1] if n not in decide]
     held = technical_query_checked.points(latest)
     check += [_said(p) for p in held if set(p["kinds"]) <= _SMALL]
     kinds = {k for p in held for k in p["kinds"]}
@@ -424,6 +429,12 @@ _PLAIN_WORDS = (("The app only compares words and found no match.", "The app did
 NOTES_FOR_YOU, PAPERS = "Notes for you, not for the contractor", "The papers behind the marks"
 
 
+def _twice_plain(line: str) -> str:
+    from .technical_query_second_reader import REWRITTEN
+
+    return REWRITTEN[0].upper() + REWRITTEN[1:] if line.endswith(REWRITTEN) else line
+
+
 def _ai(lines: list[str]) -> list[str]:
     """The app's own lines name "the AI"; the question, the reply and the papers' names stay word for word."""
     return [ai_words.written(x) for x in lines]
@@ -436,8 +447,8 @@ def sections(item: dict[str, Any], made: dict[str, Any], points: list[str], chec
     latest, out = item["drafts"][-1], []
     if points:
         out.append(("Decide these points", _ai(points), True))
-    if check:
-        out.append(("Look at these sentences first", _ai(check), True))
+    if check:  # the line of a second writing stands here without the opening that holds its approval
+        out.append(("Look at these sentences first", _ai([_twice_plain(x) for x in check]), True))
     out.append(("How to answer", [
         "Answer this e-mail. " + ("Write what you decide on each point, and anything else that is wrong." if points else "Write OK if everything is right, or write what is wrong."),
         "Your answer is shown beside this reply in the app. The contractor has not received anything: the app never writes to a contractor.",
