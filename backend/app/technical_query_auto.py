@@ -1668,7 +1668,9 @@ def stale_system_drafts(conn) -> list[str]:
             and row["pv"] != SYSTEM_DRAFT
         )
         if row["status"] == "awaiting_review":
-            if model_draft and (old_system_draft or older_search):
+            # tried without a new reply: `technical_query_redraft.left_drafting` has just put it back here, and it stays (live, 28 Dec 2026:
+            # three replies went back to "drafting" and were searched again at every start)
+            if model_draft and (older_search or (old_system_draft and not row["tried"])):
                 out.append(row["id"])
         elif row["status"] in PREPARABLE and (
             (older_search and (not row["drafts"] or model_draft))
