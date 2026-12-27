@@ -309,8 +309,8 @@ async def lifespan(app: FastAPI):
     from . import morning
 
     morning.start()  # once a day after 07:00 PKT: public news, then the Dashboard's readings
+    background_watch.start()  # a job that ends by itself is started again and told to an administrator
     warmup_mod.start()
-    background_watch.start()  # last: a job that ends by itself is started again and told to an administrator
     yield
     background_watch.stop()
     morning.stop()
