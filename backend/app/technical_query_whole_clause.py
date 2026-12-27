@@ -34,7 +34,9 @@ _NOTES: dict[tuple[str, str], tuple[tuple, list[dict[str, Any]]]] = {}
 
 #: Words of a note that takes something out, and the part of its row's rare words an order must share to be about the same thing.
 _DELETES = re.compile(r"\b(?:delet\w*|remov(?:ed|al)|omit(?:ted)?|omission|cancel\w*|withdrawn|no longer (?:required|needed|in scope)|(?:not|out of) (?:in |the )?scope)\b", re.IGNORECASE)
-SAME_ITEM = 0.5
+SAME_ITEM, DELETING = 0.4, 20
+#: Words of the table and its frame, numbers and marks: they name no item.
+_FORM_WORDS = re.compile(r"\b(?:\w*\d\w*|[ivx]{1,5}|proposals?|commercial|technical|bidders?|optimi[sz]ation|attach(?:ed|ments?)|pages?|rev(?:ision)?|contract\w*|company|project|design|notes?|schedules?|documents?|drawings?|refer|see|table|items?|description|scope|work|of|from|the)\b", re.IGNORECASE)
 DELETED = "a design note of COMPANY takes something out of the work, and the letter orders something in like words. Open the note before you approve. Note: {name}, page {page}. Order: {order}"
 
 _HEADING = re.compile(r"^\s{0,12}(\d{1,2}(?:\.\d{1,3}){1,6})\.?(?=\s+\S|\s*$)")
@@ -256,21 +258,33 @@ def nearest(notes: list[dict[str, Any]], answers: list[dict[str, Any]], question
     return [*out, *(Record(answers).found_for(asked, EACH, NEAREST - len(out)) if answers else [])]
 
 
+def _deleting(row: str) -> list[str]:
+    """The words round each place of a note's row that takes something out: a long row says it in one sentence, and the page's frame hangs on it."""
+    row, out = _NOTE.sub(" ", row, count=1), []
+    for m in _DELETES.finditer(row):
+        before, after = re.split(r"[.;](?=\s)", row[:m.start()])[-1], re.split(r"[.;](?=\s)", row[m.end():])[0]
+        out.append(" ".join([*before.split()[-DELETING:], *after.split()[:DELETING]]))
+    return out
+
+
+def _same_item(order: set[str], about: dict[str, float]) -> bool:
+    shared = [w for w in order & set(about) if about[w] > 0]
+    return len(shared) >= 2 and sum(about[w] for w in shared) >= SAME_ITEM * sum(about.values())
+
+
 def deleted_items(notes: list[dict[str, Any]], orders: list[str], letter: str) -> list[tuple[dict[str, Any], str]]:
-    """(a design note that takes something out of the work, the order of the letter that asks for the same thing), found by the rare words of the note's own
-    row. A note the letter names is known to it, and an order that says itself that the thing is out needs no warning."""
+    """(a design note that takes something out of the work, the order of the letter that asks for the same thing), found by the rare words round
+    the place that says so. A note the letter names is known to it, and an order that says itself that the thing is out needs no warning."""
     from .technical_query_bid_answers import Record, _words
 
     record, out = Record([{**n, "text": n["row"]} for n in notes]), []
     for n in notes:
         if not _DELETES.search(n["row"]) or n["name"] in letter.upper():
             continue
-        about = {w: record.weight(w) for w in set(_words(_DELETES.sub(" ", _NOTE.sub(" ", n["row"], count=1))))}
-        for order in orders:
-            shared = [w for w in set(_words(order)) & set(about) if about[w] > 0]
-            if len(shared) >= 2 and sum(about[w] for w in shared) >= SAME_ITEM * sum(about.values()) and not _DELETES.search(order):
-                out.append((n, order))
-                break
+        told = [{w: record.weight(w) for w in set(_words(_FORM_WORDS.sub(" ", _DELETES.sub(" ", part))))} for part in _deleting(n["row"])]
+        hit = next((order for order in orders if not _DELETES.search(order) and any(_same_item(set(_words(order)), about) for about in told)), None)
+        if hit:
+            out.append((n, hit))
     return out
 
 

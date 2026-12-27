@@ -279,3 +279,12 @@ def test_w9_the_engineer_is_warned_and_a_paper_he_may_not_open_says_nothing(libr
     for d, warned in (("spec", True), ("secret", False)):
         run = sessions(full(choice()).replace("CONTRACTOR shall supply Plan 53B", "Install the foam extinguishing unit in the hall"), "[]")
         assert any("DN-0001" in x for x in notes_of(draft(*library, run))) is warned
+
+
+def test_w9_the_frame_of_the_table_and_a_long_row_hide_no_deletion():
+    row = "DN-0001 Deletion of the foam extinguishing unit\nCommercial proposal\nBidder optimisation\nAttachment 7 Page 12 of 90 Rev 3 INV-77-X"
+    long = "DN-0002 " + "The doors get new paint and other handles and locks in the whole yard. " * 20 + "The ladder behind the tower is deleted. The fans stay."
+    notes = [{"name": r[:7], "row": r} for r in (row, long, "DN-0003 Fans of the kitchen", "DN-0004 Pumps of the yard", "DN-0005 Gates to the road", "DN-0006 Lamps")]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Install the foam extinguishing unit."], "x")] == ["DN-0001"]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Paint the ladder behind the tower."], "x")] == ["DN-0002"]
+    assert W.deleted_items(notes, ["Paint the doors in the yard and set new locks.", "Hand in the commercial proposal of the bidder."], "x") == []
