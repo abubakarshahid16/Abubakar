@@ -19,8 +19,33 @@ Changed by us: the description (the originals say "use proactively" and "must be
 them on every change and cost allowance), one source line, and the section "In this project".
 Everything below that section is the original text, unchanged.
 
-Left out on purpose: the installer, all hooks, the automatic learning (it stores the content of our steps),
-and everything that loads itself at the start of a session. Before taking another file: read it whole,
+## Learning and guards: one development folder, off until switched on
+
+The owner asked for these on 27 Dec 2026 as well. `python3 scripts/ecc_dev/ecc_dev.py on` (way back: `off`)
+switches them on for the one folder it is run in, through `.claude/settings.local.json`, which is not in git.
+It uses ECC's own installer, in a tools folder outside the repository, at the fixed commit above.
+
+| Program | When it runs | What it does | AI used |
+|---|---|---|---|
+| `block-no-verify.js` | before a command | stops a commit or push that skips our checks | none |
+| `config-protection.js` | before an edit | stops loosening the rules of ruff and other checkers to get green | none |
+| `cost-tracker.js` | after an answer | writes the tokens of the session into a list on that computer | none |
+| learning, recorder | around each step | notes tool, command and result of code work, through `observe_filter.py` | none |
+| learning, reader | at most every 4 hours | finds patterns seen 3 times or more and writes a short lesson | one short Haiku reading |
+| `session-start.js` | start of a session | gives the session at most 6 lessons, 1,500 characters | their length only |
+
+Never on in a folder with the app's papers or database (the switch refuses it), nor on the live app's folder.
+The filter drops every step that names a paper, a database, a data folder or a place outside the folder, and
+never passes on the content of a file, an edit, a search or a connector. What is learned stays on that computer.
+
+ECC's installer is not run on our own folder: its `hooks-runtime` module writes its own `.claude/settings.json`
+there and switches on all 30 programs. Left out of those: `gateguard` (refuses the first edit of every file and asks
+questions, which costs allowance), format and type check after every answer (up to 5 minutes), saving of whole
+session summaries (holds the text of our messages), reminders, notifications and what we have no use for.
+
+## Taking more
+
+Before taking another file: read it whole,
 take it from one fixed commit, add it to this table, and keep the start of a session small.
 
 To take a newer version, compare the original with the new one first; never copy over "In this project".
