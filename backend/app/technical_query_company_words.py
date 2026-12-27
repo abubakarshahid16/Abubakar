@@ -236,7 +236,9 @@ def _unmarked(pages: list[str]) -> list[str]:
     for lines in paged:
         for n, line in enumerate(lines):
             parts = [bare(cell) for cell in line.split("|")]
-            for part in (p for whole in parts for p in (whole, whole.partition(":")[0].strip()) if p):
+            # the title may stand in one cell with its choices, and with a note in brackets
+            heads = [re.sub(r"\([^)]*\)", " ", re.split("\u2610", MARK.sub("\u2610", cell), maxsplit=1)[0]).strip() for cell in line.split("|")]
+            for part in (p for whole in heads for p in (whole, whole.partition(":")[0].strip()) if p):
                 if _CONTRACTOR_TITLE.match(part):
                     inside = False
                 elif ours(part):

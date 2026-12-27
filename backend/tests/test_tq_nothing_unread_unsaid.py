@@ -425,6 +425,19 @@ def test_no_mark_of_any_kind_tells_companys_choice(layout, choice):
     assert "crossed out" not in W.mail("COMPANY Response: Accepted / [crossed out: Rejected]")
 
 
+@pytest.mark.parametrize("layout", ["| {} {} |", "{} {}", "| {} (to be completed by the COMPANY Representative only) | {} |", "| {} (to be completed by the COMPANY Representative only) |  |\n| {} |  |"])
+@pytest.mark.parametrize("title", ["COMPANY Response", "COMPANY Evaluation", "COMPANY Decision", "Decision"])
+def test_the_writer_gets_the_same_text_whichever_choice_is_ticked(layout, title):
+    from app import technical_query_company_words as W
+
+    given = set()
+    for ticked in range(4):
+        words = " ".join(f"{'\u2612' if n == ticked else '\u2610'} {w}" for n, w in enumerate(("Use as is", "Repair", "Rework", "Scrap and replace")))
+        pages = [{"filename": "x.docx", "page": 1, "text": HEAD + layout.format(title, words)}]
+        given.add(W.for_the_app(W.context(pages, f"{PRE}CFC-908"), f"{PRE}CFC-908")[0][0]["text"])
+    assert len(given) == 1
+
+
 def test_a_tick_in_a_text_box_of_companys_is_not_told():
     from app import technical_query_company_words as W
 
