@@ -14,7 +14,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
 import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, statusWords, type QuickView } from "./technicalQueryInbox";
-import { Button, ButtonLink, Fold, LinkButton, Notice, Row, StatusChip } from "../components/kit/Kit";
+import { Button, ButtonLink, Fold, LinkButton, Notice, Row, StatusChip, TextArea } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
@@ -970,7 +970,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             <label htmlFor="technical-query-answer" className="block text-base font-semibold text-slateish-100">Write the reply yourself</label>
             <textarea id="technical-query-answer" value={edit.letter} onChange={(event) => { const letter = event.target.value; setEdit((now) => ({ ...now, letter })); }} rows={16} className="mt-2 w-full rounded border border-ink-500 bg-ink-900 p-3 text-base leading-7 text-slateish-100" />
             {edit.heading ? <details className="mt-3" data-testid="edit-notes"><summary className="cursor-pointer text-sm text-slateish-200">Notes for the engineer (not part of the letter)</summary>
-              <textarea aria-label="Notes for the engineer" value={edit.notes} onChange={(event) => { const notes = event.target.value; setEdit((now) => ({ ...now, notes })); }} rows={8} className="mt-2 w-full rounded border border-ink-600 bg-ink-900 p-3 text-sm text-slateish-100" />
+              <TextArea id="technical-query-notes" label="One note on each line" value={edit.notes} onChange={(event) => { const notes = event.target.value; setEdit((now) => ({ ...now, notes })); }} rows={8} />
             </details> : null}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button variant="primary" disabled={busy || !edit.letter.trim()} onClick={() => act(() => saveReply(selected.id))}>Save my reply for approval</Button>
