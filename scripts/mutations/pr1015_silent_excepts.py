@@ -11,11 +11,16 @@ _TAG = ("honesty",)
 MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M1015-01", phase=1015, description="the model transport's cancel watcher swallows a shutdown error again",
              path=APP / "model_transport.py",
-             anchor='                    except OSError as exc:  # #655: already closed by the peer\n'
-                    '                        log.debug("cancel: socket shutdown skipped (%s)", type(exc).__name__)\n'
-                    '                self.client.close()\n',
-             replacement='                    except OSError:\n                        pass\n                self.client.close()\n',
+             anchor='            except OSError as exc:  # #655: already closed by the peer\n'
+                    '                log.debug("cancel: socket shutdown skipped (%s)", type(exc).__name__)\n'
+                    '\n    def _watch(self)',
+             replacement='            except OSError:\n                pass\n\n    def _watch(self)',
              target=_T, keyword="no_new_silent_handler", tags=_TAG),
+    Mutation(id="M1015-09", phase=1015, description="Stop pressed while the local model's connection opens is forgotten",
+             path=APP / "model_transport.py",
+             anchor='                self._shut()  # stopped while it was opening',
+             replacement='                pass  # stopped while it was opening',
+             target="tests/test_chat_pr3_stream.py", keyword="still_opening", tags=_TAG),
     Mutation(id="M1015-02", phase=1015, description="the reader stream's cancel watcher swallows a shutdown error again",
              path=APP / "reader_transport.py",
              anchor='                    except OSError as exc:  # #655: already closed by the peer\n'

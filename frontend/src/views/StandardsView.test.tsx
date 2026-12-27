@@ -273,7 +273,8 @@ describe("the requirements tab", () => {
     });
     render(<StandardsView />);
     fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
-    expect(await screen.findByText("Clause number not found")).toBeTruthy();
+    // in the list, and a moment later in the panel beside it, too: how many there are depends on who is faster
+    expect((await screen.findAllByText("Clause number not found")).length).toBeGreaterThan(0);
     expect(screen.getByText("To confirm")).toHaveAttribute("title", "Waiting for an engineer to check");
   });
 
