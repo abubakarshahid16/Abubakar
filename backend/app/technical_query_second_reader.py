@@ -255,7 +255,7 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
             continue
         document_id, page = str(o.get("document_id") or ""), o.get("page")
         page = int(page) if isinstance(page, str) and re.fullmatch(r"[0-9]{1,5}", page.strip()) else page
-        words = {k: _plain(o[k].replace(document_id, "") if document_id and isinstance(o.get(k), str) else o.get(k), whole=True) for k in ("question", "letter", "better", "why")}  # a person reads them: never cut
+        words = {k: _plain(o[k].replace(document_id, "") if document_id and isinstance(o.get(k), str) else o.get(k)) for k in ("question", "letter", "better", "why")}
         quote = o.get("quote") if isinstance(o.get("quote"), str) else ""
         out.append({**words, "effect": _plain(o.get("effect")).lower(), "asks": _plain(o.get("asks")).lower(), "about": _plain(o.get("about")).lower(),
                     "decision": _plain(o.get("decision")), "removed": _plain(o.get("later_paper")).lower() == "removed", "document_id": document_id, "page": page, "quote": quote,
