@@ -355,16 +355,16 @@ def _old_text(before: dict[str, Any] | None, readable: frozenset[str], gate: Gat
     return f"THE TEXT THAT STANDS NOW:\n{before['made']['letter']}\n\n"
 
 
-def _lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
+def _lost(before: dict[str, Any] | None, made: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     """The letters and dates that the letter of the version before held and the whole new answer does not: a new writing begins from nothing, and
     one lost the letter that showed the matter was still open (read in live on 28 Dec 2026)."""
     if not before or before["kind"] != REPLY:
         return ""
     old, new = before["made"], "\n".join([made["subject"], *made["references"], made["letter"], *made["decide"], *made["notes"]])
     there = {letters.key(x) for x in letter_reader.numbers(new)}
-    text = "\n".join([*old["references"], old["letter"]])
-    gone = [x for x in dict.fromkeys(letter_reader.numbers(text)) if letters.key(x) not in there]
-    days = [x for x in dict.fromkeys(_DAY.findall(letter_reply_checks.clean(old["letter"]))) if x.casefold() not in " ".join(new.split()).casefold()]
+    known = {r["letter"] for r in rows}  # a number written short can be read with the wrong series
+    gone = [x for x in dict.fromkeys(letter_reader.numbers("\n".join([*old["references"], old["letter"], *old["decide"]]))) if letters.key(x) in known - there]
+    days = [x for x in dict.fromkeys(_DAY.findall(re.sub(r"\[[^\[\]]*\]", " ", old["letter"]))) if x.casefold() not in " ".join(new.split()).casefold()]
     return LOST.format(names=", ".join([*gone, *days])) if gone or days else ""
 
 
@@ -415,10 +415,13 @@ def _write(job: Job) -> dict[str, Any]:
     bundle = any(_pages_of(d) > _pages_of(job.document_id) for d in beside if d in copies)  # the letter once more, with its papers behind it
     papers = letter_papers.papers(library_reader.own_words(own[0]["text"]), [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies], bundle or _pages_of(job.document_id) > letters.BUNDLE)
     with connect() as conn:
-        came_with = frozenset(d for (d,) in conn.execute("SELECT document_id FROM letter_files"))
+        files = conn.execute("SELECT document_id, letter, is_letter FROM letter_files").fetchall()
+        ours = {r["letter"]: r for r in rows if r["side"] == letters.OUT}
+        not_lists = frozenset(d for d, letter, own in files if own or letter not in ours)  # a list can come with a letter of COMPANY
+        came = {d: f"came with {ours[letter]['reference']}, {'' if letter_reply_checks.shown_as_sent(ours[letter]) else 'not '}shown as sent" for d, letter, _own in files if letter in ours}
         its_words = "\n".join(t for d in (job.document_id, *beside) for (t,) in conn.execute("SELECT COALESCE(p.text, '') || char(10) || COALESCE(o.text, '') FROM pages p LEFT JOIN page_ocr o "
                               "ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id=? ORDER BY p.page_no LIMIT 40", (d,)))  # fmt: skip
-        vendors = letter_vendors.look(conn, its_words, readable, gate, came_with)
+        vendors = letter_vendors.look(conn, its_words, readable, gate, not_lists, came)
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, readable, gate) if job.remark else ""
@@ -461,7 +464,7 @@ def _write(job: Job) -> dict[str, Any]:
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back += more
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
-    if job.kind == REPLY and (more := [x for x in (letter_vendors.unopened(vendors, reader.opened), _lost(before, made)) if x]):
+    if job.kind == REPLY and (more := [x for x in (letter_vendors.unopened(vendors, reader.opened), _lost(before, made, rows)) if x]):
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):

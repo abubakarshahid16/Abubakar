@@ -6,8 +6,10 @@ import pytest
 
 from app import db, letter_reply_checks, letters
 from app import letter_vendors as V
+from tests.test_letter_reader import _in, _out
 from tests.test_letter_reply import (  # noqa: F401 - the fixtures
     KEY,
+    OURS,
     _said,
     _write,
     ai,
@@ -101,10 +103,12 @@ def test_the_writer_gets_the_rows_and_a_person_the_pages_nobody_opened(ai):  # n
 
 
 def test_a_new_version_says_which_letters_and_dates_of_the_old_one_it_lost(ai):  # noqa: F811
-    ai[1][:] = [_said("The letter 99001-ABCDE-XYZ-L-00012 stands. CONTRACTOR begins on 8 January 2032. [S1]"), _said()]
+    _paper("d12", "99001-ABCDE-XYZ-L-00012.pdf", _in().replace("00015", "00012"))
+    letters.read_files()
+    ai[1][:] = [_said("The letter 99001-ABCDE-XYZ-L-00012 stands, 99001-ABCDE-XYZ-L-00099 is not held. CONTRACTOR begins on 8 January 2032. [S1] It ends [COMPANY to confirm: 9 March 2032]."), _said()]
     assert "The version before" not in " ".join(_write()["text"]["faults"])
     faults = " ".join(_write(remark="Shorter.")["text"]["faults"])
-    assert "The version before named these letters or dates" in faults and "00012" in faults and "8 January 2032" in faults
+    assert "The version before named these letters or dates" in faults and "00012" in faults and "00099" not in faults and "9 March" not in faults and "8 January 2032" in faults
 
 
 @pytest.mark.parametrize("sentence,said", [
@@ -116,4 +120,36 @@ def test_company_keeping_its_own_rights_is_no_way_to_a_claim(sentence, said):
 
 
 def test_a_note_that_asks_to_check_first_is_named():
-    assert letter_reply_checks._DECIDES.search("Check that no unsent letter already answers this.") and not letter_reply_checks._DECIDES.search("The app checked that page.")
+    assert letter_reply_checks._DECIDES.search("Check that no unsent letter already answers this.") and letter_reply_checks._DECIDES.search("Check first in the log whether it went out.") and not letter_reply_checks._DECIDES.search("The app checked that page.")
+
+
+@pytest.mark.parametrize("number,name,line,said", [
+    ("30001111", "NORTH HEAVY INDUSTRIES CO", "| 30002222 | SOUTH HEAVY MACHINES |", ("", False)),
+    ("30001111", "FACTORY OF GULF INTERNATIONAL", "| 30001111 | FACTORY OF GULF INTERNATIONAL |", (V.NAMED, True)),
+    ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NEAR, True)),
+    ("30001111", "ACME ENGINEERING N.V., BELGIUM", "| 30009998 | ACME ENGINEERING NV |", (V.NAMED, False)),
+    ("2031", "ACME ENGINEERING", "dated 4 November 2031", ("", False))])  # fmt: skip
+def test_only_the_same_company_is_named(number, name, line, said):
+    assert V._how(number, name, [(line, V._in_a_row(line))]) == said
+
+
+def test_a_row_that_was_not_seen_never_gives_its_item_to_the_company_above():
+    page = "4320 ALPHA PUMPS,\nKM 11.11\nPQ\n4321 3-D heaters of Milan\nKM 24.99\nPQ"
+    assert V.rows_of(page, ([], ["24.99"]), False) == ([("4321", "3-D heaters of Milan")], False)
+    assert V.rows_of("4320 ALPHA PUMPS,\n" + "x\n" * 9 + "KM 24.99", ([], ["24.99"]), False) == ([], True)
+
+
+@pytest.mark.usefixtures("ready")
+def test_a_list_that_came_with_a_letter_of_ours_is_read_and_one_of_the_contractor_is_not(ai):  # noqa: F811
+    _paper("table", "Attachment.docx", TABLE)
+    _paper("ours", "Attachment 1.pdf", BEHIND)
+    _paper("theirs", "Attachment 2.pdf", BEHIND)
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    with db.connect() as conn:
+        for d, letter in (("table", KEY), ("theirs", KEY), ("ours", letters.key(OURS))):
+            conn.execute("INSERT OR REPLACE INTO letter_files (document_id, letter, is_letter, reader, read_at) VALUES (?, ?, 0, ?, '2031-11-04')", (d, letter, letters.READER))
+        conn.commit()
+    _write()
+    told = ai[0][0][1].partition("WHERE THE VENDOR LISTS HELD")[2]
+    assert "Attachment 1.pdf (came with" in told and "not shown as sent" in told and "Attachment 2.pdf | document theirs | " not in told
