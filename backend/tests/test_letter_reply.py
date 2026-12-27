@@ -791,7 +791,7 @@ def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai
     assert len(ai[0]) == 3 and systems[1] == letter_reply.letter_second_reader.BRIEF and systems[0] == systems[2] == letter_reply.BRIEF["reply"]
     assert "EXAMPLE 1" not in ai[0][1][1] and "THE CONTRACTOR'S LETTER TO ANSWER" in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
     assert "COMPANY decides it" in ai[0][2][1] and text["letter"].startswith("[COMPANY to decide")
-    assert any("nobody asked about" in f and "written again after this point" in f for f in text["faults"])  # it holds until a person has looked
+    assert any(f.startswith("Written again after a second AI reader") and "COMPANY decides it" in f for f in text["faults"])  # it holds until a person has looked
 
 
 def test_a_point_that_settles_needs_its_words_on_a_page(ai, second):
@@ -831,7 +831,7 @@ def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second)
     a, b = ({"asked": x, "answer": "open", "not_held": ""} for x in ("the data sheets", "a visit"))
     ai[1][:] = [_said(answers=[a, b], decide=["May they visit? If yes: a day."]), json.dumps([_point()]), _said(answers=[a])]
     faults = _write()["text"]["faults"]
-    assert any("a visit: first open, now not in the list" in f for f in faults) and any("no longer in these words: May they visit?" in f for f in faults)
+    assert any("a visit: first open, now not in the list" in f for f in faults) and any("asks it no longer: May they visit?" in f for f in faults)
 
 
 def test_a_second_writing_without_its_list_of_answers_is_said(ai, second):
@@ -891,7 +891,7 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
     letters.read_files()
     ai[1][:] = [_said(), json.dumps([_point(effect="too firm", document_id=document_id, quote=quote)]), _said()]
     faults = _write(f"{MINE}16")["text"]["faults"]
-    assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
+    assert any("COMPANY decides it" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
 @pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "yes", 2), ("Send us the list of approved vendors.", "yes", 2), ("update the list of approved mills with mill X", "yes", 3), ("the list of approved mills with mill X", "yes", 3), ("mill X on the list of approved mills", "yes", 3), ("Provide the list of approved vendors including Acme", "yes", 3), ("the list of approved mills naming Acme", "yes", 3), ("list of approved welders deployed offshore", "yes", 3), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
@@ -979,37 +979,62 @@ _TWO = ["May the second user enter [S1]? If yes: he may.", "Which day? If yes: M
 _FIRM = ["Is the refusal of the second user right? If yes: it stands. Letter stands: yes"]
 
 
-@pytest.mark.parametrize(("decision", "effect", "decide", "sessions"), [
-    ("May the second user enter?", "too firm", _TWO, 3), ("may the second user enter", "too firm", _TWO, 3), ("Which day? If yes: Monday.", "too firm", _TWO, 3),
-    ("May the third user enter?", "too firm", _TWO, 2), ("May the second user enter?", "too firm", [], 2),  # no such choice
-    ("", "too firm", _TWO, 2), (None, "too firm", _TWO, 2), (["Which day?"], "too firm", _TWO, 2), ("?", "too firm", ["? If yes: x"], 2),
-    ("Is the refusal of the second user right?", "too firm", _FIRM, 2),  # the letter answers, a person only agrees
-    ("Is the refusal of the second user right?", "too firm", ["Is the refusal of the second user right? **Letter stands:** yes"], 2),
-    ("Does COMPANY accept the cost?", "too firm", ["Does COMPANY accept the cost? If no: the letter stays."], 2),  # refused by the rules while the doubt is listed
-    ("Does COMPANY give more time?", "too firm", ["Does COMPANY give more time? If no: the letter stays."], 2),
-    ("May the second user enter?", "wrong", _TWO, 2),  # any other point still needs its page
+@pytest.mark.parametrize(("decision", "more", "decide", "sessions"), [
+    ("May the second user enter?", {}, _TWO, 3), ("may the second user enter", {}, _TWO, 3), ("Which day? If yes: Monday.", {}, _TWO, 3),
+    ("May the third user enter?", {}, _TWO, 2), ("May the second user enter?", {}, [], 2),  # no such choice
+    ("", {}, _TWO, 2), (None, {}, _TWO, 2), (["Which day?"], {}, _TWO, 2), ("?", {}, ["? If yes: x"], 2),
+    ("Is the refusal of the second user right?", {}, _FIRM, 2),  # the letter answers, a person only agrees
+    ("Is the refusal of the second user right?", {}, ["Is the refusal of the second user right? **Letter stands:** yes"], 2),
+    ("May the second user enter?", {"quote": "", "page": None}, _TWO, 2), ("May the second user enter?", {"quote": "words that stand on no page of this contract at all"}, _TWO, 2),
+    # refused by the rules while the doubt is listed
+    ("Does COMPANY accept the cost?", {}, ["Does COMPANY accept the cost? If no: the letter stays."], 2), ("May the second user enter?", {"question": "more time"}, _TWO, 2),
 ])  # fmt: skip
-def test_a_letter_firmer_than_its_own_open_choice_goes_back(ai, second, decision, effect, decide, sessions):
-    point = _point(effect=effect, decision=decision, document_id="", page=None, quote="")
-    ai[1][:] = [_said(decide=decide), json.dumps([point]), _said("[COMPANY to decide: the second user]", decide=decide)]
+def test_a_letter_firmer_than_its_own_open_choice_goes_back_with_a_page(ai, second, decision, more, decide, sessions):
+    ai[1][:] = [_said(decide=decide), json.dumps([_point(effect="too firm", decision=decision, **more)]), _said("[COMPANY to decide: the second user]", decide=decide)]
     text = _write()["text"]
     assert len(ai[0]) == sessions and text["letter"].startswith("[COMPANY to decide") == (sessions == 3)
-    line = next(f for f in text["faults"] if "Matter: the data sheets" in f)
-    assert ("settles what its own list leaves to COMPANY" in line) == (sessions == 3) == ("did not find the words" not in line)
     if sessions == 3:  # the writer is told which choice, and what to do when a clause settles it
         question = "Which day?" if decision.startswith("Which") else "May the second user enter?"
-        assert f"leaves to COMPANY: {question}" in ai[0][2][1] and "Only when nothing settles it, the letter holds the place" in ai[0][2][1]
+        assert f"settles what its own list leaves to COMPANY: {question}" in ai[0][2][1] and "Only when nothing settles it, the letter holds the place" in ai[0][2][1]
+    else:
+        assert any("Better: COMPANY decides it" in f for f in text["faults"])
 
 
-def test_the_second_reader_is_asked_for_the_choice_and_knows_what_a_firm_letter_may_do():
+def test_the_second_reader_and_the_writer_know_what_a_firm_letter_may_rest_on():
     brief = letter_reply.letter_second_reader.BRIEF
-    assert '"decision": ""' in brief and "copy the question of the entry word for word" in brief 
-    for text in (brief, letter_reply.letter_second_reader.BACK):  # what may stay firm is the same for the reader and the writer
-        for ground in ("a clause", "people have prepared", "COMPANY's person wants changed", "a letter on the same request", "accepts no request for more cost or time", "a conditional yes whose papers were read"):
+    assert '"decision": ""' in brief and "nothing settles that matter, copy the question of the entry word for word" in brief
+    for text in (brief, letter_reply.letter_second_reader.BACK):
+        for ground in ("a clause", "a letter COMPANY has sent", "the query that answers it", "people have prepared", "COMPANY's person wants changed", "a letter on the same request", "accepts no request for more cost or time", "a conditional yes whose papers were read"):
             assert ground in text
 
 
-def test_words_that_were_not_found_are_said_also_beside_an_own_choice(ai, second):
-    point = _point(effect="too firm", decision="Which day?", quote="words that stand on no page of this contract at all")
-    ai[1][:] = [_said(decide=_TWO), json.dumps([point]), _said(decide=_TWO)]
-    assert any("settles what its own list" in f and "did not find the words" in f for f in _write()["text"]["faults"])
+@pytest.mark.parametrize(("by", "answer", "asked", "sessions"), [
+    (f"the contractor's letter {MINE}00015, page 1", "no", "entry for a second user", 3), ("COMPANY's choice", "yes", "entry for a second user", 3),
+    ("COMPANY's choice", "open", "entry for a second user", 2), ("COMPANY's choice", "given", "entry for a second user", 2),
+    ("7.1.9, page 4", "no", "entry for a second user", 2), ("Schedule B", "no", "entry for a second user", 2), ("CFC 12", "no", "entry for a second user", 2),
+    ("XYZ-AB-PKG9-L-0014-31", "no", "entry for a second user", 2), ("COMPANY's sent letter", "no", "entry for a second user", 2),
+    ("", "no", "entry for a second user", 2), ("COMPANY's choice", "no", "more cost", 2),
+])  # fmt: skip
+def test_a_yes_or_no_for_which_the_writer_names_nothing_goes_back_by_code(ai, second, by, answer, asked, sessions):
+    ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer, "decided_by": by, "not_held": ""}]), "[]", _said()]
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    _write()
+    assert len(ai[0]) == sessions and (sessions == 2 or "names no clause, standard, query or letter of COMPANY" in ai[0][2][1])
+
+
+def test_repaired_points_are_one_line_and_an_answer_that_became_firm_has_its_own(ai, second):
+    points = [_point(question="the first matter"), _point(question="the second matter"), _point(question="the bidder", effect="left open", better="it may bid")]
+    ai[1][:] = [_said(), json.dumps(points), _said()]
+    faults = _write()["text"]["faults"]
+    assert [f for f in faults if "the first matter" in f] == [f for f in faults if "the second matter" in f] and any(f.startswith("First held open or refused") and "the bidder: it may bid" in f for f in faults)
+
+
+@pytest.mark.parametrize(("one", "other", "same"), [
+    ("May company Alpha bid for the pumps?", "Is Alpha allowed as a company that may bid for these pumps?", True),
+    ("May company Alpha bid for the pumps?", "May company Beta bid for the pumps?", False),
+    ("Does the limit of 40 days hold?", "Does the limit of 30 days hold?", False), ("May they visit?", "Which paper counts?", False), ("Which day?", "Which day?", True),
+])
+def test_a_choice_in_other_words_is_the_same_choice(one, other, same):
+    first, second = ({"answers": [{"asked": "x", "answer": "no", "not_held": ""}], "decide": [q]} for q in (one, other))
+    assert (not letter_reply.letter_second_reader.changed(first, second)) is same
