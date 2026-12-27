@@ -441,6 +441,7 @@ def test_s20_an_empty_new_check_goes_back(library, on, again):
 
 
 @pytest.mark.parametrize("more", [{}, {"asked": "hazard"}, {"asked": None, "rests_on": 3, "again": []}, {"rests_on": "final"}, {"rests_on": "preliminary", "again": CHECK}, {"asked": "no, CFC-7 deals with it"},
+                                  {"rests_on": "preliminary", "again": "The contractor repeats the calculation with the final data and confirms that no change is required."},
                                   {"rests_on": "preliminary", "again": "No order before the contractor has compared the loads with the final data."}])  # fmt: skip
 def test_s20_a_list_without_these_faults_costs_no_second_writing(library, on, more):
     run = sessions(full(choice(**more)), "[]")
@@ -487,3 +488,16 @@ def test_s22_the_second_reader_may_say_that_nobody_asked(library, on, mark, sess
 def test_s22_an_unsafe_point_is_never_taken_out_for_not_being_asked(library, on):
     run = sessions(full(choice(), PAINT | {"asked": "yes"}), json.dumps([point(about="not asked", effect="unsafe", asks="less", decision="D2")]))
     assert held(draft(*library, run)) and len(run.seen) == 2
+
+
+@pytest.mark.parametrize("more, runs", [({"asks": "same", "about": "beside"}, 3), ({"quote": "Nothing of this kind stands on the page at all."}, 2)])
+def test_s18_an_item_the_reader_calls_removed_always_holds(library, on, more, runs):
+    run = sessions(full(choice()), json.dumps([point(**{**GONE, **more})]), full(choice()))
+    assert held(draft(*library, run)) and len(run.seen) == runs
+
+
+def test_s21_every_second_letter_says_that_nobody_read_it_again(library, on):
+    turned = choice(id="D3", question="Is the outlet safe?", asked="hazard", readings=[{"says": "Into the building", "asks": "same"}])
+    safe = {**turned, "readings": [{"says": "To a safe place", "asks": "same"}]}
+    made = draft(*library, sessions(full(choice(), PAINT, safe), "[]", full(choice(), turned)))
+    assert sum(R.REWRITTEN in x for x in notes_of(made)) == 1 and held(made)

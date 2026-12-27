@@ -531,10 +531,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
         return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
     still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *([R.NOT_COMPARED] if eased is None else [])]
-    if not lines and not still:  # nobody reads the second letter again, so it never goes out unread
-        still = [R.REWRITTEN]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
+    return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _written_whole(letter: str, first: str) -> bool:

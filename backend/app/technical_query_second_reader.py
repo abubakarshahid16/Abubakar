@@ -48,7 +48,8 @@ For each decision of the letter:
 - Is there a paper that stands above the ones used, or a written bid answer on this same item, that decides otherwise? Search the record of bid answers for the reason behind the requirement too (the danger or duty that sets the value), not only for its name.
 - Does the letter fix a value, keep an old one or ask for more, where the contract leaves it to the standard and the party's own validated result?
 - Did a later contract paper take an item, building or unit out of the work, or put another in its place, that the letter still orders or relies on? Look for it for each item the letter names.
-- Does it leave open, set aside or replace a design basis that the contract's own design papers fix, on no better ground than that no other paper repeats it? The silence of the others changes nothing; a stricter requirement in another contract paper that is not itself preliminary or in the governing standard, a higher paper, a safety rule, or the contractor's validated result where the contract hands the value to it does. To confirm a basis the letter leaves open or sets aside "asks" the "same".
+- Read the governing clause whole, with its list of requirements and its scope. Does the letter leave out a mandatory item of it on what is asked, or apply it to a case the clause does not cover?
+- Does it treat the result of a calculation or an estimate as a requirement of the contract, or a requirement as open?
 - Is a decision marked "asked": "no" really not asked, and no hazard?
 - Does it accept something that rests on preliminary data and not ask for a new check when the final data come?
 - Does it settle a point that belongs to another query, or that this one does not ask (a hazard or a safety condition apart)?
@@ -79,7 +80,7 @@ CLEAR = 0.3
 _EFFECT = {"unsafe": "may be unsafe", "gives away": "may give something away", "asks too much": "may ask too much", "wrong": "may be wrong", "incomplete": "may be incomplete"}
 UNASKED = "the letter settles a point that the contractor did not ask. It belongs in a note at most, with its cost and time, unless it is a hazard. Point: "
 TAKEN_OUT = "the AI marked this point as not asked by the contractor and dropped it from its list at the second writing. See whether the letter still speaks of it, and that it is no hazard and nothing the answer needs. Point: "
-REWRITTEN = "the letter was written a second time to mend a point of the AI's own list, and nobody has read it again. Compare it with the query before you approve."
+REWRITTEN = "the letter was written a second time and nobody has read it again. Compare every decision, hazard and the cost and time with the query before you approve."
 GONE = "this decision stood in the AI's first list and is missing from its second one. See that the letter still says what is needed on it. Decision: "
 NO_NEW_CHECK = "the letter rests on something preliminary and does not say what is checked again when the final data come. Decision: "
 _ASKS = {"less": 0, "same": 1, "more": 2}
@@ -154,7 +155,7 @@ def _unasked(d: Any) -> bool:
 def _new_check(d: dict[str, Any]) -> bool:
     """The list says in words what is checked again ("none", "not needed" or "no further check" is no check)."""
     said_so = _plain(d.get("again"))
-    return len(re.findall(r"[^\W\d_]+", said_so)) >= 4 and not re.search(r"^(?:none|nothing|n/a)\b|\b(?:no|not)(?: \w+){0,3} (?:check|needed|required|necessary|applicable)\b", said_so, re.IGNORECASE)
+    return len(re.findall(r"[^\W\d_]+", said_so)) >= 4 and not re.search(r"^(?:none|nothing|n/a|not (?:needed|required|necessary|applicable))\b|\bno (?:(?:further|new|other|second) ){0,2}check\b|\bcheck is not (?:needed|required|necessary)\b", said_so, re.IGNORECASE)
 
 
 def _mend_line(d: Any) -> str | None:
@@ -256,7 +257,7 @@ def _may_ask_less(o: dict[str, Any]) -> bool:
 
 def said(o: dict[str, Any], mark: str = "") -> str:
     """One objection as a note for the engineer; `mark` names its page as a source of the reply."""
-    ground = "" if o["proven"] or o["about"] == "not asked" else " The app did not find the words it rests on: read the page yourself."
+    ground = "" if o["proven"] or (o["about"] == "not asked" and o["effect"] != "unsafe") else " The app did not find the words it rests on: read the page yourself."
     later = " It says a later contract paper took the item out of the work: check that this paper is later and in force." if _may_ask_less(o) else ""
     return (f"a second AI reader says this decision {_EFFECT.get(o['effect'], 'may be wrong')}. Question: {o['question']}. The letter: {o['letter']}. "
             f"Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}")  # fmt: skip
@@ -266,7 +267,7 @@ def advice_only(o: dict[str, Any]) -> bool:
     """The point would only ask less of the contractor (the engineer's choice, and the letter is the safer one), or it is no matter of this
     query and nothing unsafe (27 Dec 2026: such points made a letter four times as long as COMPANY's own). Anything else holds, also an item
     the letter orders though a later contract paper, whose words code found, removed it."""
-    if _may_ask_less(o) or o["about"] == "not asked":
+    if o["removed"] or o["about"] == "not asked":
         return False
     return o["effect"] == "asks too much" or (o["effect"] == "wrong" and o["asks"] == "less") or (o["about"] == "beside" and o["effect"] in ("wrong", "incomplete", "gives away"))
 
