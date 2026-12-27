@@ -50,12 +50,30 @@ _WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d
 NO_DATE = "The letter promises an answer later without a date: "
 NOTE_DECIDES = "To do before this letter goes, by its notes: "
 #: At most three doubts are choices; a further one stands in the notes and held nothing (audit of 28 Dec 2026).
-_DECIDES = re.compile(
+#: The plain words for it; such a note holds whatever day it speaks of.
+_SAYS_SO = re.compile(
     r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
     r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
     r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|(?:(?:^\W*(?:\d+\W+)?|[.,;:!?]\W*)(?:please |first |also |then )?|\b(?:please|must|to|should|and|first|so) )check (?:\w+ ){0,4}(?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
+#: By the shape of the sentence, not by its subject: an order at its beginning, or somebody at COMPANY who has to do it. What CONTRACTOR has to do, and what
+#: the contract says that COMPANY does, is no step before this letter.
+_US = r"(?:COMPANY(?:.s [A-Za-z]+)?|KJO|(?:a|the|some|any|its|one|your) (?:\w+ ){0,2}(?:person|manager|management|engineer|Representative|signatory|team|department|planner|lawyer|people|office|user)|somebody|someone|management|legal)(?: at COMPANY| of COMPANY)?"
+_ORDER = (r"(?:ask|check|confirm|verify|make sure|ensure|settle|decide|choose|agree|do not (?:send|sign|issue|use)|obtain|consult|clarify|see (?:first|whether|if|to it)|find out|look (?:up|whether|first)|get|compare|read|wait|resolve|call|speak)")
+_DECIDES = re.compile(
+    rf"(?:^\W*(?:\d+\W+)?|[.;:!?]\W+|, (?:so|and|then) )(?:(?:please|first|also|then|so|to do first)\W+)*{_ORDER}\b|"
+    rf"\b{_US}\s+(?:(?:still|first|then|also)\s+)*(?:must|has to|have to|needs? to|should|ought to|is to|are to)\s+(?:(?:first|still|then|also)\s+)*(?:decide|confirm|settle|choose|make|approve (?!\w+ (?:in|within) \d)|agree|check|verify|say|tell|select|see|read|sign|look|compare|find|ask|give|set|accept|judge|fill)\b|"
+    rf"\bfor {_US} to (?:\w+)\b|\b(?:is|stays|remains) (?:COMPANY|KJO).s (?:own |free )*(?:choice|decision|matter|call)\b|"
+    r"\bneeds? (?:first )?(?:(?:an?|the|COMPANY.?s) )?(?:\w+ )?(?:decision|agreement|approval|consent|confirmation|check)\b(?! by CONTRACTOR)|\b(?:undecided|decision needed)\b|"
+    r"\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen|checked|verified|read|compared) (?:first|before|by (?:a|the|some|COMPANY|KJO)\b)|(?:first )?approved (?:first )?by (?:a |the |some)\w+)|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\b(?:please|must|to|and|first|so) check (?:\w+ ){0,4}(?:that|whether|if)\b|"
+    r"\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests)|this goes out)\b", re.IGNORECASE)  # fmt: skip
+#: A step for a later day, or for another letter, holds nothing: "before any order", "before the pass is printed", "letter 12 needs its own reply".
+_ANOTHER_DAY = re.compile(r"\bbefore (?:any|an?|the) (?:\w+ )?(?:orders?|accounts?|pass|purchase|payments?|countersign\w*)\b|\bits own (?:reply|letter|answer)\b", re.IGNORECASE)
+_THIS_LETTER = re.compile(r"\b(?:this|the) (?:letter|reply)\b|\b(?:send|sign|issue) (?:this|it)\b|\bbefore this\b", re.IGNORECASE)
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
+_HEADS = (NOTE_DECIDES, NO_SOURCE, CLAIM_WAY, NO_DATE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -275,6 +293,26 @@ def ways_to_a_claim(text: str) -> list[str]:
     return [x for x in re.split(r"(?<=[.!?;])\s+|\n+", text) if _way_to_a_claim(x)]
 
 
+def _read_again(said: dict[str, Any]) -> list[str]:
+    """The points that need nothing but the stored words: each one begins with its own head of `_HEADS`. What has to be done first stands first."""
+    letter, right, out = _marks(said["letter"]), said.get("result") == RIGHT, []
+    if open_notes := [x for x in said.get("notes") or [] if holds(clean(x))]:
+        out.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
+    if not right and _MARK.search(letter) and (bare := letter_sentences.alone(letter)):
+        out.append(f"{NO_SOURCE}{' / '.join(bare)}")
+    sentences = re.split(r"(?<=[.!?;])\s+|\n+", clean(letter))
+    if ways := ways_to_a_claim("\n".join(sentences)):
+        out.append(f"{CLAIM_WAY}{' / '.join(ways)}")
+    if not right and (waits := [x for x in sentences if _WILL_ANSWER.search(x) and _AFTER_REVIEW.search(x) and not _WHEN.search(x)]):
+        out.append(f"{NO_DATE}{' / '.join(waits)}")
+    return out
+
+
+def renewed(made: dict[str, Any]) -> dict[str, Any]:
+    """A stored text that nobody approved yet, with today's checks: a better check also reaches the replies written before it (28 Dec 2026)."""
+    return {**made, "faults": [*_read_again(made), *(x for x in made["faults"] if not x.startswith(_HEADS))]}
+
+
 def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The text as it stands now, its marks in one shape, with its faults and blanks (after the AI, and after each change by a person)."""
     plain = re.sub(r"(?m)^[ \t]*[-\u2013\u2014*]{3,}[ \t]*$", "", _CONTROL.sub("", said["letter"].replace("\r", "")))
@@ -296,11 +334,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI calls the letter right, but gave back other words than COMPANY's own. Use COMPANY's own letter.")
     if said.get("round_it"):
         faults.append(f"The AI wrote this beside its answer: {said['round_it']}")
-    sentences = re.split(r"(?<=[.!?;])\s+|\n+", clean(said["letter"]))
-    if ways := ways_to_a_claim("\n".join(sentences)):
-        faults.append(f"{CLAIM_WAY}{' / '.join(ways)}")
-    if said.get("result") != RIGHT and (waits := [x for x in sentences if _WILL_ANSWER.search(x) and _AFTER_REVIEW.search(x) and not _WHEN.search(x)]):
-        faults.append(f"{NO_DATE}{' / '.join(waits)}")
+    faults += _read_again(said)
     if left := re.findall(r"\(\s*S\d{1,3}\b[^()]{0,40}\)", letter):
         faults.append(f"The letter holds {', '.join(dict.fromkeys(left))}. If this is a source mark, take it out.")
     if gone := sorted(n for n in used if n not in listed or listed[n]["found"] == "no"):
@@ -316,12 +350,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
             faults.append(f"A sentence names clause {', '.join(clauses)}, but {_which(marks)} behind it {'does' if len(marks) == 1 else 'do'} not show it. Open the clause and compare.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
-    if said.get("result") != RIGHT and in_letter and (bare := letter_sentences.alone(letter)):
-        faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
-    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(clean(x))]:
-        faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
     if said.get("too_firm"):
@@ -341,6 +371,13 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     if kept := [ours[n]["reference"] for n in dict.fromkeys(named) if n in ours and not shown_as_sent(ours[n])]:
         faults.append(f"It names a letter of ours that nobody has shown as sent: {', '.join(kept)}.")
     return {**said, "faults": faults, "blanks": list(dict.fromkeys(" ".join(m.group(0).split()) for m in _BLANK.finditer(text)))}
+
+
+def holds(note: str) -> bool:
+    """A sentence of the note names a step for COMPANY before this letter goes."""
+    if _SAYS_SO.search(note):  # also a check that only CONTRACTOR has to do: every rule that took it out lost a step of COMPANY beside it
+        return True
+    return any(_DECIDES.search(x) and not (_ANOTHER_DAY.search(x) and not _THIS_LETTER.search(x)) for x in re.split(r"(?<=[.!?;])\s+", note))
 
 
 def _which(numbers: list[int]) -> str:

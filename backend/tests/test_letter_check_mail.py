@@ -312,7 +312,7 @@ def _kept(**changes):
 def test_a_reply_with_an_open_fault_is_never_called_ready(google, ai):  # noqa: F811
     _write()
     _on()
-    _kept(faults=[letter_reply_checks.CLAIM_WAY + "COMPANY may look at cost later."], decide=[], blanks=[])
+    _kept(letter="COMPANY may look at cost later. [S1]", faults=[], decide=[], blanks=[])
     assert Q.run_once(google.client) == 1
     mail = google.mail()
     said = mail.get_body(("plain",)).get_content()

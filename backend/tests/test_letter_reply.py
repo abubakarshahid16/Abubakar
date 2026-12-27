@@ -1292,7 +1292,7 @@ def test_a_right_that_the_second_writing_takes_out_and_a_leave_that_it_gives_are
     ai[1][:] = [_said(f"{one} COMPANY keeps its right to suspend the work. COMPANY welcomes the visit."), json.dumps([_point()]), _said(f"{one} CONTRACTOR may order the valves first. [S1]")]
     text = _write()["text"]
     assert any("took this out, or says it otherwise: COMPANY keeps its right to suspend the work." in f and "visit" not in f for f in text["faults"])
-    assert any("newly allows or promises this, or says it otherwise: CONTRACTOR may order the valves first." in f for f in text["faults"])
+    assert any("newly says this, or says it otherwise: CONTRACTOR may order the valves first." in f for f in text["faults"])
     assert "- COMPANY welcomes the visit." in text["first_letter"]
 
 
@@ -1343,6 +1343,47 @@ def test_a_note_that_asks_for_a_decision_holds(ai):
     ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "This needs COMPANY's decision.", "The valve is open.", "Drawings must be approved by COMPANY.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy."])]
     fault = [f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NOTE_DECIDES)]
     assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "needs COMPANY's" in fault[0] and "valve" not in fault[0] and "Drawings" not in fault[0] and "copy" not in fault[0]
+
+
+@pytest.mark.parametrize(("note", "holds"), [
+    ("It is for COMPANY to choose the vendor.", True), ("The vendor is COMPANY's choice.", True), ("A manager has to approve the amount.", True), ("Do not send this before the legal team has seen it.", True),
+    ("Verify the date with the planner.", True), ("The date needs the agreement of the manager.", True), ("Someone at COMPANY has to make the choice.", True), ("The bond is old. Make sure that a new one came.", True),
+    ("CONTRACTOR should check the valve. COMPANY must confirm the amount before the payment.", True), ("The vendor must check the seal, and COMPANY must confirm the price before the payment.", True), ("The vendor must check the seal. You should check whether the date still fits.", True),
+    ("COMPANY and the contractor must check that the amount is right before the payment.", True), ("Both the engineer and the vendor must check that the part fits before the order.", True), ("COMPANY and CONTRACTOR should check whether the price fits before the order.", True),
+    *((f"{who} must check that the amount is right before the payment.", True) for who in ("COMPANY as well as the contractor", "COMPANY and its contractor", "COMPANY and the main contractor", "COMPANY/CONTRACTOR", "COMPANY & CONTRACTOR", "COMPANY, with the vendor, and the supplier")),
+    ("The contractor must check that the amount is right, and so must COMPANY, before the payment.", True),
+    ("Confirm the address before the pass is printed.", False), ("Ask for the status before any order.", False), ("Confirm that the report arrived before point 2 takes it on record.", True), ("Confirm that day before using the text for yes.", True), ("Letter 12 needs its own reply; check it then.", True), ("Letter 12 needs its own reply and a decision.", False), ("The records are old, so have them at hand.", False), ("Confirm the date before this letter goes.", True), ("You should check whether the date still fits.", True), ("If the pass has expired, check whether a new one came.", True), ("COMPANY must confirm the amount before the payment.", True), ("CONTRACTOR must confirm the date in its next letter.", False), ("The site team checked that the area is free.", False), ("The clause was decided in the earlier letter.", False)])  # fmt: skip
+def test_a_note_holds_by_who_has_to_do_it(note, holds):
+    assert bool(letter_reply_checks.holds(note)) is holds
+
+
+def test_a_permission_that_the_second_writing_adds_holds_the_approval(ai, second):
+    one = "COMPANY agrees when CONTRACTOR sends the pump data sheets first. [S1]"
+    ai[1][:] = [_said(one), json.dumps([_point()]), _said(one.replace("first.", "first, and CONTRACTOR may order the pump."))]
+    text = _write()["text"]
+    assert any("another condition, permission or party" in f and "may order the pump" in f for f in text["faults"])
+    with pytest.raises(HTTPException, match="Settle"):
+        api.approve_draft(KEY, api.ApproveIn(version=text["version"]), ALL())
+
+
+def test_todays_checks_reach_a_reply_written_before_them_but_not_an_approved_one(ai):
+    ai[1][:] = [_said("CONTRACTOR sends them first (7.1.9). [S1]\n\nThe deviation is granted.", notes=["A manager has to approve the amount."])]
+    whole = _write()["text"]["faults"]
+
+    def store(faults, approved=None):
+        with db.connect() as conn:
+            conn.execute("UPDATE letter_replies SET made=json_set(made,'$.faults',json(?)), approved_at=?", (json.dumps(faults), approved))
+        return letter_reply.shown(_row_now())["text"]
+
+    text = store(["An older point."])  # as an older app stored it
+    assert text["faults"] == [*whole, "An older point."] and len(whole) == 2
+    with pytest.raises(letter_reply.NotNow, match="Settle"):
+        letter_reply.approve(_row_now(), text["version"], False, None)
+    assert store([f"{letter_reply_checks.NOTE_DECIDES}only this one", *whole])["faults"] == whole  # said once
+    assert store([], "2031-12-20T08:00:00Z")["faults"] == []
+    text = store([])
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    assert letter_reply.shown(_row_now())["text"]["faults"] == whole  # what was settled stays readable
 
 
 @pytest.mark.parametrize(("held", "wrong"), [

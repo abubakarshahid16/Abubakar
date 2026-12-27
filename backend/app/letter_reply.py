@@ -333,7 +333,7 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             continue
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
-        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.FAILED))))])
+        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.NOT_ALL, letter_vendors.FAILED))))])
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -700,6 +700,8 @@ def _newest(conn, letter: str) -> dict[str, Any] | None:
     if not r:
         return None
     made = json.loads(r["made"])
+    if not r["approved_at"]:
+        made = letter_reply_checks.renewed(made)
     if "files" in made:  # counted at every look, never stored: a text does not know what comes after it
         later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"]]
         if later:
@@ -777,7 +779,9 @@ def approve(row: dict[str, Any], version: int, settled: bool, actor: str | None,
             raise NotNow("Something new came in on this letter since you opened it. Load the page again and read the points above first.")
         if (now["made"]["decide"] or now["made"]["faults"]) and not settled:
             raise NotNow("Settle the points to decide first, and say so.")
-        conn.execute("UPDATE letter_replies SET approved_by=?, approved_at=? WHERE id=? AND approved_at IS NULL", (actor, letters.now(), now["id"]))
+        kept = json.loads(conn.execute("SELECT made FROM letter_replies WHERE id=?", (now["id"],)).fetchone()[0])
+        points = json.dumps(letter_reply_checks.renewed(kept)["faults"])  # the points the person settled stay with the approved text
+        conn.execute("UPDATE letter_replies SET approved_by=?, approved_at=?, made=json_set(made,'$.faults',json(?)) WHERE id=? AND approved_at IS NULL", (actor, letters.now(), points, now["id"]))
         letters._note(conn, row["letter"], f"text {version} approved", actor)
 
 

@@ -31,6 +31,7 @@ NAMED = "named in the letter"
 NUMBER = "the letter gives this vendor number: compare the names, one of the two may only be written otherwise"
 SHORTER = "a name in the letter's table begins like this one: compare"
 UNOPENED = "On these pages of the vendor lists held a company of this letter stands under a number that the letter does not give, or the app could not read a row, and the AI did not open them: {pages}. Compare them before you approve."
+NOT_ALL = "The letter names more items than the app looks up in the vendor lists. Compare these by hand: {items}."
 FAILED = "The app could not look into the vendor lists held. Search each company of the letter there before you approve."
 #: Only then "no row names a company of this letter" says something; a schedule names items too.
 _ASKS = re.compile(r"\b(?:vendors?|manufacturers?|suppliers?|bidders?)\b", re.IGNORECASE)
@@ -48,6 +49,7 @@ class Row(NamedTuple):
 class Found(NamedTuple):
     told: str  # for the writer and the second reader
     pages: dict[tuple[str, int], str]  # the pages where a company of the letter stands under a number that the letter does not give: how a person finds them
+    left: tuple[str, ...] = ()  # the items beyond the most, when the letter asks about companies
 
 
 def items(text: str) -> tuple[list[str], list[str]]:
@@ -159,7 +161,7 @@ def look(conn, letter: str, readable: frozenset[str], gate: Callable[[frozenset[
     if not any(asked):
         return Found("", {})
     left = [*every[0][_ITEMS:], *(f"KM {x}" for x in every[1][_ITEMS:])]
-    nothing = Found(_not_looked_up(left), {})
+    nothing = Found(_not_looked_up(left), {}, tuple(left) if _ASKS.search(letter) else ())
     text = "COALESCE(p.text, '') || char(10) || COALESCE(o.text, '')"
     source = "pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL"
     ids = json.dumps(sorted(readable - leave_out))
@@ -224,10 +226,14 @@ def _told(asked: tuple[list[str], list[str]], left: list[str], names: dict[str, 
             "A company that stands on one list and not on another is a matter of its own. For a company of the letter without a row here, search its name with find_words before you say that it is on no list.")  # fmt: skip
     if left:
         parts.append(_not_looked_up(left))
-    return Found("\n".join([head, *parts]), pages)
+    return Found("\n".join([head, *parts]), pages, tuple(left))
 
 
 def unopened(found: Found, opened: set[tuple[str, int]]) -> str:
     """What a person has to compare, when the AI decided without a page that names a company of the letter."""
     left: list[Any] = [name for at, name in found.pages.items() if at not in opened]
-    return UNOPENED.format(pages="; ".join(left[:12]) + (f" and {len(left) - 12} more" if len(left) > 12 else "")) if left else ""
+
+    def short(some: Any) -> str:
+        return "; ".join(some[:12]) + (f" and {len(some) - 12} more" if len(some) > 12 else "")
+
+    return " ".join([*([UNOPENED.format(pages=short(left))] if left else []), *([NOT_ALL.format(items=short(found.left))] if found.left else [])])
