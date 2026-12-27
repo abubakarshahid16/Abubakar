@@ -565,3 +565,25 @@ def test_a_direction_lost_or_added_turns_an_answer():
                  ("vent outside the building", "vent at the building"), ("carbon steel pipe", "stainless steel pipe")):  # fmt: skip
         assert R._turns(a, b), (a, b)
     assert not R._turns("each valve is tested", "the valve is tested")
+
+
+def test_the_bid_answers_are_looked_through_again_with_the_second_readers_question(library, on, monkeypatch):
+    from app import technical_query_bid_answers as B
+
+    asked = []
+
+    def nearest(conn, contracts, title, lead, requests, most=B.MOST):
+        asked.append((title, requests))
+        old = {"document_id": "spec", "page_start": 1, "text": "Answer 7: the pump is blue."}
+        return [old, {"document_id": "spec", "page_start": 2, "text": "Answer 9: a flood study is done."}] if len(asked) > 1 else [old]
+
+    monkeypatch.setattr(B, "nearest", nearest)
+    run = sessions(full(choice(used=2)), json.dumps([point(question="Is a flood study needed?"), point(question="Is the paint asked?", about="not asked")]), full(choice()))
+    draft(*library, run)
+    first, _reader, second = (s["task"] for s in run.seen)
+    assert len(asked) == 2 and asked[1] == ("", ["Is a flood study needed?"])
+    more = second.split("found with the second engineer's questions")[1]
+    assert "Answer 9" in more and "Answer 7" not in more and "Answer 9" not in first and "Answer 7" in first
+    asked.clear()
+    draft(*library, sessions(full(choice()), "[]"))
+    assert len(asked) == 1  # nothing goes back: nothing is looked for again
