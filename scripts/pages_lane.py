@@ -309,9 +309,54 @@ def _move(repo: str, old: str, new: str, *, undo: bool = False) -> None:
         raise Stop("live did not arrive at the asked commit")
 
 
-def _anew(repo: str) -> None:
-    """The page server starts itself anew when the time of its settings file changes (under a second, the same program); the file stays as it is."""
+def _token(url: str) -> str:
+    """The page server's own mark: it stays while the server runs and is another one after a fresh start. Empty: it did not answer."""
+    with contextlib.suppress(OSError, http.client.HTTPException):
+        if found := re.search(r'wsToken = "([^"]+)"', _read(url + "/@vite/client")):
+            return found[1]
+    return ""
+
+
+def _anew(repo: str, url: str, before: str) -> None:
+    """The page server starts itself anew when the time of its settings file changes (under a second, the same program); the file stays as it is.
+    Without that an open tab could load a shared part a second time, and the two copies would not know each other's unsaved work."""
     os.utime(pathlib.Path(repo) / "frontend/vite.config.ts")
+    for _ in range(80):
+        if (now := _token(url)) and now != before:
+            return
+        time.sleep(0.25)
+    raise Stop("the page server did not start anew")
+
+
+def _busy(url: str) -> bool:
+    """Is an answer or an upload on its way through the page server? It then holds a connection of its own to the app's server."""
+    port = str(urllib.parse.urlsplit(url).port)
+    ask = ["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"]
+    if not (
+        server := subprocess.run(
+            ask, capture_output=True, text=True, timeout=30
+        ).stdout.split()
+    ):
+        raise Stop("no page server found: nothing was changed")
+    ask = ["lsof", "-nP", "-a", "-p", server[0], "-iTCP", "-sTCP:ESTABLISHED", "-Fn"]
+    said = subprocess.run(
+        ask, capture_output=True, text=True, timeout=30
+    ).stdout.splitlines()
+    return any(
+        line[0] == "n" and not line.split("->")[0].endswith(f":{port}") for line in said
+    )
+
+
+def _wait_for_a_quiet_moment(url: str, seconds: float = 180) -> None:
+    """The fresh start would cut off an answer that is on its way: three looks in a row must find none."""
+    quiet, end = 0, time.monotonic() + seconds
+    while quiet < 3:
+        if time.monotonic() > end:
+            raise Stop(
+                "somebody is working in the app (an answer or an upload is on its way): nothing was changed, try again later"
+            )
+        quiet = 0 if _busy(url) else quiet + 1
+        time.sleep(0.3)
 
 
 def _stopped(signum: int, _frame: object) -> None:
@@ -334,11 +379,15 @@ def swap(
         raise Stop(
             f"not looked at beside live: {sorted(missing)[:5]}: nothing was changed"
         )
+    _wait_for_a_quiet_moment(url)
+    if not (token := _token(url)):
+        raise Stop("the page server does not answer: nothing was changed")
     began = time.monotonic()
     _write(record, lane="pages", state="started", old=old, new=new)
     try:
-        _move(repo, old, new)
-        _anew(repo)
+        with _not_disturbed():  # a stop from outside waits these milliseconds
+            _move(repo, old, new)
+        _anew(repo, url, token)
         root = str((pathlib.Path(repo) / "frontend").resolve())
         if bad := look(url, new, _served(repo, old, new), root, wanted=good["served"]):
             raise Stop("; ".join(bad[:5]))
@@ -352,7 +401,7 @@ def swap(
             seconds=round(seconds, 2),
         )
     except BaseException as exc:  # whatever happened, also a full disk or a stop from outside: unchecked pages never stay
-        _undo(repo, old, new, record, exc)
+        _undo(repo, old, new, record, url, token, exc)
         raise Stop(
             f"the pages of before are in place: {str(exc) or type(exc).__name__}"
         ) from exc
@@ -376,39 +425,114 @@ def _not_disturbed():
             signal.signal(sig, then)
 
 
-def _undo(repo: str, old: str, new: str, record: str, exc: BaseException) -> None:
+def _mixed(repo: str, old: str, new: str) -> tuple[list[str], list[str]]:
+    """What a move that was cut off left behind: files that are not those of `old`, and files that only `new` has. git writes the files first
+    and notes the new commit last, so the noted commit alone proves nothing."""
+
+    def names(*args: str) -> list[str]:
+        return [os.fsdecode(n) for n in _git(repo, *args).split(b"\0") if n]
+
+    changed = names("diff-tree", "-r", "-z", "--name-only", "--no-renames", old, new)
+    only_new = set(
+        names(
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=A",
+            old,
+            new,
+        )
+    )
+    differ = set(
+        names(
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            old,
+            "--",
+            "frontend",
+        )
+    )
+    return [n for n in changed if n in differ and n not in only_new], [
+        n for n in only_new if os.path.lexists(f"{repo}/{n}")
+    ]
+
+
+def _return(repo: str, old: str, new: str) -> None:
+    """The page files of `old`, whether the move to `new` was finished or cut off."""
+    if _head(repo) != old:
+        _move(repo, new, old, undo=True)
+    differ, only_new = _mixed(repo, old, new)
+    for name in only_new:
+        pathlib.Path(repo, name).unlink()
+    if differ:
+        _git(
+            repo,
+            "--literal-pathspecs",
+            "restore",
+            f"--source={old}",
+            "--staged",
+            "--worktree",
+            "--",
+            *differ,
+        )
+    if any(_mixed(repo, old, new)) or _head(repo) != old:
+        raise Stop("some page files are still those of the new version")
+
+
+def _undo(
+    repo: str, old: str, new: str, record: str, url: str, token: str, exc: BaseException
+) -> None:
     with _not_disturbed():
         try:
-            if _head(repo) != old:
-                _move(repo, new, old, undo=True)
-                _anew(repo)
+            _return(repo, old, new)
         except Exception as again:
             with contextlib.suppress(OSError):
                 _write(record, lane="pages", state="undo failed", old=old, new=new)
             raise Stop(
-                f"THE NEW PAGES ARE STILL LIVE, and not checked to the end: {exc}; the way back failed: {again}"
+                f"THE PAGES IN LIVE ARE NEW OR MIXED, not checked to the end: {exc}; the way back failed: {again}"
             ) from again
         with contextlib.suppress(
             OSError
         ):  # the pages are back; a full disk must not hide that
             _write(record, lane="pages", state="undone", old=old, new=new)
+        try:
+            _anew(repo, url, token)
+        except (Stop, OSError) as late:
+            raise Stop(
+                f"the files of the pages of before are in place, but {late}: {exc}"
+            ) from exc
 
 
 def back(repo: str, record: str, url: str = "http://127.0.0.1:5173") -> str:
     """Undo the last swap. Only while live still stands on it, and only page files move."""
     lines = [json.loads(x) for x in pathlib.Path(record).read_text().splitlines()]
     last = lines[-1] if lines else {}
-    if last.get("state") not in {"started", "live", "undo failed"} or last.get(
-        "new"
-    ) != _head(repo):
+    cut_off = last.get("state") in {"started", "undo failed"} and last.get(
+        "old"
+    ) == _head(repo)
+    if not cut_off and (
+        last.get("state") not in {"started", "live", "undo failed"}
+        or last.get("new") != _head(repo)
+    ):
         raise Stop(
             "live does not stand on a swap that can be undone: nothing was changed"
         )
     if why := reasons_for_the_full_way(repo, last["old"], last["new"]):
         raise Stop("the way back would touch more than pages: " + "; ".join(why[:5]))
-    _move(repo, last["new"], last["old"], undo=True)
-    _anew(repo)
+    with contextlib.suppress(
+        Stop
+    ):  # wrong pages are worse than a cut answer: after half a minute the way back goes on
+        _wait_for_a_quiet_moment(url, 30)
+    token = _token(url)
+    with _not_disturbed():
+        _return(repo, last["old"], last["new"])
     _write(record, lane="pages", state="back", old=last["old"], new=last["new"])
+    _anew(repo, url, token)
     if bad := look(url, last["old"], [], wanted={}):
         raise Stop("the pages of before are in place, but: " + "; ".join(bad))
     return last["old"]

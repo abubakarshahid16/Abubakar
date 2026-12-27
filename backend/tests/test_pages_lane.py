@@ -184,6 +184,14 @@ def live(repo, monkeypatch, tmp_path_factory):
     git("reset", "-q", "--hard", first)
     (path / "backend/app/main.py").write_text("by hand")
     seen, wrong = [], []
+    # A page server that starts anew when the time of its settings file changes, and nobody at work.
+    monkeypatch.setattr(
+        lane,
+        "_token",
+        lambda _url: str((path / "frontend/vite.config.ts").stat().st_mtime_ns),
+    )
+    monkeypatch.setattr(lane, "_busy", lambda _url: False)
+    monkeypatch.setattr(lane.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
         lane,
         "look",
@@ -343,7 +351,7 @@ def test_a_file_put_there_meanwhile_never_gets_lost_and_the_message_is_true(
 
     monkeypatch.setattr(lane, "look", meanwhile)
     with pytest.raises(
-        lane.Stop, match="before are in place" if state == "undone" else "STILL LIVE"
+        lane.Stop, match="before are in place" if state == "undone" else "NEW OR MIXED"
     ):
         lane.swap(str(path), pages, str(record), str(record.parent))
     assert git("rev-parse", "HEAD") == (first if state == "undone" else pages)
@@ -358,6 +366,8 @@ def test_a_stop_from_outside_in_the_middle_leaves_the_old_pages(live):
     path, git, first, pages, _server, record, _seen, _wrong = live
     code = (
         "import os, signal, sys, pages_lane as l\n"
+        "l._busy = lambda u: False\n"
+        "l._token = lambda u: str(l.os.stat(sys.argv[2] + '/frontend/vite.config.ts').st_mtime_ns)\n"
         "l.look = lambda *a, **k: os.kill(os.getpid(), signal.SIGTERM) or []\n"
         "sys.exit(l.main(sys.argv[1:]))"
     )
@@ -534,3 +544,135 @@ def test_only_what_is_not_in_the_commit_is_left_out_of_the_comparison():
     assert lane._same_words(one, "/one") != lane._same_words(
         two.replace("const a", "const b"), "/two"
     )
+
+
+def test_a_move_cut_off_halfway_leaves_no_mixed_pages(live, monkeypatch):
+    """git writes the files first and notes the commit last (review, 27 Dec 2026): the noted commit alone proves nothing."""
+    path, git, first, pages, _server_change, record, _seen, _wrong = live
+
+    def cut_off(*_a, **_k):
+        (path / "frontend/src/App.tsx").write_text("b")
+        (path / "frontend/src/new.ts").write_text("n")
+        (path / "frontend/src/old.css").unlink()
+        raise subprocess.CalledProcessError(128, "git")
+
+    monkeypatch.setattr(lane, "_move", cut_off)
+    with pytest.raises(lane.Stop, match="before are in place"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert git("status", "--porcelain", "frontend") == ""
+    assert not (path / "frontend/src/new.ts").exists()
+    assert (path / "backend/app/main.py").read_text() == "by hand"
+    # the same after a cut in which even the undo never ran: the way back repairs it
+    with pytest.raises(subprocess.CalledProcessError):
+        cut_off()
+    lane._write(str(record), state="started", old=first, new=pages)
+    assert lane.back(str(path), str(record)) == first
+    assert git("status", "--porcelain", "frontend") == ""
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="nothing is closed to root")
+def test_a_folder_that_cannot_be_written_stops_with_the_old_pages(
+    repo, monkeypatch, tmp_path_factory
+):
+    path, git, commit, _first = repo
+    old = commit(
+        {f"frontend/src/{d}/{n}.ts": "a" for d in ("a", "m", "z") for n in range(9)}
+    )
+    new = commit(
+        {f"frontend/src/{d}/{n}.ts": "b" for d in ("a", "m", "z") for n in range(9)}
+    )
+    git("reset", "-q", "--hard", old)
+    monkeypatch.setattr(
+        lane,
+        "_token",
+        lambda _url: str((path / "frontend/vite.config.ts").stat().st_mtime_ns),
+    )
+    monkeypatch.setattr(lane, "_busy", lambda _url: False)
+    record = _good(tmp_path_factory.mktemp("r"), old, new)
+    served = dict.fromkeys(lane._served(str(path), old, new), "")
+    (record.parent / lane.GOOD).write_text(
+        lane.json.dumps({"commit": new, "stood_on": old, "served": served})
+    )
+    (path / "frontend/src/m").chmod(0o555)
+    try:
+        with pytest.raises(lane.Stop, match="before are in place"):
+            lane.swap(str(path), new, str(record), str(record.parent))
+    finally:
+        (path / "frontend/src/m").chmod(0o755)
+    assert (git("status", "--porcelain"), git("rev-parse", "HEAD")) == ("", old)
+
+
+def test_pages_that_stay_mixed_are_called_so(live, monkeypatch):
+    path, _git, _first, pages, _server_change, record, _seen, wrong = live
+    wrong.append("empty")
+    monkeypatch.setattr(lane, "_mixed", lambda *_a: (["frontend/src/App.tsx"], []))
+    with pytest.raises(lane.Stop, match="NEW OR MIXED"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert _states(record) == ["started", "undo failed"]
+
+
+def test_no_fresh_start_no_swap(live, monkeypatch):
+    path, git, first, pages, _server_change, record, _seen, _wrong = live
+    monkeypatch.setattr(lane, "_token", lambda _url: "the same")
+    with pytest.raises(
+        lane.Stop,
+        match="files of the pages of before are in place, but the page server did not start anew",
+    ):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert git("rev-parse", "HEAD") == first
+    monkeypatch.setattr(lane, "_token", lambda _url: "")
+    with pytest.raises(lane.Stop, match="does not answer"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+
+
+def test_no_stop_from_outside_reaches_the_move_or_the_way_back(live, monkeypatch):
+    path, _git, _first, pages, _server_change, record, _seen, wrong = live
+    wrong.append("empty")
+    move, during = lane._move, []
+    monkeypatch.setattr(
+        lane,
+        "_move",
+        lambda *a, **k: (
+            during.append(signal.getsignal(signal.SIGTERM)) or move(*a, **k)
+        ),
+    )
+    with pytest.raises(lane.Stop):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert during == [signal.SIG_IGN] * 2
+
+
+def test_somebody_at_work_is_waited_for_and_never_cut_off(live, monkeypatch):
+    path, git, first, pages, _server_change, record, _seen, _wrong = live
+    looks = [True, False, True, False, False, False]
+    monkeypatch.setattr(lane, "_busy", lambda _url: looks.pop(0))
+    lane._wait_for_a_quiet_moment("u")
+    assert looks == []
+    monkeypatch.setattr(lane, "_busy", lambda _url: True)
+    clock = iter(range(0, 10_000, 50))
+    monkeypatch.setattr(lane.time, "monotonic", lambda: next(clock))
+    with pytest.raises(lane.Stop, match="somebody is working"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert git("rev-parse", "HEAD") == first
+    assert not record.exists()
+
+
+@pytest.mark.parametrize(
+    ("lines", "busy"),
+    [
+        ("p7\nn127.0.0.1:5173->127.0.0.1:60001", False),
+        (
+            "p7\nn127.0.0.1:5173->127.0.0.1:60001\nn127.0.0.1:60002->127.0.0.1:8000",
+            True,
+        ),
+    ],
+)
+def test_a_connection_to_the_apps_server_means_work_an_open_tab_does_not(
+    monkeypatch, lines, busy
+):
+    said = iter(["7\n", lines])
+    monkeypatch.setattr(
+        lane.subprocess,
+        "run",
+        lambda *_a, **_k: subprocess.CompletedProcess([], 0, next(said)),
+    )
+    assert lane._busy("http://127.0.0.1:5173") is busy
