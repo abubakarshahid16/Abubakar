@@ -27,7 +27,7 @@ _LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|pro
 _GIVES = re.compile(r"\b(?:may|approves?|agrees?|accepts?|no objection|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
-_NAME = re.compile(r"(?<=[a-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
+_NAME = re.compile(r"(?<=[A-Za-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
 _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "shall", "company", "contractor", "letter", "under", "which", "their", "there", "these", "those"])
 #: Two sentences are alike when this share of the shorter one's words stands in the other; for "went" and "came" the words of the sentence itself count.
 LIKE = 0.5
@@ -47,7 +47,7 @@ def split(letter: str) -> list[str]:
                 part = part[marks.end() :]
             if not part.strip():
                 continue
-            if out and not begins and (_ABBREVIATED.search(out[-1]) or out[-1].endswith(":")):
+            if out and not begins and (_ABBREVIATED.search(out[-1]) or out[-1].endswith(":") or out[-1].count("(") > out[-1].count(")")):
                 out[-1] += " " + part
             else:
                 out.append(part)

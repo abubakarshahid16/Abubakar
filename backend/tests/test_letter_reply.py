@@ -1340,13 +1340,14 @@ def test_a_tick_stands_only_for_the_points_that_were_shown(ai):
 
 
 def test_a_note_that_asks_for_a_decision_holds(ai):
-    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Keep a copy."])]
+    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Keep a copy."])]
     fault = [f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NOTE_DECIDES)]
-    assert len(fault) == 1 and "the visit goes on" in fault[0] and "copy" not in fault[0]
+    assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "copy" not in fault[0]
 
 
 @pytest.mark.parametrize(("held", "wrong"), [
     (["a | Pump curve 4711-22.pdf | 2 pages", "b | Data sheet of the pump.pdf | 1 pages"], 0),
+    (["a | Attachment 1.pdf | 2 pages", "b | Attachment 2.pdf | 1 pages"], 0),
     (["a | Paint list.pdf | 2 pages", "b | Gate pass.pdf | 1 pages"], 2)])  # fmt: skip
 def test_attachments_are_compared_by_name_not_only_counted(held, wrong):
     from app import letter_papers

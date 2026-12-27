@@ -154,7 +154,9 @@ def _unmatched(said: list[str], held: list[str]) -> list[str]:
         bare = re.sub(r"^\W*\d{1,2}\s*[.)\-:]\s*", "", x).casefold().replace("_", " ")
         return {re.sub(r"\W", "", n) for n in re.findall(r"[a-z0-9]*\d[\w\-/.]{3,}", bare)}, {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _COMMON}
 
-    files = [signs(x) for x in held]
+    files = [signs(" ".join(x.split(" | ")[1:3])) for x in held]  # its name and title, not the id and the pages
+    if not all(n or w for n, w in files):
+        return []  # a file called "Attachment 1" fits any entry: nothing is said
     out = []
     for x in said:
         numbers_, words = signs(x)

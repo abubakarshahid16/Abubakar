@@ -16,7 +16,7 @@ def test_a_firm_sentence_without_a_source_is_found(sentence):
 @pytest.mark.parametrize("sentence", [
     "COMPANY pays the invoice in full within 7 days. [S1]", "COMPANY orders no change and accepts no request for more cost or time.",
     "COMPANY keeps its rights.", "[COMPANY to decide: approved or not approved]", "CONTRACTOR sends the data sheets.", "The work remains as it is.",
-    "This letter approves nothing.", "COMPANY decides it at its sole discretion.", "The vendor stands in the Approved Vendors List.", "COMPANY refuses the visit. Clause 7.1 rules it. [S1]"])  # fmt: skip
+    "This letter approves nothing.", "COMPANY decides it at its sole discretion.", "The vendor stands in the Approved Vendors List.", "The vendor stands in the COMPANY Approved Vendors List.", "COMPANY refuses the visit. Clause 7.1 rules it. [S1]"])  # fmt: skip
 def test_a_sentence_with_a_source_or_that_gives_nothing_away_is_not_named(sentence):
     assert S.alone(sentence) == []
 
@@ -41,6 +41,10 @@ def test_a_number_with_its_abbreviation_and_a_mark_behind_the_stop_stay_in_one_s
 
 def test_a_permission_is_not_covered_by_the_source_of_the_next_sentence():
     assert S.alone("CONTRACTOR may deal with the vendor directly. Formal notices go to COMPANY. [S1]") == ["CONTRACTOR may deal with the vendor directly."]
+
+
+def test_a_semicolon_inside_brackets_ends_no_sentence():
+    assert S.alone("COMPANY approves the pump (type A; in steel). [S1]") == []
 
 
 def test_an_initial_ends_no_sentence():
