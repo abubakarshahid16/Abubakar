@@ -24,8 +24,8 @@ def _mail(n: int, body: str = "Which pipe?", sender: str = "sender@vendor.exampl
             "subject": f"{PRE}CFC-00911 Pipe", "body": body, "received_at": f"2026-12-0{n}T08:00:00Z"}  # fmt: skip
 
 
-def _come(n: int, body: str = "Which pipe?") -> str:
-    return tq.import_message(_mail(n, body), "u1", False, True)[0]["id"]
+def _come(n: int, body: str | None = None) -> str:
+    return tq.import_message(_mail(n, body or ("Which pipe?" if n == 1 else f"Which valve {n}?")), "u1", False, True)[0]["id"]
 
 
 def _at(table: str, query_id: str, at: str) -> None:
@@ -351,3 +351,91 @@ def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypat
     assert H.why({**_row("superseded", [event]), "drafts": [{"id": "d2", "citations_json": '[{"evidence_id": "e1"}]'}]}) is not None
     put = {"event": H.HELD_EVENT, "detail": "draft=d1; look at the size"}
     assert H.why(_row("superseded", [put])) == "look at the size"  # a person's own words first
+
+
+IDLE = ["Thank you, noted.", "Well received, thank you.\n\nBest regards,\nA Person\n\nThis e-mail is confidential and intended only for the addressee.\nPlease notify the sender and delete it.",
+        "Reminder\n\nYour early reply to our TQ is highly appreciated.", "Please provide your response to CFC-00911 at the earliest.", "Kindly expedite your response.", "Dear Sir,\n\nGentle reminder, we are still awaiting your reply to CFC-00911.\n\nBest regards,\nA Person\nVendor Works Ltd",
+        "Can you please advise the status?", "Dear Mr Person,\nThanks and regards\n\nA Person\nLead Engineer\nTel: +00 123 456 789\na@vendor.example", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?",
+        "Noted, thank you.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe?"]  # fmt: skip
+NEW = ["Correction: the lid is 80 mm, not 50 mm.", "We withdraw item 2.", "Thank you, noted. We use the 6 inch pipe.", "Please do not reply.", "Is it the same?", "\u0627\u0644\u063a\u0637\u0627\u0621 \u0664\u0660",
+       "Dear Sir,\n\nThank you.\nThe lid is 80 mm, not 50 mm.", "Thank you.\nWe withdraw item 2.", "Good morning, we do not accept the 6 inch pipe", "Which",
+       "Reminder.\n\nhttps://files.example/rev-b.pdf", "Noted.\n\nLid 80 mm; bolt M20; gasket graphite", "OK, we can do the same", "OK, thank you.", "Kindly await our further update on this query.", "Please await our further clarification.",
+       "Further clarifications to follow.", "Kindly delay your response to this query.", "Thank you for your response. We request further clarification.", "Which pipe?\n\nThank you.",
+       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "Thank you.\nBest regards,\nAli Person\nP.S. Please delete the drain valve from the scope.", "From: us\nlid 80", "On Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?\n\nWhich pipe?",
+       "Noted, thank you.\nDate: 5 January 2027\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?", "Please look at CFC-0015 for our response.",
+       "We follow the response to CFC-00031.", "REGARDS,\nA PERSON\nP.S. LID IS GREEN", "Regards,\n\u0627\u0644\u063a\u0637\u0627\u0621",
+       "Noted.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe? The 6 inch.", "Thank you.\nDate: 5 January 2027",
+       "Is this \u00fcber?", "Reminder.\n\nThe pump has changed.", ""]  # fmt: skip
+
+
+@pytest.mark.parametrize("status", ["awaiting_review", "approved"])
+@pytest.mark.parametrize("body, new", [*((x, False) for x in IDLE), *((x, True) for x in NEW)])
+def test_a_thank_you_or_a_reminder_starts_no_new_reply_over_a_whole_start(replied, monkeypatch, body, new, status):
+    """Independent check of 28 Dec 2026: "Thank you, noted" had a whole new reply written each time."""
+    with connect() as conn:
+        draft = conn.execute("UPDATE query_drafts SET question='Which pipe?' RETURNING id").fetchone()[0]
+        conn.execute("UPDATE technical_queries SET status=?, proposed_question='Which pipe?'", (status,))
+        if status == "approved":
+            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) VALUES ('d1',?,?,'approve','2026-12-01T09:00:00Z')", (replied, draft))
+    assert tq.import_message({**_mail(2, body), "subject": f"Reminder 2: RE: {PRE}CFC-00911 Pipe"}, "u1", False, True)[0]["id"] == replied
+    _auto_prepare(replied, monkeypatch)
+    _whole_start(monkeypatch)
+    item = tq.get(replied, *VISIBLE)
+    assert (len(_jobs(replied)) == 2) is new and (item["status"] == status) is not new
+    assert [d["decision"] for d in item["decisions"]] == (["approve"] if status == "approved" else [])
+    assert len(item["messages"]) == 2  # the mail itself is there to read
+
+
+def test_a_file_a_new_subject_or_a_reply_that_went_out_is_always_looked_at(replied):
+    file = {"filename": "a.pdf", "media_type": "application/pdf", "size_bytes": 9}
+    with connect() as conn:
+        for n, extra, idle in ((2, {"attachments": [file]}, False), (3, {"subject": f"{PRE}CFC-00911 Pipe: lid 80 mm"}, False),
+                               (4, {"attachments": [{**file, "media_type": "image/png", "inline_picture": True}]}, True),
+                               (5, {"attachments": [{**file, "size_bytes": 90_000, "inline_picture": True}]}, False)):  # fmt: skip
+            tq.import_message({**_mail(n, "Thank you, noted."), **extra}, "u1", False, True)
+            assert F.adds_nothing(conn, conn.execute("SELECT id FROM query_messages ORDER BY rowid DESC LIMIT 1").fetchone()[0]) is idle, n
+        conn.execute("UPDATE technical_queries SET status='sent'")
+    _come(6, "Kindly expedite.")
+    assert tq.get(replied, *VISIBLE)["status"] == "triage"
+
+
+def test_a_new_mail_behind_another_persons_waiting_preparation_gets_its_own(replied, monkeypatch):
+    other = J.enqueue(replied, {"theirs"}, "u2", False, False, start_thread=False)
+    _at(J.TABLE, replied, "2026-12-01T09:00:00Z")
+    _come(2, "Which valve?")
+    _auto_prepare(replied, monkeypatch)
+    _auto_prepare(replied, monkeypatch)
+    jobs = _jobs(replied)
+    assert len(jobs) == 3 and jobs[1]["id"] == other and jobs[1]["caller"]["allowed"] == ["theirs"] and not jobs[1]["caller"].get("follow_up")
+    assert jobs[2]["caller"]["user_id"] == "u1" and jobs[2]["caller"]["follow_up"] is True
+    assert J.enqueue(replied, {"new"}, *VISIBLE, start_thread=False, follow_up=True) == jobs[2]["id"]  # a third e-mail joins it
+
+
+def test_the_writer_is_told_that_the_newest_mail_counts(replied):
+    from app import technical_query_material as M
+
+    with connect() as conn:
+        assert M.NEWEST_COUNTS not in M.material(conn, replied, set())[0]
+    _come(2, "Correction: the lid is 80 mm, not 50 mm.")
+    with connect() as conn:
+        given = M.material(conn, replied, set())[0]
+    assert M.NEWEST_COUNTS in given and "80 mm, not 50 mm" in given
+
+
+def test_a_thank_you_during_the_writing_leaves_no_warning(replied):
+    read = tq.get(replied, *VISIBLE)
+    for n, body, warned in ((2, "Thank you, noted.", False), (3, "The lid is 80 mm.", True)):
+        _come(n, body)
+        with connect() as conn:
+            assert (F.KEPT in F.with_note(conn, read, [])) is warned
+
+
+@pytest.mark.parametrize("below, idle", [("", True), ("On Mon, 1 Dec 2026, Vendor wrote:<br>The pipe is 8 inch.", False), ("<table><tr><td>Pipe</td><td>8 inch</td></tr></table>", False),
+                                         ("Please delete the drain valve from the scope.", False), ("Galvanised pipe is prohibited.", False), ("Von: A<br>Gesendet: Montag<br>Betreff: Pipe<br>Take the bigger pipe.", False)])  # fmt: skip
+def test_what_stands_below_the_legal_notice_of_an_html_mail_is_read(below, idle):
+    from app.gmail_client import visible
+    from app.technical_query_mail import adds_nothing
+
+    body = visible("<div>Thank you.</div><div>Best regards,</div><div>Ali Person</div><div>This e-mail is confidential and intended only for the addressee.</div>"
+                   f"<div>Please notify the sender and delete it.</div><div>{below}</div>")  # fmt: skip
+    assert "\n\n" not in body and adds_nothing("RE: Pipe", body, [("Pipe", "Which pipe?")]) is idle

@@ -146,6 +146,69 @@ def test_of_two_versions_the_one_that_holds_the_text_is_read(plain, kept):
     assert "50 mm lid" in body and (body == plain) is kept
 
 
+@pytest.mark.parametrize("more", ["<table><tr><td>Lid A</td><td>80 mm</td></tr></table>", "<p>Only in red.</p>", "<p>Confirm 50 mm.</p>"])
+def test_what_only_the_html_version_says_is_not_lost(store, more):  # noqa: F811
+    same = "Please confirm the thickness of the invented lid is 50 mm as our drawing shows it, with kind regards"
+    mail = _read(_part("multipart/alternative", "", _part("text/plain", same), _part("text/html", f"<p>{same}</p>{more}")))
+    written = _material(_mail(f"{PRE}CFC-00901 Lid", {}, body=mail.body))
+    assert gmail_client.visible(more) in written and written.count(same) == 1
+
+
+def test_the_plain_version_stays_when_it_says_all_or_the_html_one_is_nearly_empty():
+    long = "Please confirm the thickness of the invented lid is 50 mm <https://x.example/a1b2c3?d=99>"
+    same = "<p>Please confirm the thickness of the invented lid is <a href='https://x.example/a1b2c3?d=99'>50 mm</a></p>"
+    for html, exact in ((same, True), ("<p>Please confirm the thickness now</p>", False)):
+        body = _read(_part("multipart/alternative", "", _part("text/plain", long), _part("text/html", html))).body
+        assert body.startswith(long) and (body == long) is exact
+
+
+@pytest.mark.parametrize("more", ["<table><tr><td>COMPANY Response</td><td>Scrap it</td></tr></table>", "<table><tr><td>COMPANY Decision</td><td>Scrap it</td></tr></table>",
+                                  "<table><tr><td>Lid A</td><td>80 mm</td></tr></table>", "<p>Scrap it</p>"])  # fmt: skip
+@pytest.mark.parametrize("title", ["COMPANY Response:", "COMPANY Evaluation:", "COMPANY Resolution:"])
+def test_what_only_the_html_version_says_never_opens_companys_answer(store, title, more):  # noqa: F811
+    lines = ["Please confirm the thickness of the invented lid is 50 mm as our drawing shows it.", "", title, "The purple lid is the one.", "", "The bolts are M20."]
+    html = "".join(f"<p>{x}</p>" for x in lines) + more
+    mail = _read(_part("multipart/alternative", "", _part("text/plain", "\n".join(lines)), _part("text/html", html)))
+    written = _material(_mail(f"{PRE}CFC-00901 Lid", {}, body=mail.body))
+    assert "purple" not in written and "Scrap it" not in written
+    assert "The bolts are M20." in written and "More stands in the formatted version" in written
+
+
+@pytest.mark.parametrize(("css", "cross"), [("", "<s>50</s>"), (".n{text-decoration:line-through}", "<span class=n>50</span>")])
+@pytest.mark.parametrize("title", ["COMPANY Response:", "COMPANY Reply:", "COMPANY Evaluation:"])
+def test_a_word_crossed_out_beside_companys_answer_does_not_open_it(store, title, css, cross):  # noqa: F811
+    plain = f"Use 50 40 mm for the invented lid of our drawing.\n\n{title}\nThe purple lid is accepted.\n\nOur bolts are M20."
+    html = f"<style>{css}</style>" + "".join(f"<p>{x}</p>" for x in plain.replace("50", cross, 1).split("\n") if x)
+    mail = _read(_part("multipart/alternative", "", _part("text/plain", plain), _part("text/html", html)))
+    written = _material(_mail(f"{PRE}CFC-00901 Lid", {}, body=mail.body))
+    assert "purple" not in written and "crossed out" in written and "Our bolts are M20." in written
+
+
+@pytest.mark.parametrize("same", ["Please confirm the thickness of the invented lid is 50 mm as our drawing shows it.",
+                                  "Please find below the COMPANY response to our earlier invented query on the lid:"])  # fmt: skip
+def test_a_form_title_that_begins_like_an_address_line_is_not_one(same):
+    html = f"<p>{same}</p><table><tr><td>{'Lid' if 'COMPANY' in same else 'To be completed by COMPANY:'}</td><td>Scrap it</td></tr></table>"
+    body = _read(_part("multipart/alternative", "", _part("text/plain", same), _part("text/html", html))).body
+    assert "Scrap" not in body and "More stands" in body
+
+
+def test_a_link_of_the_plain_version_stays_when_the_html_one_holds_a_table():
+    plain = "Please confirm the thickness of the invented lid. See drawing here <https://x.example/DWG-77>"
+    html = "<p>Please confirm the thickness of the invented lid. See drawing <a href='https://x.example/DWG-77'>here</a></p><table><tr><td>Lid A</td><td>80 mm</td></tr></table>"
+    body = _read(_part("multipart/alternative", "", _part("text/plain", plain), _part("text/html", html))).body
+    assert body == f"{plain}\n\n[Only in the formatted version of this e-mail:]\nLid A | 80 mm"
+
+
+@pytest.mark.parametrize("rule", ["p.n{text-decoration:line-through}", ".n{text-decoration:line-through} .n{text-decoration:none}"])
+def test_a_style_class_that_does_not_cross_this_word_out_is_not_said(rule):
+    assert gmail_client.visible(f"<style>{rule}</style><span class=n>50</span> mm") == "50 mm"
+
+
+def test_words_crossed_out_by_a_style_class_are_said():
+    html = "<html><head><STYLE>p.a, span.Old {color:red; text-decoration: line-through}\n.b{color:blue}</STYLE></head><p>Use <span class='x old'>50</span> <span class=b>40</span> mm</p>"
+    assert gmail_client.visible(html) == "Use [crossed out: 50] 40 mm"
+
+
 def test_crossed_out_words_powers_and_cells_of_an_html_mail():
     html = ("<p>Use <s>50</s> 40 mm, not <span style='text-decoration:line-through'>30</span>; 5x10<sup>6</sup> on 3 m<sup>2</sup></p>"
             "<table><tr><td>Lid A<td>10</tr><tr><td><p>Lid B</p></td><td></td><td><p>20</p></td></tr></table><p>End")  # fmt: skip
