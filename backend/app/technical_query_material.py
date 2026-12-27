@@ -198,6 +198,10 @@ def _messages(conn, query_id: str, held: frozenset[str] = frozenset()) -> tuple[
 _OLDER = 400
 
 
+#: Said when there are several e-mails: "Correction: the lid is 80 mm, not 50 mm" asks nothing, so it stands in no question (28 Dec 2026).
+NEWEST_COUNTS = "(The query has several e-mails: where two of them differ, the newest counts, also when it only corrects or withdraws something.)"
+
+
 def _newest_whole(texts: list[str], limit: int) -> list[str]:
     """The e-mails, oldest first, in `limit` characters: the newest are whole as far as there is room, since a later one corrects an
     earlier one (28 Dec 2026: the cut took the end, so the newest fell out). Each cut is said where it was made."""
@@ -412,6 +416,8 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
 
     if len(mails_given) > 1:
         notes.insert(0, "(These attachments came with different e-mails: where two of them differ, the one of the later e-mail is the newer.)")
+    if len(given_mail) > 1:
+        notes.insert(0, NEWEST_COUNTS)
     if not held_mail and (n := len(technical_query_unread.sketches(conn, query_id))):
         notes.append(f"({n} picture(s) in the text of the e-mails were not read; they may be sketches.)")
     if held_mail:  # counted apart, never as "you may not read them"

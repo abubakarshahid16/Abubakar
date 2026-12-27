@@ -319,10 +319,111 @@ _REMINDER_WORDS = frozenset(
     "expect expected look looking forward attention action needful do revert back further delay".split()
 )
 _QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
+#: "Reminder 2", "2nd reminder" in a subject.
+_COUNTED = re.compile(r"\b(?:\d{1,2}(?:st|nd|rd|th)\s+)?reminder\b(?:\s*(?:no\.?\s*)?#?\d{1,2}\b)?", re.IGNORECASE)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_][\w-]*", text.casefold())  # of any language: words that are not known here are never "no words"
 
 
 def _reminds(line: str) -> bool:
-    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
+    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in _words(line))
+
+
+def _plain(text: str | None) -> str:
+    return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
+
+
+def _own_words(text: str, said: str) -> str:
+    """A mail without what it quotes from the mails before it (`said`, their `_plain` texts)."""
+    own = [p for p in re.split(r"\n\s*\n", text.replace("\r", "")) if _plain(p) not in said]
+    return "\n\n".join("\n".join(x for x in p.splitlines() if _plain(x) not in said or (len(_plain(x)) < QUOTED_LINE and not x.lstrip().startswith(">"))) for p in own)
+
+
+#: THE SENTENCES of a thank-you or a reminder, whole. Loose words do not do: "await", "our" and "clarification" are in every reminder, and in "Please await
+#: our further clarification", which asks COMPANY to wait. "OK" is none: it can be the answer to a question of ours.
+_ANSWER = r"(?:reply|response|answer|feedback|comments|clarification|e-?mail)"
+_SOON = r"(?: (?:urgently|soonest|asap|soon|immediately|at (?:the|your) earliest(?: convenience)?|as soon as possible|at the soonest))?"
+_THIS = r"(?: (?:to|on|for|of|regarding) (?:(?:the|this|our|your|above|below|subject|mentioned|same|abovementioned|pending) ){0,4}(?:query|tq|cfc|subject|matter|e-?mail|NUMBER|(?:tq|cfc|query) NUMBER))?"
+_IDLE = re.compile(
+    r"(?:(?:many |very many )?thank(?:s| you)(?: (?:very|so) much| a lot)?(?: (?:and|&) noted)?(?: for (?:your|the) (?:(?:prompt|quick|kind|early) )?(?:ANSWER|support|update))?"
+    r"|(?:well |duly )?(?:noted|received|acknowledged)(?: with (?:many )?thanks| and noted)?|dear (?:all|sir|sirs|madam|team|sir madam)|good (?:morning|afternoon|evening|day)"
+    r"|(?:this is )?(?:a )?(?:(?:gentle|kind|friendly|second|third|final) )?reminderTHIS|(?:please )?(?:consider|treat) this as (?:a )?(?:(?:gentle|kind|friendly) )?reminder"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:expedite|provide|send|give|advise|share)(?: us)? (?:your|the)(?: (?:early|urgent|prompt|pending))? ANSWERTHISSOON"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:expedite|respond|reply)THISSOON"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:advise|update|provide|share|let us know)(?: us)?(?: on| about)? the (?:current |latest )?statusTHISSOON"
+    r"|we are (?:still )?(?:awaiting|waiting for|looking forward to)(?: your| the)(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON|(?:still )?(?:awaiting|waiting for|looking forward to) your(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON"
+    r"|your (?:(?:early|urgent|prompt|kind) ){0,2}ANSWERTHIS (?:is|will be|would be) (?:(?:still|highly|much|very) )?(?:awaited|appreciated|requested|required|pending))"
+    .replace("ANSWER", _ANSWER).replace("THIS", _THIS).replace("SOON", _SOON))  # fmt: skip
+#: Only these sign-offs are followed by a name; under "Thank you." the message itself may go on.
+_REGARDS = re.compile(r"^(?!.*\d)[\w ,&]{0,20}\b(?:regards|sincerely|faithfully|cheers|wishes)\s*[,.!]?$", re.IGNORECASE)
+_NAMED = re.compile(r"^(?=.*[A-Z][a-z])(?:(?:[A-Z][a-z]+|[A-Z]{1,4})(?![A-Za-z])[.,&|]?[ -]*){1,6}$")  # not a line in capitals: "LID IS GREEN"
+_CONTACT = re.compile(r"^(?:(?:tel|phone|mobile|mob|fax|cell|e-?mail|web|t|m|e)\b\s*[.:]?\s*)?(?:\+?[\d ()./-]{7,24}|[\w.+-]+@[\w.-]+|www\.[\w./-]+)$", re.IGNORECASE)
+_HELLO = re.compile(r"^(?:dear|hi|hello)(?: [^\W\d_]+\.?){1,4}\s*[,:]$", re.IGNORECASE)
+
+
+_OF_THE_NOTICE = re.compile(r"\b(?:sender|recipient|addressee|this (?:e-?mail|message|communication))\b", re.IGNORECASE)
+_WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
+#: The head of a mail as Outlook quotes it: from, a day, a subject, one below the other.
+_QUOTED_HEAD = re.compile(r"(?ims)^(?:-{2,}\s*original message\s*-{2,}\s*|_{5,}\s*)?from:[^\n]+\n(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?(?:sent|date):)(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?subject:)(?:(?:sent|date|to|cc|subject|importance):[^\n]*(?:\n|\Z)){2,6}")
+
+
+def _own_number(word: str, known: frozenset[str] | set[str]) -> bool:
+    """The number of this very query ("CFC-00911" of "ABC-CFC-00911"): another one points somewhere."""
+    return bool(_QUERY_NUMBER.fullmatch(word)) and any(k == word or k.endswith("-" + word) for k in known)
+
+
+def _only_thanks_or_reminds(line: str, numbers: frozenset[str]) -> bool:
+    for sentence in re.split(r"[.!?;,\u061f]+(?=\s|$)", line):
+        words = ["NUMBER" if _own_number(w, numbers) else w for w in _words(sentence)]
+        if words and not _IDLE.fullmatch(" ".join(words)):
+            return False
+    return not re.search(r"[^\W\d_a-zA-Z]", line)
+
+
+def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str | None, str | None]]) -> bool:
+    """A thank-you or a reminder. Every line of it is looked at and none is dropped unsaid: its own words only thank or ask for the answer; under a
+    sign-off stand a name and how to reach it; what it quotes stands in a mail `before` it (subject, body): marked with ">", or a whole mail under its
+    head. Anything else, also a line below a quotation, says that it may bring something: a needless new reply costs AI time, a correction taken for a
+    thank-you would be lost."""
+    text = "\n".join(x.strip() for x in str(body or "").replace("\r", "").splitlines())
+    if not _words(text):
+        return False  # nothing was read of it: that is not the same as nothing said
+    named = frozenset(w for was, _b in before for w in _words(was or ""))
+    if not all(w in named or w in _SUBJECT_WORDS for w in _words(_COUNTED.sub(" ", subject or ""))):
+        return False
+    earlier = [_words_of(b or "") for _s, b in before]
+    if head := _QUOTED_HEAD.search(text):
+        if _words_of(text[head.end():]) not in [x for x in earlier if x]:
+            return False
+        text = text[: head.start()]
+    quoted = signed = notice = False
+    for line in text.splitlines():
+        # the legal notice under the name, line by line: a mail read from its HTML has no blank line that would end it
+        notice = signed and not re.search(r"\d", line) and bool(_NOTICE.search(line) or (notice and _OF_THE_NOTICE.search(line)))
+        if notice or not _words(line):
+            continue
+        if line.startswith(">"):
+            quoted = True
+            own = _words_of(line)
+            if not _WROTE.match(line.lstrip("> ")) and not any(f" {own} " in f" {x} " for x in earlier):
+                return False
+        elif quoted:
+            return False
+        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (signed and (_NAMED.match(line) or _CONTACT.match(line)))):
+            if not _REGARDS.match(line) or not all(w in _SIGNED for w in _words(line)):
+                return False
+        signed = signed or bool(_REGARDS.match(line))
+    return True
+
+
+_SUBJECT_WORDS = frozenset("re fw fwd aw urgent gentle kind friendly reminder tq cfc query".split())
+_SIGNED = frozenset("thanks many thank you and with best kind warm regards yours sincerely faithfully cheers wishes".split())
+
+
+def _words_of(text: str) -> str:
+    return " ".join(_words(re.sub(r"(?m)^[\s>|]+", "", text)))
 
 
 #: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
@@ -334,19 +435,15 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
     only repeats what stands already adds nothing."""
     from .technical_query_company_words import mail
 
-    def plain(text: str | None) -> str:
-        return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
-
     parts, said = [question] if question else [], ""
     for m in messages:
         if m is not first and m.get("is_inbound", 1) and m.get("provider") != "library":
             # what it quotes is taken out first: a quoted "Question:" line, or its length, would hide the new question
-            own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
-            own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
-            more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
+            own = _own_words(mail(m.get("body")), said)
+            more = email_question(own, boilerplate(m.get("mailbox_id")))
             if not all(_reminds(line) for line in more.splitlines()):
                 parts.append((f"{LATER}\n" if parts else "") + more)
-        said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
+        said += " " + _plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
 
 
