@@ -736,78 +736,14 @@ def test_s25_all_points_of_both_stay_and_a_hazard_comes_first():
     assert len(points) == 12 and cut == 0 and [p["effect"] for p in points[:6]] == ["unsafe"] * 6
 
 
-TOO_MUCH = {"effect": "asks too much", "asks": "less", "about": "asked", "decision": "D1", "better": "Plan 11 for small pumps", "covers": "the rule names large pumps only, this one is small"}
-
-
-@pytest.mark.parametrize("effect", ["asks too much", "wrong"])
-def test_s26_a_point_that_asks_less_and_shows_its_page_and_scope_goes_back(library, on, effect):
-    run = sessions(full(choice()), json.dumps([point(**{**TOO_MUCH, "effect": effect})]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
+def test_s26_a_point_that_only_asks_less_stays_with_the_engineer(library, on):
+    # sent back it brought no better letter in the test of 27 Dec 2026, and a hazard could leave the letter with the requirement that fell
+    run = sessions(full(choice()), json.dumps([point(effect="asks too much", asks="less", about="asked", decision="D1", better="Plan 11 for small pumps")]))
     made = draft(*library, run)
-    assert R.EASES in run.seen[2]["task"] and "Plan 11 is accepted" in made["result"]["answer"]
-    assert any("Plan 11 for small pumps" in x and "written again" in x for x in notes_of(made)) and held(made)
-    assert not any("not changed for this" in x or "later contract paper" in x for x in notes_of(made))
-
-
-@pytest.mark.parametrize("more", [{"covers": ""}, {"quote": "Nothing of this kind stands on the page at all."}, {"about": "beside"}, {"scope_page": 99}, {"effect": "unsafe"}])
-def test_s26_without_its_page_or_scope_or_on_safety_it_stays_with_the_engineer(library, on, more):
-    run = sessions(full(choice()), json.dumps([point(**{**TOO_MUCH, **more})]))
-    made = draft(*library, run)
-    assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x for x in notes_of(made))
-
-
-@pytest.mark.parametrize("beside", [point(decision="D1"), point(decision=""), point(decision="D1", effect="incomplete")])
-def test_s26_a_point_that_asks_less_never_costs_the_letter_the_others_bring(library, on, beside):
-    # the same decision is called unsafe or asks more too: the easier answer stays with the engineer, the writer hears only of the other one
-    run = sessions(full(choice()), json.dumps([point(**TOO_MUCH), beside]), full(choice(), notes="- Corrected note."))
-    made = draft(*library, run)
-    assert R.EASES not in run.seen[2]["task"] and "Plan 11 for small pumps." not in run.seen[2]["task"].split("THE POINTS:")[1].split("YOUR REPLY:")[0]
-    assert any("Corrected note." in x for x in notes_of(made)) and any("Better: Plan 11 for small pumps" in x for x in notes_of(made)) and held(made)
-
-
-def test_s26_an_unsafe_point_on_another_decision_does_not_stand_in_the_way(library, on):
-    vent = choice(id="D2", question="Is a vent needed?", readings=[{"says": "a vent of 50 mm", "asks": "more"}])
-    run = sessions(full(choice(), vent), json.dumps([point(**TOO_MUCH), point(**VENT, decision="D2")]), full(choice(used=2), vent, evaluation="Plan 11 is accepted [S1]."))
-    made = draft(*library, run)
-    assert R.EASES in run.seen[2]["task"] and "Plan 11 is accepted" in made["result"]["answer"] and held(made)
-
-
-def test_s26_a_hazard_or_a_decision_the_list_lacks_never_gets_the_easier_reading_this_way(library, on):
-    for first, more in ((choice(asked="hazard"), {}), (choice(), {"decision": ""}), (choice(), {"decision": "D7"})):
-        run = sessions(full(first), json.dumps([point(**{**TOO_MUCH, **more})]))
-        made = draft(*library, run)
-        assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x for x in notes_of(made)) and held(made)
-
-
-def test_s26_what_falls_together_with_an_eased_requirement_is_shown_and_holds(library, on):
-    gas = "Hydrogen sulphide can be released, so the pump room has gas detection at its air inlet [S1]."
-    for part in ("evaluation", "order"):
-        first = full(choice(), evaluation=f"Plan 53B is required [S1]. {gas}") if part == "evaluation" else full(choice()).replace("\n\nNotes for", f"\n- {gas}\n\nNotes for", 1)
-        run = sessions(first, json.dumps([point(**TOO_MUCH)]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
-        made = draft(*library, run)
-        assert gas in first
-        assert any(R.EASED_AWAY in x and "gas detection" in x for x in notes_of(made)) and held(made), part
-
-
-def test_s26_each_sentence_that_changed_is_named():
-    one = "Company evaluation\nThe room stands 15 m away and has H2S detection [S1].\n\nResolution / instruction\nThe CONTRACTOR shall move it [S1].\n\nSources\n[]"
-    assert D._no_longer(one, one) == []
-    assert D._no_longer(one, one.replace("stands 15 m away and has H2S detection", "has H2S detection as before")) and "15 m" in D._no_longer(one, one.replace("15 m", "10 m"))[0]
-    assert "H2S detection" in D._no_longer(one, one.replace(" and has H2S detection", ""))[0]
+    assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x and "not changed for this" in x for x in notes_of(made))
 
 
 def test_s25_a_reading_that_failed_holds_beside_the_chooser_too(library, both, monkeypatch):
     monkeypatch.setattr(D, "_chosen", lambda *a, **kw: ({"hold": [], "beside": [], "left": [], "decided": frozenset(), "sources": {}, "back": [], "kept": [], "changed": []}, 1.0))
     made = draft(*library, two(full(choice()), None, "[]"))
     assert held(made) and any(R.HALF_READ in x for x in notes_of(made))
-
-
-@pytest.mark.parametrize("was, now", [
-    ("The room keeps fire and gas detection [S1].", "The room keeps fire detection [S1]."), ("The outlet shall not be isolated [S1].", "The outlet shall be isolated [S1]."),
-    ("No hot work near the pump room [S1].", ""), ("The pressure stays < 5 bar [S1].", "The pressure stays > 5 bar [S1]."), ("ESD acts at 10 bar [S1].", "ESD acts at 12 bar [S1].")])  # fmt: skip
-def test_s26_the_shortest_word_that_went_is_named(library, on, was, now):
-    kept = "Fire and gas detection does not change what may be isolated [S1]."
-    run = sessions(full(choice(), evaluation=f"Plan 53B is required [S1]. {kept} {was}"), json.dumps([point(**TOO_MUCH)]),
-                   full(choice(used=2), evaluation=f"Plan 11 is accepted [S1]. {kept} {now}"))
-    made = draft(*library, run)
-    named = [x for x in notes_of(made) if R.EASED_AWAY in x]
-    assert held(made) and any(was.split(" [")[0] in x for x in named) and not any("does not change what" in x for x in named)
