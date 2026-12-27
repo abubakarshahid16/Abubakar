@@ -353,7 +353,7 @@ def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypat
     assert H.why(_row("superseded", [put])) == "look at the size"  # a person's own words first
 
 
-IDLE = ["Thank you, noted.", "Well received, thank you.\n\nBest regards,\nA Person\n\nThis e-mail is confidential and intended only for the addressee.\nPlease delete it.",
+IDLE = ["Thank you, noted.", "Well received, thank you.\n\nBest regards,\nA Person\n\nThis e-mail is confidential and intended only for the addressee.\nPlease notify the sender and delete it.",
         "Reminder\n\nYour early reply to our TQ is highly appreciated.", "Please provide your response to CFC-00911 at the earliest.", "Kindly expedite your response.", "Dear Sir,\n\nGentle reminder, we are still awaiting your reply to CFC-00911.\n\nBest regards,\nA Person\nVendor Works Ltd",
         "Can you please advise the status?", "Dear Mr Person,\nThanks and regards\n\nA Person\nLead Engineer\nTel: +00 123 456 789\na@vendor.example", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?",
         "Noted, thank you.\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\nWhich pipe?"]  # fmt: skip
