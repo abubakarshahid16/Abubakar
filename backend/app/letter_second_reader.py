@@ -148,6 +148,12 @@ def steps_gone(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return [x[:-1] for x in _no_longer_asked(asked, [*letter_reply_checks.steps(after), *after["decide"]])]
 
 
+def owed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What the next writing has to be compared with again: each step that no note of this one names. A choice that asks it answers for this version,
+    but the one after would not know of it."""
+    return steps_gone(before, {**after, "decide": []})
+
+
 def first_writing(before: dict[str, Any], after: dict[str, Any]) -> str:
     """The first letter to read beside the second: before it every sentence that is not the same in both, behind it the choices it left to a person."""
     now = letter_reply_checks.steps(after)

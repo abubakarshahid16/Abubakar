@@ -678,6 +678,19 @@ def test_a_refusal_passed_on_to_the_next_letter_is_not_called_unproven(ai):
     assert "a draft, not sent:" in ai[0][-1][1] and "Not proven" not in ai[0][-1][1]
 
 
+def test_a_lost_step_is_handed_to_the_writer_of_the_next_letter_on_the_matter(ai):
+    _paper("o14", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(notes=["Before this letter goes: The fee in paragraph 3 is a guess."])]
+    _write()
+    ai[0].clear()
+    ai[1][:] = [_said(notes=[])]
+    _write(remark="Shorter.")
+    ai[0].clear()
+    _write(next(r for r in api._list(ALL())["rows"] if r["side"] == "out")["letter"])
+    assert f"- {letter_reply.STEP_LOST}The fee in paragraph 3 is a guess." in ai[0][-1][1]
+
+
 def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
     row = {"document_id": None, "with_question": False, "replies": [], "log_status": None, "in_log": True}
     ours = {**row, "letter": "o1", "reference": "OUR-1", "side": letters.OUT, "state": letters.WRITTEN}
@@ -1391,6 +1404,25 @@ def test_a_step_that_was_dropped_is_said_again_by_the_versions_after_until_one_i
     letter_reply.approve(_row_now(), text["version"], True, None)
     ai[0].clear()
     assert not any(f.startswith(letter_reply.STEP_LOST) for f in _write(remark="Again.")["text"]["faults"])
+
+
+CHOICE = "Has the bank answered? If not, hold it until the bank has answered."
+
+
+@pytest.mark.parametrize("read_twice", [False, True])
+def test_a_step_that_moved_into_a_choice_is_still_known_the_version_after(ai, request, read_twice):
+    if read_twice:
+        request.getfixturevalue("second")
+    moved = _said(notes=[], decide=[CHOICE])
+    ai[1][:] = [_said(notes=[STEP]), json.dumps([_point()]), moved] if read_twice else [_said(notes=[STEP])]
+    _write()
+    if not read_twice:
+        ai[0].clear()
+        ai[1][:] = [moved]
+        assert not any(f.startswith(letter_reply.STEP_LOST) for f in _write(remark="Shorter.")["text"]["faults"])  # a choice asks it
+    ai[0].clear()
+    ai[1][:] = [_said(notes=[]), "[]"]
+    assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in _write(remark="Again.")["text"]["faults"])
 
 
 def test_a_step_replaced_by_one_much_like_it_is_listed_with_the_first_writing(ai, second):
