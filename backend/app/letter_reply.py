@@ -357,7 +357,7 @@ def _write(job: Job) -> dict[str, Any]:
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
         technical_query_direct.FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
-        around, ALONE.format(pages=pages) if names_one else "", f"{whose} ({row['reference']}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
+        around, ALONE.format(pages=pages) if names_one else "", f"{whose} ({row['reference']}; document_id {job.document_id}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
 
     def heard(_requests: int, _calls: int) -> None:
         global _pages

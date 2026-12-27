@@ -881,15 +881,17 @@ _CV = "Please approve the engineer whose CV is attached to this letter for your 
     (_CV, "d16", "the engineer whose CV is attached to this letter", 3),  # the answer rests on the paper that is not held
     (_CV, "d16", "We also ask for a meeting every month with your team", 2),  # another matter of the same letter
     (_CV, "contract", "shall send the pump data sheets before the order is placed", 2),  # a clause names no missing paper
+    (_CV, "form", "the form attached to this contract shall be used for every request", 2),  # an attachment of another paper
     (_CV, "d16", "the engineer whose record is attached to this letter", 2),  # words that do not stand there
     ("Please approve the engineer whose CV we show here for your review.", "d16", "the engineer whose CV we show here for your review", 2),
 ])  # fmt: skip
 def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_held(ai, second, body, document_id, quote, sessions):
+    _paper("form", "Invented Schedule C.pdf", "3.2 The form attached to this contract shall be used for every request.")
     _paper("d16", f"{MINE}00016.pdf", _in("00016", "ENGINEER", body))
     letters.read_files()
     ai[1][:] = [_said(), json.dumps([_point(effect="too firm", document_id=document_id, quote=quote)]), _said()]
     faults = _write(f"{MINE}16")["text"]["faults"]
-    assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions
+    assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
 @pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2)])
