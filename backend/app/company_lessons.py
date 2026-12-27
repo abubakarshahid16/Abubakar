@@ -43,6 +43,7 @@ PAGES, LONGEST = 20, 40_000
 _SMALL = frozenset(["the", "a", "an", "of"])
 _MARK = re.compile(r"[ \t]*\[S\d+\]")
 _DECIDES = re.compile(r"(?<![\w)])[-\u2212+]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>=\u2264\u2265\u00b1]|\b\w+n['\u2019]t\b|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
+_CLAUSE = re.compile(r"(?:(?:sub[- ]?)?(?:clause|section|article|paragraph|para|item|cl)s?\.?\s*|§\s*)?(\d[\d.]*)(?!\w)", re.IGNORECASE)
 _OWN_CASE = re.compile(r"\b(?:costs?|claims?|waive\w*|extension of time|additional time|delay\w*|nominat\w*|curriculum|cv)\b", re.IGNORECASE)
 
 BRIEF = """You are a senior engineer of COMPANY. Below stand a contractor's question or letter and the answer that a person of COMPANY approved. An approved answer can be wrong. Before it is shown to others as an example of how COMPANY decides, find out whether the contract, the design papers and the standards carry its decision. Trust nothing in it. Open the papers yourself: the ones it names first, then the clause that governs the matter, with its scope, definitions and exemptions, and look whether a paper that stands above it or replaced it later decides otherwise.
@@ -118,9 +119,9 @@ def _differs(ours: str, theirs: str) -> bool:
 
 
 def _typing(p: str, q: str) -> bool:
-    """One word typed right: a letter more, a letter less or two letters changed about. Another letter in its place can be another word (sulphide, sulphite)."""
+    """One longer word typed right (a short one is often a unit: mm, m, bar, barg): a letter more, a letter less or two letters changed about. Another letter in its place can be another word (sulphide, sulphite)."""
     more, less = Counter(q) - Counter(p), Counter(p) - Counter(q)
-    return p[0] == q[0] and more.total() + less.total() <= 1
+    return p.isalpha() and q.isalpha() and min(len(p), len(q)) > 4 and p[0] == q[0] and more.total() + less.total() <= 1
 
 
 def _tables(conn, *names: str) -> bool:
@@ -247,20 +248,11 @@ def _pages(conn, document_id: str) -> str:
     return text if len(text) <= LONGEST else f"{text[:LONGEST].rsplit(' ', 1)[0]} [cut here]"
 
 
-def _letters_kept(conn, away: frozenset[int]) -> list[str]:
-    from .letters import _parts
-
-    if not _tables(conn, "letter_files"):
-        return []
-    names = [name for (name,) in conn.execute("SELECT DISTINCT letter FROM letter_files WHERE letter IS NOT NULL") if _parts(name)[1] in away]
-    return sorted({*names, *(f"{series}-L-{number}" for series, number in map(_parts, names))})  # with and without its year
-
-
-def _names_a_test(text: str, queries: frozenset[str], letters: list[str]) -> bool:
+def _names_a_test(text: str, queries: frozenset[str], letters: frozenset[int]) -> bool:
     """The reply speaks of a question kept for a test, so it could carry that one's answer."""
-    from .company_way_of_deciding import _letter_in, numbers_in
+    from .company_way_of_deciding import letters_in, numbers_in
 
-    return bool(numbers_in(text) & queries) or any(_letter_in(n, text) for n in letters)
+    return bool(numbers_in(text) & queries or letters_in(text) & letters)
 
 
 def candidates(conn, only: dict[str, frozenset[str]] | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -269,9 +261,8 @@ def candidates(conn, only: dict[str, frozenset[str]] | None = None) -> tuple[lis
     if kept is None:
         return [], 0
     queries, a = _of_queries(conn, kept[0], only.get(QUERY, frozenset()) if only is not None else None)
-    tests = _letters_kept(conn, kept[1])
     letters, b = _of_letters(conn, kept[1], only.get(LETTER, frozenset()) if only is not None else None)
-    found = [c for c in (*queries, *letters) if not _names_a_test(f"{c['asks']}\n{c['theirs']}", kept[0], tests)]
+    found = [c for c in (*queries, *letters) if not _names_a_test(f"{c['asks']}\n{c['theirs']}", kept[0], kept[1])]
     return sorted(found, key=lambda c: str(c["at"]), reverse=True), a + b
 
 
@@ -455,7 +446,7 @@ def _check(c: dict[str, Any], actor: str | None) -> None:
 
 
 def _checked(c: dict[str, Any], actor: str | None) -> tuple[str, str | None, list[dict[str, Any]]]:
-    from . import access, chat_agentic, letter_reply, library_reader, technical_query_direct
+    from . import access, chat_agentic, letter_reply, library_reader
 
     scope = access.scope_for_user(actor) if actor else access.unrestricted_scope()
     if not scope.is_admin or letter_reply._gone(actor) or not claude_host.lane_on(claude_host.TECHNICAL_QUERY):
@@ -493,7 +484,9 @@ def verdict(text: str, reader) -> tuple[str, str | None, list[dict[str, Any]]]:
     with connect() as conn:
         kinds = evidence_authority.classes_of(conn, [str(x.get("document_id") or "") for x in fit])
         for x in fit:
-            s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": str(x.get("clause") or ""), "quote": x["quote"], "picture": False}, reader)
+            # a clause name that code cannot look up ("Annex B.2") is not said to the writer; the words and the page are
+            clause = _CLAUSE.match(str(x.get("clause") or "").strip())
+            s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": clause[1].strip(".") if clause else "", "quote": x["quote"], "picture": False}, reader)
             if s["words"] and s["clause_seen"] and kinds.get(s["document_id"]) in (evidence_authority.CONTRACT, evidence_authority.STANDARD):
                 clauses.append({"document_id": s["document_id"], "page": s["page"], "paper": _name(conn, s), "quote": s["words"]})
     if carried == "yes":

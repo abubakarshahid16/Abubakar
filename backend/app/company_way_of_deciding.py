@@ -65,6 +65,14 @@ def numbers_in(text: str) -> frozenset[str]:
     return frozenset(f"{m.group(1).upper()}-{int(n)}" for m in _NUMBERS.finditer(text) for n in re.findall(r"\d+", m.group(2)))
 
 
+#: "XYZ-AB-L-0014-31", "LTR-14", "letter no. 14", "letters 8 and 14": whoever wrote it, for a guard that would rather leave an example out.
+_LETTERS = re.compile(r"(?<![^\W\d_])(?:L|LTR|letter)s?[\W_]{0,3}(?:(?:no|nr|num|number|ref|reference)s?[\W_]{0,3})?(\d+(?:\s?(?:,|and|&|/|to|or)\s?(?:and\s)?\d+)*)", re.IGNORECASE)
+
+
+def letters_in(text: str) -> frozenset[int]:
+    return frozenset(int(n) for m in _LETTERS.finditer(text) for n in re.findall(r"\d+", m[1]))
+
+
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """A line written twice in the file: nobody knows which one counts."""
     if len(dict(pairs)) != len(pairs):
@@ -164,7 +172,10 @@ def _letter_in(name: str, text: str) -> bool:
 
 
 def _speaks_of(text: str, names: frozenset[str]) -> bool:
-    return bool(numbers_in(text) & names) or any(_letter_in(n, text) for n in names if not numbers_in(n))
+    """One of these queries or letters is named in the text."""
+    from .letters import _parts
+
+    return bool(numbers_in(text) & names or letters_in(text) & {_parts(n)[1] for n in names if not numbers_in(n)})
 
 
 def named_in(text: str, given: frozenset[str], known: str) -> str | None:

@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from app import access, claude_session, db
 from app import company_lessons as L
 from app import company_way_of_deciding as W
-from app import letters
 from app import technical_query_remark as remarks
 from app.config import settings
 from app.main import app
@@ -147,7 +146,7 @@ def test_the_app_does_not_learn_from_itself_or_from_a_typing_correction():
     assert got["lessons"] == [] and got["unchanged"] == 2
 
 
-@pytest.mark.parametrize(("was", "now"), [("5 mm", "6 mm"), ("is accepted", "is not accepted"), ("COMPANY shall", "CONTRACTOR shall"), ("before the test", "after the test"), ("acceptable", "unacceptable"), ("minimum", "maximum"), ("should be", "shouldn't be"), ("sulphide", "sulphite"), ("-29 C", "29 C"), ("≤ 5 mm", "≥ 5 mm")])
+@pytest.mark.parametrize(("was", "now"), [("5 mm", "6 mm"), ("is accepted", "is not accepted"), ("COMPANY shall", "CONTRACTOR shall"), ("before the test", "after the test"), ("acceptable", "unacceptable"), ("minimum", "maximum"), ("should be", "shouldn't be"), ("sulphide", "sulphite"), ("-29 C", "29 C"), ("≤ 5 mm", "≥ 5 mm"), ("5 mm", "5 m"), ("5 bar", "5 barg"), ("316 steel", "316L steel")])
 def test_one_word_can_be_another_decision(was, now):
     text = "For this one pump and for the other pump that stands beside it in the same shed near the long road, {}, as the invented seal paper of the vendor says in its own table of the seals."
     assert L._differs(text.format(was), text.format(now)) and not L._differs(text.format(was), text.format(was).replace("vendor", "vendors").replace("the seals", "seals"))
@@ -217,9 +216,8 @@ def test_a_reply_that_names_a_test_question_or_the_writers_own_teaches_nothing_t
     query(drafts=((OURS, "claude"), (f"{THEIRS} As decided under CFC-0077.", None)))
     query("502", qid="q502", drafts=((OURS, "claude"), (f"{THEIRS} See also CFC No. 503.", None)))
     query("504", qid="q504", drafts=((OURS, "claude"), (f"{THEIRS} See XYZ-AB-PKG9-L-0008.", None)))
-    with db.connect() as conn:
-        conn.executescript(letters._SCHEMA)
-        conn.execute("INSERT INTO letter_files(document_id,letter,facts,reader,read_at) VALUES ('note','XYZ-AB-PKG9-L-8-31','{}',1,'x')")
+    query("505", qid="q505", drafts=((OURS, "claude"), (f"{THEIRS} See our letters 0005 and 0008.", None)))
+    query("506", qid="q506", drafts=((OURS, "claude"), (f"{THEIRS} See XYZ-AB-PKG9-LTR-0008-31.", None)))
     (found,) = L.shown(ALL())["lessons"]
     says(monkeypatch)
     L.change(L.QUERY, "q502", 2, "use", ALL())
@@ -228,10 +226,22 @@ def test_a_reply_that_names_a_test_question_or_the_writers_own_teaches_nothing_t
     assert found["name"] == "CFC-502" and given()[1] == {"CFC-502"} and given(own="CFC-503")[1] == frozenset()
 
 
-def test_a_clause_number_that_is_not_there_is_for_a_person(monkeypatch):
+@pytest.mark.parametrize("clause", ["99.9", "Clause 99.9", "Sub-Clause 99.9 (a)"])
+def test_a_clause_number_that_is_not_there_is_for_a_person(monkeypatch, clause):
     query()
-    monkeypatch.setattr(claude_session, "run", lambda *a, **k: claude_session.Answer(text=json.dumps({"carried": "yes", "why": "x", "clauses": [{"document_id": "spec", "page": 1, "clause": "99.9", "quote": QUOTE}]}), ended=claude_session.FINISHED, model="claude-x"))
+    monkeypatch.setattr(claude_session, "run", lambda *a, **k: claude_session.Answer(text=json.dumps({"carried": "yes", "why": "x", "clauses": [{"document_id": "spec", "page": 1, "clause": clause, "quote": QUOTE}]}), ended=claude_session.FINISHED, model="claude-x"))
     assert press()["state"] == L.TO_CHECK and given()[1] == frozenset()
+
+
+def test_a_clause_name_the_app_cannot_look_up_is_not_said(monkeypatch):
+    query()
+    monkeypatch.setattr(claude_session, "run", lambda *a, **k: claude_session.Answer(text=json.dumps({"carried": "yes", "why": "x", "clauses": [{"document_id": "spec", "page": 1, "clause": "Annex B.2", "quote": QUOTE}]}), ended=claude_session.FINISHED, model="claude-x"))
+    assert press()["state"] == L.IN_USE and "B.2" not in given()[0]
+
+
+def test_a_letters_own_number_is_known_however_it_is_written():
+    own = frozenset({"XYZ-AB-PKG9-L-14-31"})
+    assert all(W._speaks_of(t, own) for t in ("See XYZ-AB-PKG9-L-0014.", "See LTR-14", "our letter no. 0014", "letters 3, 14")) and not W._speaks_of("L-141. The 14 mm, level 14, CFC-14", own)
 
 
 def test_the_earlier_decisions_keep_most_places():
@@ -310,7 +320,7 @@ def test_the_writer_of_a_query_gets_it_through_its_send_gate_and_it_proves_nothi
 
 
 def _letter(name, n, text, *, by_person=0, remark=None, approved=None, kind="reply", rests=("spec",)):
-    from app import letter_reply
+    from app import letter_reply, letters
 
     with db.connect() as conn:
         letters.ensure(conn) if hasattr(letters, "ensure") else None
