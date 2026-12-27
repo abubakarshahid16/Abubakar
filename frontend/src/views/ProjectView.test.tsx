@@ -38,11 +38,12 @@ it("the card leads to the view, and is not there for who may not open it", async
   }
 });
 
-it("the card is the picture where there is one, and a plain card where there is none; it always says what it is", async () => {
+it("the card is the picture where there is one, and a plain card where there is none; it holds only the name and the way in", async () => {
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:one", revokeObjectURL: () => undefined }));
   for (const has of [true, false]) {
     pictured = has; serve({}); const one = render(<Card onOpen={() => undefined} />);
-    expect(await screen.findByText("Concept picture, not the approved layout.")).toBeVisible(); await settle();
+    expect(await screen.findByRole("button", { name: "Open the 3D view" })).toBeVisible(); await settle();
+    expect(screen.queryByText(/approved layout/)).toBeNull(); // the view's own page says it (owner, 27 Dec 2026)
     expect(one.container.querySelector("img")?.getAttribute("src") ?? null).toBe(has ? "blob:one" : null);
     one.unmount();
   }
