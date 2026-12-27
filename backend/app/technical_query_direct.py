@@ -752,8 +752,8 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
             numbers = W.numbers_of(used)
             contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))
             record = W.bid_answers(conn, contracts)
-            questions = [f"{o['question']} {o['better']}" for o in points] or [_MARK.sub(" ", x) for x in parts["resolution"] if len(x) > 40]
-            answers, near = W.answers_naming(record, numbers), W.nearest(W.design_notes(conn, contracts), record, questions)
+            answers = W.answers_naming(record, numbers)
+            near = W.nearest(W.design_notes(conn, contracts), record, [f"{o['question']} {o['better']}" for o in points]) if points else []  # by the letter's orders it found nothing
         given = gate(frozenset(e["document_id"] for e in [*answers, *near]) & may_open)
         return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut, W.WRITER_CHARS if points else W.ALL_CHARS, [e for e in near if e["document_id"] in given])
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before

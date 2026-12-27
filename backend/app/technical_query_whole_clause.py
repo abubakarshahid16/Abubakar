@@ -184,7 +184,7 @@ def split_notes(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:
         return []
     by_no = dict(pages)
     own: dict[str, tuple[int, str]] = {}
-    for (no, name), after in zip(sheets, [*(s[0] for s in sheets[1:]), max(by_no) + 1], strict=True):
+    for (no, name), after in zip(sheets, [*(s[0] for s in sheets), max(by_no) + 1][1:], strict=True):
         body = [(line.strip(), p) for p in range(no + 1, after) for line in (by_no.get(p) or "").splitlines() if line.strip()]
         on: dict[str, set[int]] = {}
         for line, p in body:
@@ -195,12 +195,12 @@ def split_notes(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:
         end = next((n for n in range(a, b) if first_sheet is not None and lines[n][0] >= first_sheet), b)
         row, (sheet, body) = "\n".join(line for _no, line in lines[a:end])[:ANSWER_CHARS], own.get(name, (0, ""))
         if name not in out or len(row) > len(out[name]["row"]):
-            out[name] = {"page_start": lines[a][0], "page_end": lines[end - 1][0], "row": row, "own": body, "own_page": sheet, "text": f"{row}\n{body}".strip()}
+            out[name] = {"name": name, "page_start": lines[a][0], "page_end": lines[end - 1][0], "row": row, "own": body, "own_page": sheet, "text": f"{row}\n{body}".strip()}
     return list(out.values())
 
 
 def design_notes(conn, contracts: list[str]) -> list[dict[str, Any]]:
-    """The design notes of these contracts (`split_notes`); a note held in two files, once."""
+    """The design notes of these contracts (`split_notes`); of a note held in two files the one with its own pages."""
     if not contracts:
         return []
     base = str(conn.execute("PRAGMA database_list").fetchone()[2])
@@ -212,7 +212,8 @@ def design_notes(conn, contracts: list[str]) -> list[dict[str, Any]]:
             pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,))]
             seen = _NOTES[base, doc] = (tuple(stamp), split_notes(pages))
         for e in seen[1]:
-            known.setdefault(_squash(e["text"]), {"document_id": doc, **e})
+            if e["name"] not in known or (len(e["own"]), len(e["row"])) > (len(known[e["name"]]["own"]), len(known[e["name"]]["row"])):
+                known[e["name"]] = {"document_id": doc, **e}
     return list(known.values())
 
 
@@ -225,8 +226,9 @@ def nearest(notes: list[dict[str, Any]], answers: list[dict[str, Any]], question
     if notes:
         record = Record(notes)
         for e in record.found_for(asked, EACH, NEAREST // 2):
-            part = max((e["own"][n : n + NOTE_SHOWN] for n in range(0, max(1, len(e["own"])), NOTE_SHOWN)),
-                       key=lambda t: max((sum(record.weight(w) for w in set(_words(q)) & set(_words(t))) for q in asked), default=0))  # fmt: skip
+            at = max(range(0, max(1, len(e["own"])), NOTE_SHOWN // 3),
+                     key=lambda n: max((sum(record.weight(w) for w in set(_words(q)) & set(_words(e["own"][n : n + NOTE_SHOWN]))) for q in asked), default=0))  # fmt: skip
+            part = e["own"][e["own"].rfind("\n", 0, max(0, at - NOTE_SHOWN // 5)) + 1 : at + NOTE_SHOWN]  # some lines before it, from a line's beginning
             out.append(e | {"text": e["row"] + (f" [from its own pages, behind page {e['own_page']}:] {part}" if part else "")})
     return [*out, *(Record(answers).found_for(asked, EACH, NEAREST - len(out)) if answers else [])]
 

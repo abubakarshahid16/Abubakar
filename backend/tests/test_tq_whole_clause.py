@@ -204,6 +204,18 @@ def test_w7_a_design_note_is_kept_with_its_own_pages_and_found_by_its_subject():
     assert "DESIGN NOTES AND BID ANSWERS" in text and W.laid([], [], text, near=[first]) == ""
 
 
+def test_w7_a_list_without_own_pages_is_cut_too_and_each_note_is_kept_once(library, monkeypatch):
+    assert len(W.split_notes(NOTES[:1])) == 6 and W.split_notes(NOTES[:1])[2]["own"] == ""
+    with db.connect() as conn:
+        W._NOTES.clear()
+        docs = [r[0] for r in conn.execute("SELECT DISTINCT document_id FROM pages ORDER BY document_id")][:2]
+        given = iter([W.split_notes(NOTES[:1]), W.split_notes(NOTES)])
+        monkeypatch.setattr(W, "split_notes", lambda pages: next(given))
+        found = W.design_notes(conn, docs)
+    W._NOTES.clear()
+    assert len(docs) == 2 and len(found) == 6 and "is deleted" in next(n for n in found if n["name"] == "DN-0003")["own"]
+
+
 def test_w7_the_sessions_get_the_note_only_from_a_paper_the_person_may_open(library, whole, monkeypatch):
     rows = [{**n, "document_id": d} for d, n in zip(("spec", "secret"), W.split_notes(NOTES)[2:4], strict=True)]
     monkeypatch.setattr(W, "design_notes", lambda conn, contracts: rows)
