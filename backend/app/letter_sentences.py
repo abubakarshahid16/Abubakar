@@ -36,6 +36,8 @@ _KEEPS = re.compile(
 _LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|provided that|on condition|conditional|subject to|only (?:after|when|if)|not (?:before|until)|until|unless|before|must|shall|at least|minimum|no\b[^.;]{0,60}\b(?:may|can) be|(?:lower|less|later) than|no (?:change|order|approval|waiver)|own cost|bears?)\b", re.IGNORECASE)
 #: A line of fewer than three words, or without a small letter, is a head or a name and no sentence.
 _VERB = re.compile(r"\b[A-Za-z]\w*\W+\w+\W+[a-z]\w*|\bIt \w+ \w+")
+#: A place COMPANY fills in; "(COMPANY's letter 12)" is none.
+_TO_FILL = re.compile(r"\[\s*COMPANY\b|\(\s*COMPANY (?:to|has to|must)\b")
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: The small words on which a decision turns, in groups of one meaning. A sentence that has another set of them than its like decides something else.
 _TURNS = {
@@ -43,7 +45,7 @@ _TURNS = {
     "a limit before": re.compile(r"\b(?:until|unless|before|prior to|except)\b", re.IGNORECASE),
     "a leave": re.compile(r"\b(?:(?-i:may)|can|free to|allowed|permitted|at liberty|(?:go|goes) ahead|not (?:required|obliged|needed|necessary))\b", re.IGNORECASE),
     "a duty": re.compile(r"\b(?:must|shall|has to|have to|is to|are to|required)\b", re.IGNORECASE),
-    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a place to decide": re.compile(r"[\[(]\s*COMPANY\b")}
+    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a place to decide": re.compile(r"\[\s*COMPANY to decide\b", re.IGNORECASE)}
 #: "Only" that goes loosens a rule; one that comes gives nothing away.
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _ACTS = re.compile(r"\b(COMPANY|CONTRACTOR)\s+(?:(?:shall|must|will|may|can|also|then|first|only|therefore)\s+)*([a-z]{3,})")
@@ -121,11 +123,11 @@ def alone(letter: str) -> list[str]:
     out = []
     in_list = False
     for n, x in enumerate(every):
-        item = re.match(r"\W*[a-z]", x) and not re.match(r"\W*[a-z][.)]\s", x)
+        item = re.match(r"\W*(?:[a-z][.)]\s+)?[a-z]\w", x)
         in_list = x.endswith(":") or (in_list and bool(item))
         if item and in_list and not _GIVES_AWAY.search(x):
             continue  # one of the things a line above asks for
-        if _SOURCE.search(x) or _behind(every, n) or re.search(r"[\[(]\s*COMPANY\b", x):
+        if _SOURCE.search(x) or _behind(every, n) or _TO_FILL.search(x):
             continue
         if not settles(x):
             continue

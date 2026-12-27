@@ -64,7 +64,7 @@ _DECIDES = re.compile(
     r"\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests)|this goes out)\b", re.IGNORECASE)  # fmt: skip
 #: A step for a later day, or for another letter, holds nothing: "before any order", "before the pass is printed", "letter 12 needs its own reply".
-_ANOTHER_DAY = re.compile(r"\bbefore (?!(?:the|this) (?:letter|reply)\b|this\b|sign|sending|it (?:goes|is s))|\bits own (?:reply|letter|answer)\b", re.IGNORECASE)
+_ANOTHER_DAY = re.compile(r"\bbefore (?:any|an?|the) (?:\w+ )?(?:orders?|accounts?|pass|purchase|payments?|countersign\w*)\b|\bits own (?:reply|letter|answer)\b", re.IGNORECASE)
 _THIS_LETTER = re.compile(r"\b(?:this|the) (?:letter|reply)\b|\b(?:send|sign|issue) (?:this|it)\b|\bbefore this\b", re.IGNORECASE)
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)

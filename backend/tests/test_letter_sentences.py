@@ -128,3 +128,10 @@ def test_the_items_of_a_list_that_a_line_asks_for_are_no_positions_but_one_that_
 def test_a_choice_that_became_an_answer_is_said_and_an_added_only_is_not():
     assert S.turned("Second pass for the site: [COMPANY to decide: issued or not].", "The second pass for the site is issued.")
     assert S.turned("The bond is due under Article 5.", "The bond is due under Article 5 only.") == [] and S.turned("Only the pump of type A is bought.", "The pump of type A is bought.")
+    assert S.turned("The visit stands: [COMPANY to decide: yes or no], from [COMPANY to fill in: date].", "The visit stands, from [COMPANY to fill in: date].")
+    assert S.turned("The visit follows the list (COMPANY's letter 12).", "The visit follows the list of COMPANY's letter 12.") == []
+
+
+def test_a_letter_named_in_brackets_is_no_place_to_fill_in_and_a_lettered_item_is_one_of_the_list():
+    assert S.alone("Read. [S1]\n\nThe deviation is granted (COMPANY's letter 12).") == ["The deviation is granted (COMPANY's letter 12)."]
+    assert S.alone("Read. [S1]\n\nCONTRACTOR sends:\n(a) current duties;\nb) years at the firm.") == []
