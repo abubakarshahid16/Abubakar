@@ -50,5 +50,8 @@ main.sign-in .sign-in__band p.sign-in__project { position: absolute; left: 24px;
 @media (min-width: 900px) {
   main.sign-in .sign-in__band p.sign-in__project { left: clamp(40px, 6vw, 104px); bottom: clamp(12px, 5vh, 48px); font-size: min(clamp(26px, 3vw, 44px), calc(42vw / (var(--letters) * 0.56))); }
 }
-/* no room for the drawing, the words and the name */
-@media (min-width: 900px) and (max-height: 799.98px) { .sign-in__band[data-named] .sign-in__picture { display: none; } }
+/* no room for the drawing, the words and the name: the words go up, so that they stand on the sky and not on the platform */
+@media (min-width: 900px) and (max-height: 799.98px) {
+  .sign-in__band[data-named] { justify-content: flex-start; padding-top: clamp(32px, 10vh, 80px); }
+  .sign-in__band[data-named] .sign-in__picture { display: none; }
+}
