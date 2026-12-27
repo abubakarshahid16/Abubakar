@@ -449,7 +449,7 @@ def _not_found(text: str) -> bool:
     return any(_NOT_FOUND.search(x) and _PAPER.search(x) for x in re.split(r"(?<=[.;])\s+|\n", text))
 
 
-OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI. Look there before you approve."
+OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI{names}. Where one of them could hold it, look there before you approve."
 
 
 def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
@@ -567,13 +567,14 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
             beside = 0 if not settings.technical_query_two_second_readers_enabled else 3 if settings.technical_query_four_second_readers_enabled else 1
             others = [library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) for _ in range(beside)]
             answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, others=others,
-                                                           lay=lambda text, points, had: _whole(text, points, had, scope.readable, gate, reader.ids), query=f"{task}\n{given}",
+                                                           out_of_work=lambda orders: _deleted("", scope.readable, gate, reader.ids, orders), lay=lambda text, points, had: _whole(text, points, had, scope.readable, gate, reader.ids), query=f"{task}\n{given}",
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
-    away = len(reader.unread | reader.withheld | gate.refused)
+    away = reader.unread | reader.withheld | gate.refused
+    gap = [OUT_OF_REACH.format(n=len(away), names=reader.unread_called())] if away and _not_found(answer.text) else []
     first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids)), *first]
-    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *([OUT_OF_REACH.format(n=away)] if away and _not_found(answer.text) else [])]), *first]
+    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *gap]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if second and technical_query_sheet.enabled() and not sheet:
         made["beside"].append(technical_query_sheet.NOT_MADE)
@@ -616,7 +617,7 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "", out_of_work=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
     second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does); `again`: the bid answers nearest some questions;
@@ -626,7 +627,7 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, others=others, lay=lay, query=query)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, others=others, lay=lay, query=query, out_of_work=out_of_work)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
@@ -667,7 +668,7 @@ def _pages_cited(letter: str) -> set[tuple[str, int]]:
         return set()
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "", out_of_work=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
@@ -714,6 +715,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     back = [*(chosen["back"] if chosen else []), *mended, *mend, *(R.UNSOURCED + x for x in _unsourced(letter.text))]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
+    if out_of_work:  # a reader asked for a system that a design note had taken out, and the writer obeyed (28 Dec 2026)
+        back += [technical_query_whole_clause.OUT_OF_WORK + x for x in out_of_work([o["better"] for o in points])]
     single = settings.technical_query_changes_only_enabled and not sheet and not chosen
     once_more = technical_query_changes.task(back, answer.text) if single else R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
     if chosen and chosen["back"]:
@@ -858,7 +861,7 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
         return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
 
 
-def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> list[str]:
+def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str], orders: list[str] | None = None) -> list[str]:
     """A warning for each order that a design note seems to have taken out of the work (a stored letter ordered a deleted system, 28 Dec 2026). A help: [] when it fails."""
     from . import errors
     from .technical_query_contracts import contracts_in_use
@@ -866,12 +869,14 @@ def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[st
 
     W = technical_query_whole_clause
     try:
-        text = plain_marks(_BRACKET.sub(" ", "\n".join(parts_of(letter)["resolution"])))
-        orders = [" ".join(text[a:b].split()) for a, b in sentences(text)]
+        if orders is None:
+            text = plain_marks(_BRACKET.sub(" ", "\n".join(parts_of(letter)["resolution"])))
+            orders = [" ".join(text[a:b].split()) for a, b in sentences(text)]
         with connect() as conn:
             found = W.deleted_items(W.design_notes(conn, sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))), orders, letter)
         given = gate(frozenset(n["document_id"] for n, _order in found) & may_open) if found else frozenset()
-        return [W.DELETED.format(name=n["name"], page=n["page_start"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
+        said = W.DELETED if letter else W.OUT
+        return [said.format(name=n["name"], page=n["page_start"], document_id=n["document_id"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter stands without this look, as before
         return errors.fell_back("technical_query_direct: the design notes were not compared with the orders", exc, [])
 

@@ -288,3 +288,10 @@ def test_w9_the_frame_of_the_table_and_a_long_row_hide_no_deletion():
     assert [n["name"] for n, _o in W.deleted_items(notes, ["Install the foam extinguishing unit."], "x")] == ["DN-0001"]
     assert [n["name"] for n, _o in W.deleted_items(notes, ["Paint the ladder behind the tower."], "x")] == ["DN-0002"]
     assert W.deleted_items(notes, ["Paint the doors in the yard and set new locks.", "Hand in the commercial proposal of the bidder."], "x") == []
+
+
+def test_w9_the_writer_hears_of_a_deleted_item_before_it_follows_a_reader(library, on, monkeypatch):
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: [{**n, "document_id": "spec"} for n in W.split_notes(ROWS_OUT)])
+    run = sessions(full(choice()), json.dumps([point(better="Order the foam extinguishing unit for the hall")]), full(choice()))
+    draft(*library, run)
+    assert "BEFORE YOU FOLLOW THE OTHER POINTS" in run.seen[2]["task"] and "DN-0001" in run.seen[2]["task"]

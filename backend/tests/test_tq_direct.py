@@ -130,7 +130,8 @@ def test_not_found_is_held_when_a_paper_was_out_of_reach(library):
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
         conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
-    assert "1 held paper(s) could not be read" in draft(*library, played(lost))["result"]["answer"]
+    said_so = draft(*library, played(lost))["result"]["answer"]
+    assert "1 held paper(s) could not be read" in said_so and "(not read in: " in said_so
     assert "held paper(s) could not be read" not in draft(*library, played(letter([PLAN, TESTED])))["result"]["answer"]
 
 

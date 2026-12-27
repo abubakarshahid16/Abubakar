@@ -37,6 +37,9 @@ _DELETES = re.compile(r"\b(?:delet\w*|remov(?:ed|al)|omit(?:ted)?|omission|cance
 SAME_ITEM, DELETING = 0.3, 20
 #: Words of the table and its frame, numbers and marks: they name no item.
 _FORM_WORDS = re.compile(r"\b(?:\w*\d\w*|[ivx]{1,5}|proposals?|commercial|technical|bidders?|optimi[sz]ation|attach(?:ed|ments?)|pages?|rev(?:ision)?|contract\w*|company|project|design|notes?|schedules?|documents?|drawings?|refer|see|table|items?|description|scope|work|of|from|the|yes|info(?:rmation)?|updated?|all|costs?|pass|comments?)\b", re.IGNORECASE)
+#: The same to the writer, beside the readers' points.
+OUT_OF_WORK = "BEFORE YOU FOLLOW THE OTHER POINTS: "
+OUT = "a design note of COMPANY seems to take out of the work what one of them asks for. Open document {document_id}, page {page}, note {name}, and its own pages. Where the thing is out of the work, order nothing for it, take out what the reply says of it and name the note; where the note is about something else, go on as the point says. The point: {order}"
 DELETED = "a design note of COMPANY takes something out of the work, and the letter orders something in like words. Open the note before you approve. Note: {name}, page {page}. Order: {order}"
 
 _HEADING = re.compile(r"^\s{0,12}(\d{1,2}(?:\.\d{1,3}){1,6})\.?(?=\s+\S|\s*$)")
