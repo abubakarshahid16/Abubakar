@@ -26,7 +26,8 @@ ASKED = [{"id": "Q1", "asks": "Which flush plan is needed?", "about": "the pumps
 RULE = {"id": "R1", "question": "Q1", "paper": "INV-SPEC-100", "document_id": "spec", "page": 1, "clause": "7.2", "quote": QUOTE, "requires": "Plan 53B", "covers": "hazardous service",
         "covers_page": 1, "covers_quote": QUOTE, "stands": "contract", "exemption": "", "items": [{"id": "R1a", "needs": "Plan 53B for hazardous service", "page": 1, "quote": QUOTE}]}  # fmt: skip
 CHANGE = {"id": "C1", "question": "Q1", "kind": "bid answer", "paper": "INV-SPEC-100", "document_id": "spec", "page": 1, "quote": QUOTE, "says": "Plan 53B stays", "effect": "confirms"}
-ALL = {"for": "Q1", "items": {"R1a": "named"}, "changes": {"C1": "used"}}
+COST = {"question": "Q1", "kind": "cost and time", "effect": "none", "says": "searched the bid answers for the pumps"}
+ALL = {"for": "Q1", "rules": {"R1": "used"}, "items": {"R1a": "named"}, "changes": {"C1": "used"}}
 
 
 def by_step(**answers):
@@ -46,7 +47,7 @@ def by_step(**answers):
     return run
 
 
-def play(library, letters, rules=(RULE,), changes=(CHANGE,), asked=ASKED, points="[]"):
+def play(library, letters, rules=(RULE,), changes=(CHANGE, COST), asked=ASKED, points="[]"):
     run = by_step(tq_sheet_asked=asked, tq_sheet_rules=rules and list(rules), tq_sheet_changes=changes and list(changes), tq_direct=list(letters), tq_second_reader=points)
     return run, draft(*library, run)
 
@@ -67,7 +68,7 @@ def test_t1_the_writer_decides_from_a_checked_sheet(library, on):
     writer, second = run.seen[3:]
     for given in (writer, second):
         assert "R1 for Q1: INV-SPEC-100, clause 7.2" in given["task"] and "item R1a: Plan 53B" in given["task"] and "C1 for Q1: bid answer" in given["task"]
-    assert "THE SHEET." in writer["task"] and "GAPS\n- none" in writer["task"] and "{sheet}" not in writer["task"]
+    assert writer["system"].startswith(T.FIRST) and T.SECOND in second["task"] and "THE SHEET." in writer["task"] and "GAPS\n- none" in writer["task"] and "{sheet}" not in writer["task"]
     assert not held(made) and "Plan 53B is required" in made["result"]["answer"]
     assert any("40 s" in line for line in made["unresolved"])  # the two halves count once, side by side
 
@@ -76,7 +77,8 @@ def test_t1_the_writer_decides_from_a_checked_sheet(library, on):
 def test_t2_no_sheet_costs_no_reply(library, on, part):
     run, made = play(library, [full(choice())], **part)
     writer = next(s for s in run.seen if s["step"] == "tq-direct")
-    assert "THE SHEET." not in writer["task"] and "Plan 53B is required" in made["result"]["answer"] and not held(made)
+    assert "THE SHEET." not in writer["task"] and T.FIRST not in writer["system"] and "Plan 53B is required" in made["result"]["answer"] and not held(made)
+    assert T.NOT_MADE in made["unresolved"]
 
 
 def test_t2_a_missing_half_is_a_gap(library, on):
@@ -94,20 +96,20 @@ def there(document_id, page, quote, picture):
 
 
 def test_t3_what_code_does_not_find_is_marked_and_named():
-    sheet = T.checked(ASKED, [{**RULE, "quote": "Words that stand nowhere at all.", "covers_quote": ""}], [CHANGE], there)
+    sheet = T.checked(ASKED, [{**RULE, "quote": "Words that stand nowhere at all.", "covers_quote": ""}], [CHANGE, COST], there)
     assert len(sheet["gaps"]) == 2 and T.shown(sheet).count(T.UNFOUND) == 2
-    none = T.checked(ASKED, [{"id": "R1", "question": "Q1", "requires": "not found", "covers": "searched the list"}], [{"id": "C1", "question": "Q1", "effect": "none", "says": "searched"}], there)
+    none = T.checked(ASKED, [{"id": "R1", "question": "Q1", "requires": "not found", "covers": "searched the list"}], [{"question": "Q1", "kind": "later paper", "effect": "none", "says": "searched"}, COST], there)
     assert none["gaps"] == ["Q1: no governing rule was found."] and "Searched: searched the list" in T.shown(none)
 
 
-@pytest.mark.parametrize("odd", [{"items": "none"}, {"items": [3, {"id": "x"}]}, {"page": "one"}, {"page": 10**400}, {"document_id": ["spec"]}, {"quote": None}, {"question": 7}, {"covers": {"a": 1}}])
+@pytest.mark.parametrize("odd", [{"items": "none"}, {"items": [3, {"id": "x"}]}, {"page": "one"}, {"page": 10**400}, {"document_id": ["spec"]}, {"document_id": "a\ud800"}, {"quote": None}, {"question": 7}, {"covers": {"a": 1}}])
 def test_t3_odd_entries_break_nothing(library, on, odd):
     run, made = play(library, [full(choice(**ALL))] * 2, rules=({**RULE, **odd},), changes=({**CHANGE, **odd},))
     assert "Plan 53B is required" in made["result"]["answer"] and any("THE SHEET." in s["task"] for s in run.seen)
 
 
 @pytest.mark.parametrize("left, words", [
-    ({"items": {}}, "Plan 53B for hazardous service"), ({"items": {"R1a": ""}}, "Plan 53B for hazardous service"), ({"changes": None}, "Plan 53B stays"), ({"for": "Q2"}, "Which flush plan is needed?"),
+    ({"items": {}}, "Plan 53B for hazardous service"), ({"items": {"R1a": ""}}, "Plan 53B for hazardous service"), ({"changes": None}, "Plan 53B stays"), ({"rules": None}, "R1, Plan 53B"), ({"for": "Q2"}, "Which flush plan is needed?"),
 ])  # fmt: skip
 def test_t4_what_the_list_leaves_out_goes_back_once_and_holds_when_it_stays_out(library, on, left, words):
     run, made = play(library, [full(choice(**{**ALL, **left})), full(choice(**ALL))])
@@ -120,14 +122,47 @@ def test_t4_what_the_list_leaves_out_goes_back_once_and_holds_when_it_stays_out(
 def test_t4_a_decision_for_no_question_is_said_and_a_hazard_is_not():
     sheet = T.checked(ASKED, [RULE], [CHANGE], there)
     extra = choice(id="D2", question="Which paint?")
-    assert T.unaccounted(sheet, [choice(**ALL), {**extra, "for": ""}]) == [f"{T.NOT_ON_SHEET}Which paint?."]
+    assert T.unaccounted(sheet, [choice(**ALL), {**extra, "for": ""}]) == [f"{T.NOT_ASKED}Which paint?."]
     assert T.unaccounted(sheet, [choice(**ALL), {**extra, "for": "hazard"}, {**extra, "asked": "hazard"}]) == [] and T.unaccounted(sheet, None) == []
 
 
 def test_t4_of_two_readings_only_the_one_used_needs_a_word():
-    other = {**RULE, "id": "R2", "items": [{"id": "R2a", "needs": "Plan 11", "quote": QUOTE}]}
-    sheet = T.checked(ASKED, [{**RULE, "items": [*RULE["items"], {"id": "R1b", "needs": "an alarm"}]}, other], [CHANGE], there)
-    assert T.unaccounted(sheet, [choice(**ALL)]) == [f"{T.NO_WORD}an alarm (INV-SPEC-100, page 1)."]
+    other = {**RULE, "requires": "Plan 11", "items": [{"needs": "Plan 11", "quote": QUOTE}]}
+    sheet = T.checked(ASKED, [{**RULE, "items": [*RULE["items"], {"needs": "an alarm"}]}, other], [CHANGE], there)
+    missing = f"{T.NO_WORD}R1b, an alarm (INV-SPEC-100, page 1)."
+    assert T.unaccounted(sheet, [choice(**{**ALL, "rules": {"R1": "used", "R2": "another reading, not followed"}})]) == [missing]
+    assert T.unaccounted(sheet, [choice(**ALL)]) == [missing, f"{T.NO_WORD}R2, Plan 11 (INV-SPEC-100, page 1)."]  # two papers may both apply
+
+
+def test_t3_ids_and_quotes_keep_their_own_signs():
+    quote = 'The word "hazardous" in table_3 means *any* 6" line and up.'
+    sheet = T.checked(ASKED, [{**RULE, "document_id": "doc_0a1b2c3d4e5f", "quote": quote}], [], lambda *a: True)
+    assert "document_id doc_0a1b2c3d4e5f, page 1" in T.shown(sheet) and quote in T.shown(sheet)
+
+
+def test_t3_what_is_not_shown_or_not_looked_for_is_a_gap():
+    many = [{**RULE, "items": [{"needs": f"thing {n}", "quote": QUOTE} for n in range(T.ITEMS + 2)]}, {**RULE, "items": [], "question": ""}]
+    gaps = " ".join(T.checked(ASKED, many, [CHANGE] * (T.ENTRIES + 1), there)["gaps"])
+    assert all(x in gaps for x in ("R1: 2 more", "R2: its mandatory items", "R2: it does not say to which", "1 more entries of the kind C", "Q1: nobody has looked for the ground"))
+
+
+def test_t3_too_many_questions_make_no_sheet(library, on):
+    run, _made = play(library, [full(choice())], asked=[{"asks": f"Thing {n}?"} for n in range(T.QUESTIONS + 1)])
+    assert T.RULES_STEP not in [s["step"] for s in run.seen]
+
+
+@pytest.mark.parametrize("way", [
+    {"for": ["Q1"]}, {"for": "q1"}, {"for": "Q1, Q2"}, {"items": {"r1a": True}}, {"items": [{"R1a": "covered"}]}, {"items": [{"id": "R1a", "does": "named"}]}, {"rules": {"r1": "used here"}},
+])  # fmt: skip
+def test_t4_a_good_list_written_another_way_is_accounted(way):
+    assert T.unaccounted(T.checked(ASKED, [RULE], [CHANGE, COST], there), [choice(**{**ALL, **way})]) == []
+
+
+def test_t4_a_question_the_list_missed_may_be_decided_when_the_query_asks_it():
+    sheet = T.checked(ASKED, [RULE], [CHANGE], there, "Which flush plan? Also, who pays for the spare seals?")
+    extra = choice(id="D2", question="Who pays?", **{"for": "missed", "asked_words": "who pays for the spare seals"})
+    assert T.unaccounted(sheet, [choice(**ALL), extra]) == []
+    assert T.unaccounted(sheet, [choice(**ALL), {**extra, "asked_words": "who paints the seals red"}]) == [f"{T.NOT_ASKED}Who pays?."]
 
 
 def test_t5_a_paper_the_person_may_not_read_proves_nothing(library, on):

@@ -476,7 +476,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         if second and technical_query_sheet.enabled():
             sheet, collected = _sheet("\n\n".join(p for p in (task, remark) if p), given, scope.readable | may_open, gate, reader, run=run, stop=stop, heard=heard)
             if sheet:
-                whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, remark, technical_query_sheet.told(sheet)) if p)
+                whole = "\n\n".join(p for p in (company_way_of_deciding.WAY, earlier, task, given, remark, technical_query_sheet.told(sheet)) if p)
+                brief = technical_query_sheet.FIRST + brief
         answer = run(brief, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
         if answer.ended != claude_session.FINISHED:
             raise NotWritten(answer.ended)
@@ -487,6 +488,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
             answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet)
             read_too = frozenset(d for d, _p in other.opened)
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
+    if second and technical_query_sheet.enabled() and not sheet:
+        made["beside"].append(technical_query_sheet.NOT_MADE)
     made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
     return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
 
@@ -503,10 +506,13 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
         return looks[-1]
 
     def proven(document_id: str, page: int, quote: str, picture: bool) -> bool:
-        reader.pictured |= {p for x in looks for p in x.pictured}
+        reader.pictured |= {p for x in looks for p in set(x.pictured)}
         with connect() as conn:
             found = checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": picture}, reader)
-        return bool(found["words"] or found["seen"])
+        if found["words"] or found["seen"]:
+            reader.opened.add((document_id, found["page"]))  # the writer may rest on it, so it counts as opened
+            return True
+        return False
 
     try:
         sheet, seconds = technical_query_sheet.made(matter, given, look, proven, run=run, stop=stop, heard=heard)
@@ -514,8 +520,8 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
         sheet, seconds = errors.fell_back("technical_query_direct: the sheet could not be made; the writer reads for itself", exc, (None, 0.0))
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
-    reader.opened |= {p for x in looks for p in x.opened}
-    reader.pictured |= {p for x in looks for p in x.pictured}
+    reader.opened |= {p for x in looks for p in set(x.opened)}
+    reader.pictured |= {p for x in looks for p in set(x.pictured)}
     return sheet, seconds
 
 
@@ -546,7 +552,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
 
     if sheet:
-        matter = f"{matter}\n\nWHAT TWO COLLEAGUES COLLECTED FOR THE REPLY (it may be wrong or incomplete; code looked for the quotes):\n{technical_query_sheet.shown(sheet)}"
+        matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
     looked = run(R.BRIEF, f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, step=R.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
@@ -566,6 +572,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
+    if sheet:
+        once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
