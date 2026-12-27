@@ -76,3 +76,7 @@ def test_no_untrue_word_about_a_sentence(sentence):
     ("COMPANY pays 10% of the test.", "COMPANY pays 90% of the test."), ("CONTRACTOR pays the cost of the test.", "COMPANY pays the cost of the test.")])  # fmt: skip
 def test_another_date_quantity_or_payer_is_said(one, other):
     assert S.facts(one, other) == ([one], [other]) and S.facts(one, f"{one} [S1]") == ([], [])
+
+
+def test_the_same_quantity_in_other_writing_is_no_change():
+    assert S.facts("Within 14 (fourteen) days. At 10 % and USD 1,000.", "Within fourteen (14) days. At 10% and USD 1000.") == ([], [])

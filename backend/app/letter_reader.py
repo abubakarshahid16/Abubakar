@@ -304,10 +304,13 @@ def day(text: str | None) -> date | None:
 
 
 def _block(text: str, start: int, most: int = 6, named: tuple[str, ...] = ()) -> str:
-    """The field's lines from `start` to the next field, a blank line or `most` lines."""
+    """The field's lines from `start` to the next field, a blank line or `most` lines. A list of letters goes on as long as each line names one.
+    `named`: the letter's own number by its file name (`_file_says`)."""
     first, _, rest = text[start:].partition("\n")
     lines = [first]
-    for line in rest.split("\n")[: most - 1]:
+    for n, line in enumerate(rest.split("\n"), 2):
+        if n > most and (most < 6 or not numbers(line)):
+            break
         if _NEXT.match(line) or (
             _LETTER_LINE.match(line) and any(x.strip() for x in lines) and not any(re.search(r"letter\s+(?:no|ref)", x, re.IGNORECASE) for x in lines) and set(numbers(line)) & set(named)):
             break
@@ -352,6 +355,12 @@ def kind_of(subject: str | None, body: str | None) -> tuple[str, tuple[str, ...]
     return ("contract" if signs else "unsure"), signs
 
 
+def _file_says(filename: str | None, named: tuple[str, ...]) -> tuple[str, ...]:
+    """The letter's own number when the file is called just that. "Reply to ...", a second number or words before it name another letter too."""
+    own = len(named) == 1 and LETTER_NO.match((filename or "").strip().replace("_", " ")) and not re.search(r"\b(?:reply|response|answer|re)\b", filename or "", re.IGNORECASE)
+    return named if own else ()
+
+
 def read(text: str | None, filename: str | None = None) -> Letter:
     """Read one letter from its text. What is not found is None: nothing is guessed."""
     text = _letter_only(_joined(text or ""))
@@ -360,11 +369,11 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     )
     subject_at = _SUBJECT.search(text)
     head = text[: subject_at.start()] if subject_at else text[:1500]
+    said, own_line = _file_says(filename, named), numbers(_value(_OWN, head))
     reference_lines = [
-        text[m.start() : m.end()] + _block(text, m.end(), 25, named)
+        text[m.start() : m.end()] + _block(text, m.end(), named=() if own_line else said)
         for m in _REFERENCE.finditer(text)
     ]
-    own_line = numbers(_value(_OWN, head))
     if own_line:  # a reminder may print the older letter's number beside its own: the file's name then says which is which
         own = next((n for n in own_line if n in named), own_line[0])
     else:
@@ -373,7 +382,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
             bare = bare.replace(block, " ")
         # "Ref" above "Letter No": the one on the letter's own line, when the file's name says the same
         printed = numbers("\n".join(x for x in bare.split("\n") if _LETTER_LINE.match(x)))
-        own = next((n for n in named if n in printed), None) or next(iter(numbers(bare) or named), None)
+        own = next((n for n in said if n in printed), None) or next(iter(numbers(bare) or named), None)
     answers = tuple(n for n in numbers("\n".join(reference_lines)) if n != own)
     answers += tuple(n for n in own_line if n != own and n not in answers)
     mentions = tuple(n for n in numbers(text) if n != own and n not in answers)

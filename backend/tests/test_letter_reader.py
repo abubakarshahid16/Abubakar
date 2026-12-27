@@ -219,3 +219,17 @@ def test_a_file_named_after_the_letter_it_answers_keeps_its_own_number(head):
 def test_a_reference_list_of_letter_lines_is_read_whole(first):
     listed = first + "\nLetter No. ".join(f"{MINE}000{n}" for n in (12, 13, 14)) + "\n"
     assert len(lr.read(_in(yours="").replace("Your Ref. No.:     \n", listed), f"{MINE}00015.pdf").answers) == 3
+
+
+OWN = "XYZ-AB-PKG9-L-0020-31"
+
+
+@pytest.mark.parametrize("name", ["Reply to {m}00015.pdf", OWN + " reply to {m}00015.pdf", "scan.pdf"])
+@pytest.mark.parametrize("head", [
+    "Our Ref: {o}\nReference: Contract No. 1234\nLetter No. {m}00015 dated 1 May 2031", "Ref: {o}\nReference: Contract No. 1234\nLetter No. {m}00015 dated 1 May 2031",
+    "Letter No: {o}\nYour Ref: TQ-012\nLetter No: {m}00015", "Ref: {o}\nDear Sir,\nWe refer to your\nletter no. {m}00015 dated then.",
+    "Our Ref {o}\nLetter No: {m}00015", "Letter No: {o}\nLetter No: {m}00015",
+    "Your Ref: {m}00015\nA\nB\nC\nD\nE\nF\nG\nRef: {o}"])  # fmt: skip
+def test_the_own_number_is_never_the_one_of_the_letter_answered(head, name):
+    found = lr.read(f"Date: 4 November 2031\n{head.format(o=OWN, m=MINE)}\nSubject: PUMP\nText.", name.format(m=MINE))
+    assert found.number == 20 and [x[-2:] for x in (*found.answers, *found.mentions)] == ["15"]

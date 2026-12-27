@@ -31,7 +31,7 @@ _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
 _NAME = re.compile(r"(?<=[A-Za-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
 #: A date, a quantity with its unit, or who pays.
-_FACT = re.compile(r"\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b|\b\d+(?:[.,]\d+)*\s*(?:%|per ?cent\b|(?:working |calendar )?(?:days?|weeks?|months?|hours?)\b|(?:KWD|USD|SAR|KD|EUR)\b)|"
+_FACT = re.compile(r"\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b|\b\d+(?:[.,]\d+)*\)?(?: ?\([a-z -]+\))?\s*(?:%|per ?cent\b|(?:working |calendar )?(?:days?|weeks?|months?|hours?)\b|(?:KWD|USD|SAR|KD|EUR)\b)|"
                    r"\b(?:KWD|USD|SAR|KD|EUR)\s*\d+(?:[.,]\d+)*|\b(?:COMPANY|CONTRACTOR)\s+(?:pays|bears)\b")
 _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "shall", "company", "contractor", "letter", "under", "which", "their", "there", "these", "those"])
 #: Two sentences are alike when this share of the shorter one's words stands in the other; for "went" and "came" the words of the sentence itself count.
@@ -118,7 +118,7 @@ def facts(first: str, second: str) -> tuple[list[str], list[str]]:
     """The sentences with a date, a quantity or a payer that the other writing holds nowhere, also when the rest of the sentence is the same."""
 
     def of(x: str) -> set[str]:
-        return {" ".join(m[0].casefold().split()) for m in _FACT.finditer(_SOURCE.sub("", x))}
+        return {re.sub(r"\([a-z -]+\)|[\s,)]", "", m[0].casefold()) for m in _FACT.finditer(_SOURCE.sub("", x))}
 
     was, now = split(first, parts=True), split(second, parts=True)
     return [_plain(x) for x in was if of(x) - of(second)], [_plain(x) for x in now if of(x) - of(first)]
