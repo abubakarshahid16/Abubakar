@@ -27,6 +27,8 @@ from .db import connect
 
 FILE = ("project_view", "view.html")
 SIGN_IN_PICTURE = ("project_view", "sign-in.jpg")
+#: The wide still picture on the Dashboard card: only for who may open the view.
+CARD_PICTURE = ("project_view", "card.jpg")
 NAME = ("project_view", "name.txt")
 #: Letters: it has to stand on one line of a phone.
 NAME_MOST = 40
@@ -56,9 +58,9 @@ def here() -> bool:
         return False
 
 
-def sign_in_picture() -> Path | None:
-    """The still picture behind the sign-in page; None: there is none, it is no picture, or the view is switched off."""
-    picture = settings.data_dir.joinpath(*SIGN_IN_PICTURE)
+def still(which: tuple[str, str]) -> Path | None:
+    """`SIGN_IN_PICTURE` or `CARD_PICTURE`; None: there is none, it is no picture, or the view is switched off."""
+    picture = settings.data_dir.joinpath(*which)
     if not settings.project_3d_view_enabled:
         return None
     try:

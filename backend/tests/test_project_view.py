@@ -111,6 +111,20 @@ def test_the_sign_in_page_gets_its_picture_before_sign_in_and_nothing_else(visua
     assert ask(nobody, path="/sign-in-picture").status_code == 204
 
 
+def test_the_card_has_its_picture_only_for_who_may_open_the_view(visual, ask, monkeypatch):
+    assert ask(ADMIN, path="/card-picture").status_code == 404
+    Image.new("RGB", (220, 64), "teal").save(visual / "wide.jpg")
+    assert tool.main(["--card-picture", str(visual / "wide.jpg"), "--data-dir", str(visual)]) == 0
+    got = ask(ADMIN, path="/card-picture")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/jpeg" and "private" in got.headers["cache-control"]
+    assert ask(person("p1"), path="/card-picture").status_code == 404 and ask(person(None), path="/card-picture").status_code == 401
+    assert ask(ADMIN, "PUT", "/people/p1", json={"allowed": True}).status_code == 200
+    assert ask(person("p1"), path="/card-picture").status_code == 200
+    assert ask(person(None), path="/sign-in-picture").status_code == 204  # the other picture is another file
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert ask(ADMIN, path="/card-picture").status_code == 404
+
+
 def test_the_name_is_one_plain_line_from_the_data_folder(visual, ask, monkeypatch):
     nobody = person(None)
     said = lambda: ask(nobody, path="/name").json()  # noqa: E731
