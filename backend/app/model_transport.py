@@ -338,31 +338,38 @@ class _Abort:
     connection drop and stops.
     """
 
-    def __init__(self, client: httpx.Client, cancel) -> None:
+    def __init__(self, cancel) -> None:
         import threading as _threading
 
-        self.client, self.cancel = client, cancel
+        self.cancel = cancel
         self.stream = None
         self.finished = _threading.Event()
         if cancel is not None:
-            _threading.Thread(target=self._watch, daemon=True).start()
+            self.watcher = _threading.Thread(target=self._watch, daemon=True)
+            self.watcher.start()
 
     def trace(self, name: str, info: dict) -> None:
         if name == "connection.connect_tcp.complete":
             self.stream = info.get("return_value")
+            if self.cancel is not None and self.cancel.is_set():
+                self._shut()  # stopped while it was opening: the watcher may have looked already
 
-    def _watch(self) -> None:
+    def _shut(self) -> None:
         import socket as _socket
 
+        sock = self.stream.get_extra_info("socket") if self.stream is not None else None
+        if sock is not None:
+            try:
+                sock.shutdown(_socket.SHUT_RDWR)
+            except OSError as exc:  # #655: already closed by the peer
+                log.debug("cancel: socket shutdown skipped (%s)", type(exc).__name__)
+
+    def _watch(self) -> None:
         while not self.finished.is_set():
             if self.cancel.wait(0.1):
-                sock = self.stream.get_extra_info("socket") if self.stream is not None else None
-                if sock is not None:
-                    try:
-                        sock.shutdown(_socket.SHUT_RDWR)
-                    except OSError as exc:  # #655: already closed by the peer
-                        log.debug("cancel: socket shutdown skipped (%s)", type(exc).__name__)
-                self.client.close()
+                # no client.close() here: it can overtake the shutdown, and then the waiting read never wakes (9 of 300 calls on a busy
+                # computer, 27 Dec 2026). `stream_json` closes the client itself when the call has ended.
+                self._shut()
                 return
 
 
@@ -384,7 +391,7 @@ def stream_json(path: str, body: dict, *, timeout: float, cancel=None):
     # held for the whole stream: one large local model at a time between the worker's lanes (`local_model_gate`)
     with local_model_gate.holding():
         client = httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
-        abort = _Abort(client, cancel)
+        abort = _Abort(cancel)
         try:
             with client.stream(
                 "POST",

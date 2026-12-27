@@ -2,8 +2,8 @@
 public news (`project_news`) and has the Dashboard's two readings made again (`assistant_today`: what to decide today, then money and risk), one
 after the other, in the name of the administrator who had the last one made, with that person's rights and the same checks as a press.
 
-It keeps Claude's use low: a reading is made again only when a contractor question or a paper came in or changed since the last one, or when that is
-older than `STALE` days; else the page says that nothing changed. A computer that slept at seven does it when it wakes. What fails is tried
+It keeps Claude's use low: a reading is made again only when a contractor question or a paper came in or changed since the last one, when the day
+it wants its step done by is over (`_day_passed`), or when it is older than `STALE` days; else the page says that nothing changed. A computer that slept at seven does it when it wakes. What fails is tried
 `TRIES` times that day, an hour apart, is said on the page, and leaves the last good reading with its own time."""
 
 from __future__ import annotations
@@ -14,7 +14,14 @@ import time
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
-from . import access, assistant_today, chat_model, money_terms, project_news
+from . import (
+    access,
+    assistant_today,
+    chat_analyst,
+    chat_model,
+    money_terms,
+    project_news,
+)
 from .config import settings
 from .db import connect
 
@@ -103,6 +110,16 @@ def _away(about: assistant_today.Fixed, now: datetime) -> bool:
     return True
 
 
+def _day_passed(since: dict[str, Any]) -> bool:
+    """The day the reading wants its step done by was still to come when it was made, and is over now: "by today, 26 December" stood on the
+    Dashboard on the 27th (live, 27 Dec 2026). A day already over when it was made says nothing of its age."""
+    from .technical_query_inbox import SAUDI
+
+    made = datetime.fromisoformat(since["at"]).astimezone(SAUDI).date()
+    days = [d for d in chat_analyst.days_in(since["by"]) if d >= made]
+    return bool(days) and max(days) < datetime.now(SAUDI).date()
+
+
 def _reading(about: assistant_today.Fixed, now: datetime) -> str | None:
     """One reading, when something changed; None: there is nobody to make it for."""
     from . import technical_queries
@@ -112,7 +129,7 @@ def _reading(about: assistant_today.Fixed, now: datetime) -> str | None:
     if (scope := person()) is None:
         return None
     since = assistant_today.since(scope, about)
-    if since and not since["questions"] and not since["papers"] and now - datetime.fromisoformat(since["at"]) < timedelta(days=STALE):
+    if since and not since["questions"] and not since["papers"] and not _day_passed(since) and now - datetime.fromisoformat(since["at"]) < timedelta(days=STALE):
         return SAME
     if _away(about, now):
         return None

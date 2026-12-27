@@ -57,8 +57,9 @@ def shape(monkeypatch):
 #: sha256 of main's prompts (origin/main 5a9a6d2b + #2229 at d5554d11, production defaults): the switch off sends exactly these.
 #: 16 Dec 2026 (goal 8): agentic re-pinned for its one library_counts line (the tool itself is offered only on the connected app).
 MAIN = {
-    #: 27 Dec 2026: re-pinned for one change: the assistant is called Sanad (its name only, no rule changed).
-    "claude_first": "996b907bfcbfbb6a307f5d52a120073bcbbc129c78c0ddd85647b895e9e88860",
+    #: 27 Dec 2026: re-pinned for one change: the assistant is called Sanad, and one paragraph says how it speaks of itself: plain words, no product or
+    #: maker, never that text stays on this computer (live it said "built on the AI, a model made by The AI service").
+    "claude_first": "6dbaa28dc974b4d6f3811b66a2093e409d697e30b725f1f84394daae85eb2400",
     #: 25 Dec 2026: re-pinned for two sentences: "The question needs more than one document" is gone (one can settle it now), and a limit or a
     #: requirement is never given from general knowledge.
     "agentic": "e943bf28bc4ce866bf12facfde4c1e2399c8c1167bb79008852e9d55d6e47b51",
