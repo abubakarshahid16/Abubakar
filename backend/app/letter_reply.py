@@ -100,7 +100,7 @@ _RULES = """Before you decide
 - When the contract makes COMPANY itself provide something (a name, a permit, an area, data), the letter gives it or has [COMPANY to fill in: what] there. It never refuses because the contractor did not name it, and never asks the contractor for it.
 - When the letter puts off an answer or an action of COMPANY, it says by which date, as a date for COMPANY to confirm; a later answer without a date is never promised.
 - Before the letter asks for a paper: list every paper named as sent in the letters of the contractor and their attachments, compare name by name, and ask only for what is on no list. When one looks like it but may be another, the letter asks which it is; it does not say that the paper is missing.
-- Cost, time, claims, liability, an amendment, a waiver: the letter gives the facts with date and letter number and the clause, and takes the position that protects COMPANY. When the contractor claims or reserves rights, one sentence keeps COMPANY's rights under the contract and names the clause that gives them (a suspension, a deduction, a refusal), as far as you opened it. It accepts nothing, waives nothing and never denies a right the contract gives. When the contractor reserves rights or states a wrong or incomplete fact, the letter says so.
+- Cost, time, claims, liability, an amendment, a waiver, when the contractor raises them: the letter gives the facts with date and letter number and the clause, and takes the position that protects COMPANY. When the contractor claims or reserves rights, one sentence keeps COMPANY's rights under the contract and names the clause that gives them (a suspension, a deduction, a refusal), as far as you opened it. It accepts nothing, waives nothing and never denies a right the contract gives. When the contractor reserves rights or states a wrong or incomplete fact, the letter says so.
 - The letter never shows the contractor a way to a claim. It names no clause, period, form or ground for a claim, a change request, a priced proposal, a variation or a notice on cost or time, does not remind the contractor of one, and does not say that COMPANY will look at cost or time later. Where the contractor raises cost or time and the contract closes them (work already in the scope, CONTRACTOR's own duty or risk), the letter says so with that clause. Where it is in doubt, the letter says only that it orders no change and accepts no request for more cost or time. Whether a notice was given, whether its period has passed and on which date, and every doubt about them, stand under "decide".
 - A reply never makes a position softer or more open than the one COMPANY has already sent. When a page speaks against that position, the reply keeps it and "decide" says so. Only the corrected text of COMPANY's own letter may leave it, where a finding proves it wrong.
 - A fact only COMPANY's own people know (another department's answer, a name, a meeting, a date they set) is never invented: write [COMPANY to fill in: what] at that place of the letter. What a system, an office or a service of COMPANY can do is such a fact too: that no paper shows it is no reason to refuse it. An earlier rejection or approval that the papers do not close is such a fact: ask under "decide" whether it still stands.
@@ -143,7 +143,7 @@ _ANSWERS = ('"answers": [{{"asked": "one thing the letter asks for, claims or re
 _NAMED = company_way_of_deciding.NAMED.split("{")[0]
 #: Which of the two wins, for the way of deciding was drawn from queries: only "decide" holds the approval of a letter.
 WAY_FOR_LETTERS = ("For a letter the instructions you have for letters win over the way of deciding above: the letter refuses cost and time only when the contractor's letter raises them, "
-                   "every doubt on a cost, a time, a claim or a right that it raises is an entry of \"decide\", never only a note, and the letter names no channel, clause or form for a claim.")  # fmt: skip
+                   "the doubts on a cost, a time, a claim or a right that it raises are one entry of \"decide\", never only a note, and the letter names no channel, clause or form for a claim.")  # fmt: skip
 
 BRIEF = {
     REPLY: "You are COMPANY's senior contract engineer on this project. The contractor wrote the letter below. Write COMPANY's reply. A person of COMPANY "
@@ -393,7 +393,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
 
         read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
         points, cut = read or ([], 0)
-        doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut).capitalize()] if cut else [])]
+        doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
         back = R.back(points)
         doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
         kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
@@ -407,9 +407,8 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             after = checked(new)
         except technical_query_direct.NotWritten:
             return kept, seconds, 0  # the first letter stands, with every point open
-        if yes := R.turned(made["answers"], after["answers"]):
-            doubts.append(f"The second writing says yes where the first did not: {'; '.join(yes)}. Read the page before you approve.")
-        return {**after, "second": doubts, "notes": [*after["notes"], *(f"Written again after a second AI reader's point. See whether the letter settles it: {R.said(o)}" for o in back)]}, seconds, new.kept_back
+        doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back)]
+        return {**after, "second": doubts, "first_letter": made["letter"]}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, ({**made, "second": [R.NOT_READ]}, seconds, 0))
 

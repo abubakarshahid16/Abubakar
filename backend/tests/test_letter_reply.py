@@ -777,7 +777,7 @@ def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai
     assert len(ai[0]) == 3 and systems[1] == letter_reply.letter_second_reader.BRIEF and systems[0] == systems[2] == letter_reply.BRIEF["reply"]
     assert "EXAMPLE 1" not in ai[0][1][1] and "THE CONTRACTOR'S LETTER TO ANSWER" in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
     assert "COMPANY decides it" in ai[0][2][1] and text["letter"].startswith("[COMPANY to decide")
-    assert any("Written again after a second AI reader" in n for n in text["notes"]) and not any("second AI reader" in f for f in text["faults"])
+    assert any("only COMPANY can decide" in f and "written again after this point" in f for f in text["faults"])  # it holds until a person has looked
 
 
 def test_a_point_that_settles_needs_its_words_on_a_page(ai, second):
@@ -806,10 +806,29 @@ def test_a_second_writing_that_fails_keeps_the_first_letter_with_the_point_open(
     assert text["letter"].startswith("COMPANY does not send") and any("only COMPANY can decide" in f for f in text["faults"])
 
 
-def test_a_yes_that_only_the_second_writing_gives_is_said(ai, second):
-    one = [{"asked": "the data sheets", "answer": "no", "not_held": ""}]
-    ai[1][:] = [_said(answers=one), json.dumps([_point()]), _said("COMPANY sends them.", answers=[{**one[0], "asked": "The data  sheets", "answer": "yes"}])]
-    assert any("says yes where the first did not: The data sheets" in f for f in _write()["text"]["faults"])
+@pytest.mark.parametrize(("first", "then"), [("no", "yes"), ("open", "no")])
+def test_an_answer_that_the_second_writing_turns_is_said(ai, second, first, then):
+    one = {"asked": "the data sheets", "answer": first, "not_held": ""}
+    ai[1][:] = [_said(answers=[one]), json.dumps([_point()]), _said(answers=[{**one, "asked": "The data  sheets", "answer": then}])]
+    assert any(f"the data sheets: first {first}, now {then}" in f for f in _write()["text"]["faults"])
+
+
+def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second):
+    a, b = ({"asked": x, "answer": "open", "not_held": ""} for x in ("the data sheets", "a visit"))
+    ai[1][:] = [_said(answers=[a, b], decide=["May they visit? If yes: a day."]), json.dumps([_point()]), _said(answers=[a])]
+    faults = _write()["text"]["faults"]
+    assert any("a visit: first open, now not in the list" in f for f in faults) and any("no longer in these words: May they visit?" in f for f in faults)
+
+
+def test_a_second_writing_without_its_list_of_answers_is_said(ai, second):
+    ai[1][:] = [_said(answers=[{"asked": "x", "answer": "no", "not_held": ""}]), json.dumps([_point()]), _said()]
+    assert any("could not compare its answers" in f for f in _write()["text"]["faults"])
+
+
+def test_the_same_answers_again_are_not_reported_as_changed(ai, second):
+    one = [{"asked": "x", "answer": "no", "not_held": ""}]
+    ai[1][:] = [_said(answers=one, decide=["Send it? If yes: so."]), json.dumps([_point()]), _said(answers=one, decide=["Send it? If yes: then so."])]
+    assert not any("writing" in f for f in _write()["text"]["faults"])
 
 
 def test_a_fault_in_the_second_reading_never_costs_the_letter(ai, second, monkeypatch):

@@ -6,8 +6,8 @@ contract settles it. Its own word on that ("not held") did not show it once in t
   1. A new session gets the same task and the finished answer, opens the papers itself and names the decisions that do not hold (`BRIEF`).
   2. A point that says less (leave it open, take it out) goes back to the writer as it is; one that would settle, correct or add something only when
      code found its words on the page it names (`back`).
-  3. The writer writes once more (`BACK`). An answer that then says yes where it did not before is said to the person (`turned`).
-  4. Every point is shown to the person: as a note when the letter was written again for it, else as a doubt (`letter_reply`).
+  3. The writer writes once more (`BACK`). What it then decides otherwise, or no longer leaves to a person, is said (`changed`).
+  4. Every point is shown and holds the approval until a person has looked, also after the second writing (`letter_reply`).
 Nothing here changes a word of the letter itself. The switch is the one of the queries' second reader (TECHNICAL_QUERY_SECOND_READER_ENABLED)."""
 
 from __future__ import annotations
@@ -44,6 +44,8 @@ YOUR REPLY:
 {reply}"""
 
 NOT_READ = "The second AI reading of the decisions did not finish. Compare each decision with its page before you approve, or have the reply written again."
+NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
+WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 #: These ask to say less or to leave it to a person: right or not, they give nothing away.
 _SAFE = ("too firm", "gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
@@ -52,7 +54,7 @@ _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper no
 
 def said(o: dict[str, Any]) -> str:
     """One point in plain words for the person."""
-    ground = "" if o["proven"] or o["effect"] in _SAFE else " The app did not find the words it rests on: read the page yourself."
+    ground = "" if o["proven"] or o["effect"] in _SAFE else " The app did not find the words it rests on: look for it yourself."
     why = f" Why: {o['why']}." if o["why"] else ""
     return f"The reply {_EFFECT.get(o['effect'], 'may be wrong')}. Matter: {o['question']}. Better: {o['better']}.{why}{ground}"
 
@@ -66,11 +68,18 @@ def told(points: list[dict[str, Any]]) -> str:
     return "\n".join(f"- {said(o)}" + (f" Open document {o['document_id']}, page {o['page']}." if o["proven"] else "") for o in points)
 
 
-def _yes(answer: str) -> bool:
-    return bool(re.match(r"\W*(?:yes|conditional)\b", answer, re.IGNORECASE))
+def _key(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def turned(before: list[dict[str, str]], after: list[dict[str, str]]) -> list[str]:
-    """The things asked that got a yes only in the second writing; also one whose answer can no longer be found in the first."""
-    was = {" ".join(a["asked"].casefold().split()): a["answer"] for a in before}
-    return [a["asked"] for a in after if _yes(a["answer"]) and not _yes(was.get(" ".join(a["asked"].casefold().split()), ""))]
+def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What the second writing decides otherwise than the first or no longer holds, in plain words: a person sees only the second one."""
+    was, now = ({_key(a["asked"]): a for a in x["answers"] if a["asked"] and a["answer"]} for x in (before, after))
+    if not was or not now:
+        return [NOT_COMPARED]
+    turns = [f"{a['asked']}: first {a['answer']}, now {now[k]['answer'] if k in now else 'not in the list'}" for k, a in was.items() if k not in now or _key(now[k]["answer"]) != _key(a["answer"])]
+    turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
+    left = {_key(x.partition("?")[0]) for x in after["decide"]}
+    gone = [x.partition("?")[0] + "?" for x in before["decide"] if "?" in x and _key(x.partition("?")[0]) not in left]
+    return [*([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
+            *([f"The first writing left this to a person, the second asks it no longer in these words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
