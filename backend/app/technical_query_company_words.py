@@ -83,6 +83,10 @@ def _says(text: str) -> bool:
         C._PLACEHOLDER.match(text) or T.is_prompt(text) or T.is_foot(text) or _SAID_EMPTY.match(text) or T.label_kind(text) or _not_ticked(text) or C._only_print([text]))
 
 
+#: More titles of COMPANY's own words, in a table only: in running text they may head what the contractor quotes to answer it.
+_DECIDES = re.compile(r"\W*company(?:['\u2019]?s)?\s+(?:\w+\s+){0,2}(?:decision|disposition|approval|determination|review status)\W*(?::.*)?$", re.IGNORECASE)
+
+
 def _table_boxes(pages: list[str]) -> tuple[list[str], list[str]]:
     """(the pages without what stands in COMPANY's cells of a table, those words and their titles). COMPANY's cells are the ones beside its title and the
     column its title heads: the table itself says whose they are, so nothing else is taken. The rows under a title that stands alone are `_once`'s."""
@@ -107,7 +111,7 @@ def _table_boxes(pages: list[str]) -> tuple[list[str], list[str]]:
             if not said:
                 continue
             hide: list[list[int]] = []  # cells that say one thing together
-            titles = [k for k in said if names_box(cells[k])]
+            titles = [k for k in said if names_box(cells[k]) or _DECIDES.match(cells[k])]
             if titles:
                 columns = set()
                 for t in titles:
@@ -215,46 +219,34 @@ _MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|
 _TICK = re.compile(r"\s*[\u2611-\u2613\u2713-\u2718]\s*")
 
 
-def _unmarked(pages: list[str]) -> list[str]:
-    """The pages of a Word file with the tick boxes beside, under or in the column of a title that may be COMPANY's given without their marks, as they
-    always were: a ticked "Accepted" is a decision, and no list of titles names every form's box for it."""
+#: What only the one who decides ticks, whatever the box is called.
+_VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?:dis)?agreed|no objection|refused)\b", re.IGNORECASE)
 
-    def ours(text: str) -> bool:
-        return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text)) and not re.search(r"\bcontractor\b", text, re.IGNORECASE)
+
+def _unmarked(pages: list[str]) -> list[str]:
+    """The pages of a Word file without the marks of its tick boxes from the first short title that may be COMPANY's on, up to the contractor's own title, and of
+    every ticked verdict: the words stay, as they always did. A ticked "Accepted" is a decision, and neither a list of titles nor one of layouts covers every form's box."""
 
     def bare(text: str) -> str:
         return " ".join(re.sub(r"[\u2610-\u2613\u2713-\u2718]", " ", text).split())
 
-    out = []
-    columns: set[int] = set()
-    under = False
+    def ours(text: str) -> bool:
+        return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text))
+
+    out, inside = [], False
     for page in pages:
         lines = page.splitlines()
         for n, line in enumerate(lines):
-            if not line.strip():
-                continue
-            if "|" not in line:
-                columns = set()
-                title = ours(bare(line.partition(":")[0]))
-                if _TICK.search(line) and (title or under):
-                    lines[n] = bare(line)
-                else:
-                    under = title
-                continue
-            cells = [cell.strip() for cell in line.split("|")]
-            titles = {k for k, cell in enumerate(cells) if not _TICK.search(cell) and ours(cell)}
-            columns = {*titles} if titles else columns
-            first = min(titles, default=len(cells))
-            marked = [k for k, cell in enumerate(cells) if _TICK.search(cell) and (under or k > first or k in columns or ours(bare(cell).partition(":")[0]))]
-            for k in marked:
-                cells[k] = bare(cells[k])
-            if marked:
-                cells = [cell.replace("\u2610", "").strip() if k > first or under else cell for k, cell in enumerate(cells)]
-                lines[n] = " | ".join(cells).strip()
-            else:
-                under = bool(titles) and not any(cells[first + 1 :])
-        now = "\n".join(lines)
-        out.append(now if len(_TICK.findall(now)) != len(_TICK.findall(page)) else page)
+            parts = [bare(cell) for cell in line.split("|")]
+            for part in (p for whole in parts for p in (whole, whole.partition(":")[0].strip()) if p):
+                if _CONTRACTOR_TITLE.match(part):
+                    inside = False
+                elif ours(part):
+                    inside = True
+                    break
+            if _TICK.search(line) and (inside or _VERDICT.search(line)):
+                lines[n] = " | ".join(parts).strip()
+        out.append("\n".join(lines) if len(_TICK.findall(page)) != len(_TICK.findall("\n".join(lines))) else page)
     return out
 
 
@@ -324,7 +316,7 @@ def _read(text: str, own: str | None) -> str | None:
     if _empty_boxes(text):
         return text
     body = text.partition(_READER_ADDS)[0]
-    clean = separate("picture.pdf", [body], own)
+    clean = separate("picture.docx", [body], own)
     return None if clean is None else text if clean == [body] else clean[0]
 
 

@@ -339,7 +339,7 @@ HEAD = f"Code: {PRE}CFC-00908\nPlease confirm which lid is needed?\n"
     "| CONTRACTOR Query | Blue lid | COMPANY Response | Agreed, purple lid |",
     "| CONTRACTOR Query | COMPANY Response |\n| Blue lid | Agreed, purple lid |\n| Green lid | \u2612 purple \u2610 Rejected |",
     "| COMPANY Response |  |\n| Decision | Agreed, purple lid |",
-    "| COMPANY Response: Agreed, purple lid |  |",
+    "| COMPANY Response: Agreed, purple lid |  |", "| COMPANY Decision | Agreed, purple lid |",
 ])
 @pytest.mark.parametrize("numbered", [True, False])
 def test_companys_answer_in_a_table_is_not_given_and_the_rest_is(rows, numbered):
@@ -355,6 +355,7 @@ def test_companys_answer_in_a_table_is_not_given_and_the_rest_is(rows, numbered)
     "| COMPANY Decision | \u2612 Accepted \u2610 Rejected |", "| COMPANY Approval | \u2610 Accepted | \u2611 Rejected |", "| Decision | \u2612 | Accepted | \u2610 | Rejected |",
     "| Item | COMPANY Review Status |\n| 1 | \u2612 Accepted \u2610 Rejected |", "COMPANY Final Decision:\n\u2612 Accepted\n\u2610 Rejected",
     "COMPANY Disposition: \u2612 Accepted \u2610 Rejected", "| For COMPANY use only |\n| \u2612 Accepted \u2610 Rejected |", "| Response | \u2612 Accepted \u2610 Rejected |",
+    "COMPANY Decision:\n\u2610 Accepted\n\u2612 Rejected", "| COMPANY Approval |  |\n| Accepted | \u2610 |\n| Rejected | \u2612 |", "| Outcome | \u2610 Accepted \u2612 Rejected |", "COMPANY Decision\n| \u2610 | Accepted |\n| \u2612 | Rejected |",
 ])
 def test_a_tick_beside_a_title_that_may_be_companys_is_not_told(rows):
     from app import technical_query_company_words as W
@@ -398,6 +399,13 @@ def test_companys_answer_in_the_html_version_alone_is_not_given(answer):
 
     body = _read(_part("multipart/alternative", "", _part("text/plain", "This message is in HTML."), _part("text/html", "<p>Which lid is needed for the invented tank in the yard?</p>" + answer))).body
     assert "purple" not in mail(body)
+
+
+def test_a_tick_in_a_text_box_of_companys_is_not_told():
+    from app import technical_query_company_words as W
+
+    given = W.reading("COMPANY Decision\n\u2610 Accepted \u2612 Rejected", f"{PRE}CFC-908")
+    assert "\u2612" not in given and "Rejected" in given
 
 
 def test_companys_answer_in_a_mail_is_still_taken_out_when_the_html_version_crosses_a_word_out():
