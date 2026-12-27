@@ -144,6 +144,14 @@ def test_w5_the_readers_and_the_second_writing_get_the_whole_clause(library, who
     assert "THE CLAUSES THE LETTER CITES" not in run.seen[0]["task"]
 
 
+def test_w5_only_the_reader_that_compares_clauses_gets_them(library, whole, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_two_second_readers_enabled", True)
+    run = sessions(full(choice()), "[]", "[]")
+    draft(*library, run)
+    readers = {s["system"].startswith(R.CLAUSES): "THE CLAUSES THE LETTER CITES" in s["task"] for s in run.seen[1:3]}
+    assert readers == {True: True, False: False}
+
+
 def test_w5_a_paper_the_person_may_not_open_is_never_laid_out(library, whole):
     secret = {"n": 3, "document_id": "secret", "page": 1, "clause": "", "quote": "Barrier fluid grade 46 is required."}
     run = sessions(full(choice()).replace(json.dumps([PLAN, TESTED]), json.dumps([PLAN, secret])), json.dumps([point(document_id="secret", quote=secret["quote"])]), full(choice()))

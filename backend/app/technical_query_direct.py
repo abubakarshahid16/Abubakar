@@ -567,20 +567,21 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _looks(task: str, other, third, *, run, stop, heard) -> list[Any]:
+def _looks(matter: str, reply: str, other, third, *, run, stop, heard, laid: str = "") -> list[Any]:
     """The second reading, or two side by side when `third` has a look into the library of its own (`other` counts for both afterwards). One that
-    fails leaves the other; both failing is a fault, as with one."""
+    fails leaves the other; both failing is a fault, as with one. `laid`, the clauses cut out whole, goes to the one that compares clauses: with them in
+    both hands the two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026)."""
     from . import errors
 
     R = technical_query_second_reader
 
-    def look(brief: str, eyes, step: str = R.STEP):
-        return run(brief, task, eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
+    def look(brief: str, eyes, step: str = R.STEP, beside_it: str = ""):
+        return run(brief, "\n\n".join(x for x in (matter, beside_it, reply) if x), eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
 
     if third is None:
-        return [look(R.BRIEF, other)]
+        return [look(R.BRIEF, other, beside_it=laid)]
     with ThreadPoolExecutor(2, thread_name_prefix="tq-second") as pool:
-        both = [pool.submit(look, R.CLAUSES + R.BRIEF, other), pool.submit(look, R.OTHER_END + R.BRIEF, third, R.STEP_TOO)]
+        both = [pool.submit(look, R.CLAUSES + R.BRIEF, other, beside_it=laid), pool.submit(look, R.OTHER_END + R.BRIEF, third, R.STEP_TOO)]
         failed = [b.exception() for b in both]
     other.opened |= third.opened
     other.pictured |= third.pictured
@@ -604,9 +605,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
-    if lay and (beside_it := lay(answer.text, [], matter)):
-        matter = f"{matter}\n\n{beside_it}"
-    looked = _looks(f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, third, run=run, stop=stop, heard=heard)
+    looked = _looks(matter, f"THE REPLY TO CHECK:\n{answer.text}", other, third, run=run, stop=stop, heard=heard, laid=lay(answer.text, [], matter) if lay else "")
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     reads = [R.objections(x.text, proven) if x.ended == claude_session.FINISHED else None for x in looked]
