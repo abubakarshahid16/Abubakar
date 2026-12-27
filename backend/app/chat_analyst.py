@@ -20,6 +20,7 @@ reply filed in the library can be opened like any other paper the person may rea
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import logging
 import operator
@@ -580,12 +581,24 @@ def _still_to_come(by: str, today: date) -> str:
     found = [m for form in _DAYS for m in form.finditer(by)]
     if len(found) != 1 or not re.fullmatch(r"(?i)[\s(),.:;\-]*(?:(?:by|on|the|latest|already|now|is|has|have|passed|past|overdue|late)\b[\s(),.:;\-]*)*", by[: found[0].start()] + " " + by[found[0].end() :]):
         return by
-    m = found[0].groupdict()
     try:
-        day = date.fromisoformat(m["iso"]) if m.get("iso") else date(int(m["y"]), [x[:3] for x in _MONTHS].index(m["m"][:3].lower()) + 1, int(m["d"]))
+        day = _day(found[0].groupdict())
     except ValueError:
         return by
     return by if day >= today else f"today, {_told(today)}: the day asked for, {_told(day)}, has passed"
+
+
+def days_in(text: str) -> list[date]:
+    """Every day a text names; a day that does not exist is left out."""
+    out = []
+    for m in (m.groupdict() for form in _DAYS for m in form.finditer(text)):
+        with contextlib.suppress(ValueError):
+            out.append(_day(m))
+    return out
+
+
+def _day(m: dict[str, str | None]) -> date:
+    return date.fromisoformat(m["iso"]) if m.get("iso") else date(int(m["y"]), [x[:3] for x in _MONTHS].index(m["m"][:3].lower()) + 1, int(m["d"]))
 
 
 def _told(day: date) -> str:
