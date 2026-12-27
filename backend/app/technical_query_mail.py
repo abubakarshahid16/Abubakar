@@ -321,10 +321,6 @@ _REMINDER_WORDS = frozenset(
 _QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
 
 
-#: What a thank-you holds beside those words.
-_THANKS_WORDS = frozenset("thank thanks many much very noted received receipt acknowledge acknowledged appreciate appreciated ok okay hello hi good morning afternoon evening day best".split())
-#: A line that asks something is only a reminder when it names the answer it waits for ("Is it the same?" asks about the matter).
-_WAITED_FOR = frozenset("expedite reply replies respond response responses answer answers feedback comments status update advise clarification clarifications".split())
 
 
 #: "Reminder 2", "2nd reminder" in a subject.
@@ -349,8 +345,21 @@ def _own_words(text: str, said: str) -> str:
     return "\n\n".join("\n".join(x for x in p.splitlines() if _plain(x) not in said or (len(_plain(x)) < QUOTED_LINE and not x.lstrip().startswith(">"))) for p in own)
 
 
-#: In a statement these promise or accept something ("OK, we can do the same"); only in a request are they part of a reminder.
-_NOT_ALONE = frozenset("can could will would do same".split())
+#: THE SENTENCES of a thank-you or a reminder, whole. Loose words do not do: "await", "our" and "clarification" are in every reminder, and in "Please await
+#: our further clarification", which asks COMPANY to wait. "OK" is none: it can be the answer to a question of ours.
+_ANSWER = r"(?:reply|response|answer|feedback|comments|clarification|e-?mail)"
+_SOON = r"(?: (?:urgently|soonest|asap|soon|immediately|at (?:the|your) earliest(?: convenience)?|as soon as possible|at the soonest))?"
+_THIS = r"(?: (?:to|on|for|of|regarding) (?:(?:the|this|our|your|above|below|subject|mentioned|same|abovementioned|pending) ){0,4}(?:query|tq|cfc|subject|matter|e-?mail|NUMBER|(?:tq|cfc|query) NUMBER))?"
+_IDLE = re.compile(
+    r"(?:(?:many |very many )?thank(?:s| you)(?: (?:very|so) much| a lot)?(?: (?:and|&) noted)?(?: for (?:your|the) (?:(?:prompt|quick|kind|early) )?(?:ANSWER|support|update))?"
+    r"|(?:well |duly )?(?:noted|received|acknowledged)(?: with (?:many )?thanks| and noted)?|dear (?:all|sir|sirs|madam|team|sir madam)|good (?:morning|afternoon|evening|day)"
+    r"|(?:this is )?(?:a )?(?:(?:gentle|kind|friendly|second|third|final) )?reminderTHIS|(?:please )?(?:consider|treat) this as (?:a )?(?:(?:gentle|kind|friendly) )?reminder"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:expedite|provide|send|give|advise|share)(?: us)? (?:your|the)(?: (?:early|urgent|prompt|pending))? ANSWERTHISSOON"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:expedite|respond|reply)THISSOON"
+    r"|(?:(?:please|kindly|can you|could you|would you) ){1,2}(?:advise|update|provide|share|let us know)(?: us)?(?: on| about)? the (?:current |latest )?statusTHISSOON"
+    r"|we are (?:still )?(?:awaiting|waiting for|looking forward to)(?: your| the)(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON|(?:still )?(?:awaiting|waiting for|looking forward to) your(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON"
+    r"|your (?:(?:early|urgent|prompt|kind) ){0,2}ANSWERTHIS (?:is|will be|would be) (?:(?:still|highly|much|very) )?(?:awaited|appreciated|requested|required|pending))"
+    .replace("ANSWER", _ANSWER).replace("THIS", _THIS).replace("SOON", _SOON))  # fmt: skip
 #: Only these sign-offs are followed by a name; under "Thank you." the message itself may go on.
 _REGARDS = re.compile(r"^(?!.*\d)[\w ,&]{0,20}\b(?:regards|sincerely|faithfully|cheers|wishes)\s*[,.!]?$", re.IGNORECASE)
 _NAMED = re.compile(r"^(?=.*[A-Z][a-z])(?:(?:[A-Z][a-z]+|[A-Z]{1,4})(?![A-Za-z])[.,&|]?[ -]*){1,6}$")  # not a line in capitals: "LID IS GREEN"
@@ -363,16 +372,17 @@ _WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
 _QUOTED_HEAD = re.compile(r"(?ims)^(?:-{2,}\s*original message\s*-{2,}\s*|_{5,}\s*)?from:[^\n]+\n(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?(?:sent|date):)(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?subject:)(?:(?:sent|date|to|cc|subject|importance):[^\n]*(?:\n|\Z)){2,6}")
 
 
-def _only_thanks_or_reminds(line: str, numbers: frozenset[str]) -> bool:
-    words = set(_words(line))
-    asks = "?" in line or "\u061f" in line
-    return (all(w in _REMINDER_WORDS or w in _THANKS_WORDS or _own_number(w, numbers) for w in words)
-            and (asks or bool(words & {"please", "kindly"}) or not words & _NOT_ALONE) and (not asks or bool(words & _WAITED_FOR)))  # fmt: skip
-
-
 def _own_number(word: str, known: frozenset[str] | set[str]) -> bool:
     """The number of this very query ("CFC-00911" of "ABC-CFC-00911"): another one points somewhere."""
     return bool(_QUERY_NUMBER.fullmatch(word)) and any(k == word or k.endswith("-" + word) for k in known)
+
+
+def _only_thanks_or_reminds(line: str, numbers: frozenset[str]) -> bool:
+    for sentence in re.split(r"[.!?;,\u061f]+(?=\s|$)", line):
+        words = ["NUMBER" if _own_number(w, numbers) else w for w in _words(sentence)]
+        if words and not _IDLE.fullmatch(" ".join(words)):
+            return False
+    return not re.search(r"[^\W\d_a-zA-Z]", line)
 
 
 def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str | None, str | None]]) -> bool:
@@ -384,15 +394,18 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
     if not _words(text):
         return False  # nothing was read of it: that is not the same as nothing said
     named = frozenset(w for was, _b in before for w in _words(was or ""))
-    if not all(w in named or w in _REMINDER_WORDS or w in _THANKS_WORDS or w in ("re", "fw", "fwd") for w in _words(_COUNTED.sub(" ", subject or ""))):
+    if not all(w in named or w in _SUBJECT_WORDS for w in _words(_COUNTED.sub(" ", subject or ""))):
         return False
     earlier = [_words_of(b or "") for _s, b in before]
     if head := _QUOTED_HEAD.search(text):
         if _words_of(text[head.end():]) not in [x for x in earlier if x]:
             return False
         text = text[: head.start()]
-    quoted = signed = False
-    for line in (x for x in text.splitlines() if _words(x)):
+    quoted = signed = notice = False
+    for line in text.splitlines():
+        notice = bool(line) and (notice or (signed and bool(_NOTICE.search(line))))  # the legal notice under the name, to its blank line
+        if notice or not _words(line):
+            continue
         if line.startswith(">"):
             quoted = True
             own = _words_of(line)
@@ -401,13 +414,14 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
         elif quoted:
             return False
         elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (signed and (_NAMED.match(line) or _CONTACT.match(line)))):
-            if not _REGARDS.match(line) or not all(w in _THANKS_WORDS or w in _SIGNED for w in _words(line)):
+            if not _REGARDS.match(line) or not all(w in _SIGNED for w in _words(line)):
                 return False
         signed = signed or bool(_REGARDS.match(line))
     return True
 
 
-_SIGNED = frozenset("and with best kind warm regards yours sincerely faithfully cheers wishes".split())
+_SUBJECT_WORDS = frozenset("re fw fwd aw urgent gentle kind friendly reminder tq cfc query".split())
+_SIGNED = frozenset("thanks many thank you and with best kind warm regards yours sincerely faithfully cheers wishes".split())
 
 
 def _words_of(text: str) -> str:
