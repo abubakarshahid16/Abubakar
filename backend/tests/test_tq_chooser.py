@@ -272,3 +272,32 @@ def test_t6_a_sentence_turned_round_is_a_lost_one():
     assert D._gone(first, letter.format("COMPANY does accept a bypass of the high level trip during start-up [S1]."))
     assert not D._gone(first, letter.format("COMPANY does not accept a bypass of the high level trip during start-up [S1]."))
     assert D._unsourced(letter.format("COMPANY accepts Plan 53B. See [S1].")) == []
+
+
+def test_t7_a_question_only_the_second_letter_decides_is_named():
+    trip = choice(id="D9", question="May the trip be bypassed?", asked="hazard", readings=[{"says": "it may be bypassed during start-up", "asks": "less"}])
+    note = C.R.changes([choice()], [choice(), trip], {})["new 1"]
+    assert "may be bypassed" in note and C.R.SAFETY in note and C.R.LESS in note
+    lines = list(C.R.changes([choice(readings=[{"says": "x", "asks": "same"}])], [choice(readings=[{"says": "y", "asks": "same"}]), trip], {}).values())
+    assert "bypassed" in lines[0]
+
+
+def test_t7_ids_numbered_anew_mix_no_two_questions():
+    paint, gas = choice(id="D1", question="Which paint?", readings=[{"says": "two coats", "asks": "same"}]), choice(id="D2", question="Is gas detected?", readings=DETECTOR)
+    assert C.R.changes([paint, gas], [{**gas, "id": "D1"}], {}) == {}
+    long = "a skid " * 80
+    assert not C.R.same_words(long + "with a detector", long + "without a detector")
+
+
+def test_t7_a_question_that_changes_leaves_no_note_that_it_stands():
+    kept = {"decision": "d1", "line": "the same one", "theirs": {"says": "Plan 53B"}}
+    out = C._in_step({"changed": [{"decision": "d1", "line": "changed", "theirs": {"says": "Plan 11"}}], "back": [("d1", "x")], "kept": [kept], "hold": ["the same one", "z"], "beside": ["the same one"], "decided": {"d1"}})
+    assert out["hold"] == ["z"] and not out["beside"] and not out["kept"] and out["back"] == ["x"]
+
+
+def test_t7_a_source_added_to_a_sentence_loses_nothing():
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\n{0}\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    assert not D._gone(letter.format("COMPANY does not accept Plan 11 for this pump."), letter.format("COMPANY does not accept Plan 11 for this pump under clause 7.2 [S1]."))
+    assert D._unsourced(letter.format("COMPANY accepts Plan 53B. This follows from clause 7.2 [S1].")) == []

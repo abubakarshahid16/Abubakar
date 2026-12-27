@@ -77,9 +77,10 @@ NOT_READ = "the second reading of the decisions did not finish. Compare the deci
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
 NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
                 "and its page.")
-UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page. Sentence: "
+UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page if one is found; for cost or time write that this reply does not decide it. Sentence: "
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
+NEW = "the second letter decides a question the first one did not have. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
 DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
@@ -105,11 +106,11 @@ def enabled() -> bool:
     return bool(settings.technical_query_second_reader_enabled)
 
 
-def _plain(value: Any) -> str:
+def _plain(value: Any, whole: bool = False) -> str:
     """One field as part of a note: one line, no source mark of the session, no document id and no quotation marks (a note is no quote of a page)."""
     text = re.sub(r"\[[^\[\]]{0,40}\bS\d{1,3}\b[^\[\]]{0,40}\]|[\"\u201c\u201d*_`]", "", value.encode("utf-8", "replace").decode() if isinstance(value, str) else "")
     text = " ".join(_ID.sub("", text).split()).rstrip(" .;,")
-    return text if len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
+    return text if whole or len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
 
 
 def _lists(text: str) -> list[tuple[list, int, int]]:
@@ -343,7 +344,7 @@ def eased(before: list | None, after: list | None, points: list[dict[str, Any]] 
 
 def same_words(a: str, b: str) -> bool:
     """The same words, figures and signs in the same order ("fail open" and "fail closed" are two answers)."""
-    one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", _plain(x).casefold()) for x in (a, b))
+    one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", _plain(x, whole=True).casefold()) for x in (a, b))
     return one == two
 
 
@@ -358,15 +359,17 @@ def _used(decisions: list) -> dict[str, dict[str, Any]]:
 
 
 def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
-    """The reading the second list uses for this question: by its id, else by the same question under a new id. None: it is gone."""
+    """The reading the second list uses for this question, by its words, else by its id when the question is alike (the ids may be numbered anew).
+    None: it is gone."""
     asked = _plain(d.get("question"))
     same = [{**n["readings"][n["used"] - 1], "hazard": _hazard(n)} for n in after if asked and _plain(n.get("question")) == asked]
-    return _used(after).get(_key(d)) or next(iter(same), None)
+    alike = any(_key(n) == _key(d) and _alike(n.get("question"), asked) >= CLEAR for n in after)
+    return next(iter(same), None) or (_used(after).get(_key(d)) if alike else None)
 
 
 def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
     """{id: the note that holds} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
-    is gone is said by `after_mending`). `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
+    is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
     rule threw away because they asked less were each the better one, so the engineer is told now."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
         return {"": NOT_COMPARED}
@@ -378,7 +381,12 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
         asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
         more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + grounds.get(_key(d), "")
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
-    return out
+    for n, d in enumerate(after):
+        mine = d["readings"][d["used"] - 1]
+        said = mine["asks"] == "less" and any(x["asks"] != "less" for x in d["readings"])  # `faults` says it
+        if not said and _now(d, before) is None:
+            out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else ""))
+    return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1])))
 
 
 def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]) -> bool:

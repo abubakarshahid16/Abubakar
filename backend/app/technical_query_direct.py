@@ -609,8 +609,9 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     lines, beside = [x for x in lines if x not in untrue], [x for x in beside if x.removeprefix("- ") not in untrue]
     still = [*hold, *R.changes(decisions, after, grounds).values(), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
+    agreed = {c["line"] for c in chosen["kept"]} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+    return new, [*R.notes(still), *R.notes([x for x in lines if x not in agreed], again=True), *R.notes([x for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
@@ -656,7 +657,9 @@ def _unsourced(letter: str) -> list[str]:
     except NotWritten:
         return []
     text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
-    return [" ".join(text[a:b].split()) for a, b in positions_without_source(text, [text[x:y] for x, y in sentences(text)])]  # "... See [S1]." names its source
+    named = re.compile(r"[ \t]*(?:This|That|It|The same)\b[^\n]{0,300}?\[S\d")  # "... This follows from clause 7.2 [S1]."
+    found = positions_without_source(text, [text[x:y] for x, y in sentences(text)])  # "... See [S1]." names its source
+    return [" ".join(text[a:b].split()) for a, b in found if not named.match(text[b:].lstrip("."))]
 
 
 def _gone(first: str, second: str) -> list[str]:
@@ -670,7 +673,7 @@ def _gone(first: str, second: str) -> list[str]:
     R = technical_query_second_reader
 
     def there(said: str, x: str) -> bool:
-        return R._alike(said, x) >= 0.6 and _sense(said) == _sense(x)
+        return R._alike(said, x) >= 0.6 and set(_sense(said)[0]) <= set(_sense(x)[0]) and _sense(said)[1] == _sense(x)[1]
 
     return [R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)]
 
