@@ -13,7 +13,7 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 
-from app import access, claude_session, db, letter_reply, letters
+from app import access, claude_session, db, letter_reply, letter_reply_checks, letters
 from app.api import letters as api
 from app.config import settings
 from tests.test_letter_reader import MINE, _in, _out
@@ -301,7 +301,7 @@ def test_a_blocked_letter_and_a_text_resting_on_a_blocked_paper_stay_here(ai, mo
     real = claude_approved.refusal
     monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if blocked & set(claude_approved.carried() or ()) else real())
     _write(remark="Shorter.")
-    assert "SECRET" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
+    assert "PAYROLL" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
     blocked.add("contract")
     _write(remark="Shorter still.")
     assert "Shorter still." in ai[0][2][1] and "COMPANY does not send the data sheets." not in ai[0][2][1]
@@ -316,14 +316,14 @@ def test_of_two_copies_only_the_words_of_the_one_that_may_go_out_are_named(ai, m
     real = claude_approved.refusal
     monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if "a16" in (claude_approved.carried() or ()) else real())
     _write()
-    assert "SECRET" not in ai[0][0][1]
+    assert "PAYROLL" not in ai[0][0][1]
 
 
 def test_an_attachment_already_sent_is_named(ai):
     _paper("a15", f"{MINE}00015 attachment.pdf", "Invented list of pumps.")
     letters.read_files()
     _write()
-    assert "ITS ATTACHMENTS HELD (document ids): a15" in ai[0][0][1]
+    assert "Held with it:\n- a15 | " in ai[0][0][1]
 
 
 def test_when_the_allowance_is_used_up_the_line_ends_and_each_letter_says_so(ai):
@@ -486,7 +486,7 @@ def test_a_new_letter_waits_for_its_attachment(ai, mailbox):
     letters.read_files()
     assert letter_reply.for_new_letters() == 1
     _done()
-    assert "ITS ATTACHMENTS HELD (document ids): a15" in ai[0][0][1]
+    assert "Held with it:\n- a15 | " in ai[0][0][1]
 
 
 @pytest.mark.parametrize("why", ["no right", "switched off", "stopped", "failed"])
@@ -682,7 +682,7 @@ def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
     row = {"document_id": None, "with_question": False, "replies": [], "log_status": None, "in_log": True}
     ours = {**row, "letter": "o1", "reference": "OUR-1", "side": letters.OUT, "state": letters.WRITTEN}
     asked = {**row, "letter": "c1", "reference": "THEIRS-1", "side": "in", "state": letters.OPEN, "replies": [{"letter": "o1"}]}
-    told = letter_reply._around([asked, ours], asked, [], frozenset(), {})
+    told = letter_reply._around([asked, ours], asked, frozenset(), {})
     assert f"OUR-1 | file not held | the log says: {letters.WRITTEN}" in told
     assert "THEIRS-1" not in told
 
@@ -759,7 +759,7 @@ def test_a_paper_that_the_second_writing_no_longer_calls_missing_is_said(ai, sec
 
 
 def test_in_a_long_file_the_attachment_may_stand_behind_the_letter(ai, second, monkeypatch):
-    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    monkeypatch.setattr(letter_reply.letter_papers, "names_one", lambda _t: True)
     monkeypatch.setattr(letter_reply, "_pages_of", lambda _d: 30)
     ai[1][:] = [_said(answers=[{"asked": "approval of the coordinator", "answer": "yes"}]), "[]"]
     text = _write()["text"]
@@ -817,7 +817,7 @@ def test_a_second_reading_that_did_not_finish_keeps_the_letter_and_says_so(ai, s
 def test_a_second_writing_that_fails_keeps_the_first_letter_with_the_point_open(ai, second, answer):
     ai[1][:] = [_said(), json.dumps([_point()]), answer]
     text = _write()["text"]
-    assert text["letter"].startswith("COMPANY does not send") and any("nobody asked about" in f for f in text["faults"])
+    assert text["letter"].startswith("COMPANY does not send") and any("nobody asked about" in f for f in text["faults"]) and any("none of these points is repaired" in f for f in text["faults"])
 
 
 @pytest.mark.parametrize(("first", "then"), [("no", "yes"), ("open", "no")])
@@ -860,7 +860,7 @@ def test_a_letter_of_our_own_is_checked_once_as_before(ai, second):
     assert len(ai[0]) == 1
 
 
-@pytest.mark.parametrize(("text", "names"), [("Attachment: CV of the engineer", True), ("Please find enclosed the list.", True), ("Attachments: None", False), ("Attachment(s): nil. Regards", False), ("We attach importance to it.", False)])
+@pytest.mark.parametrize(("text", "names"), [("Attachment: CV of the engineer", True), ("Please find enclosed the list.", True), ("Attachments: None", False), ("Attachment(s): nil. Regards", False), ("We attach importance to it.", False), ("As in Attachment No. 1.", True), ("Attachments: no.", False)])
 def test_a_letter_that_names_an_attachment_is_known(text, names):
     from app import letter_reply_checks as checks
 
@@ -868,7 +868,7 @@ def test_a_letter_that_names_an_attachment_is_known(text, names):
 
 
 def test_a_firm_answer_to_a_letter_whose_attachment_is_not_held_is_said(ai, monkeypatch):
-    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    monkeypatch.setattr(letter_reply.letter_papers, "names_one", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": "approval of a person", "answer": "conditional"}, {"asked": "a visit", "answer": "open"}])]
     (fault,) = [f for f in _write()["text"]["faults"] if "names an attachment" in f]
     assert fault.endswith("approval of a person") and "NO FILE OF IT IS HELD" in ai[0][0][1]
@@ -896,7 +896,7 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
 
 @pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "yes", 2), ("Send us the list of approved vendors.", "yes", 2), ("update the list of approved mills with mill X", "yes", 3), ("the list of approved mills with mill X", "yes", 3), ("mill X on the list of approved mills", "yes", 3), ("Provide the list of approved vendors including Acme", "yes", 3), ("the list of approved mills naming Acme", "yes", 3), ("list of approved welders deployed offshore", "yes", 3), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
 def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
-    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    monkeypatch.setattr(letter_reply.letter_papers, "names_one", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
     _write()
     assert len(ai[0]) == sessions and ("no file of it is held" in ai[0][-1][1].split("THE POINTS:")[-1]) == (sessions == 3)
@@ -1007,3 +1007,191 @@ def test_the_second_reader_and_the_writer_know_what_a_firm_letter_may_rest_on():
     for text in (brief, letter_reply.letter_second_reader.BACK):
         for ground in ("a clause", "a letter COMPANY has sent", "the query that answers it", "people have prepared", "COMPANY's person wants changed", "a letter on the same request", "accepts no request for more cost or time", "a conditional yes whose papers were read"):
             assert ground in text
+
+
+def _lists(*lines, number="00016", body="Please approve the persons."):
+    return _in(number, "PERSONS", body).replace("Attachment(s):    No", "Attachment(s):    " + "\n".join(lines))
+
+
+def test_some_attachments_missing_is_told_to_the_writer_the_second_reader_and_the_engineer(ai, second):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person", "2. CV of the second person,", "   with its certificates", "3. Chart"))
+    _paper("a16", f"{MINE}00016 CV.pdf", "Invented CV.")
+    _paper("u16", f"{MINE}00016 Chart.pdf", "", status="no_searchable_content")
+    letters.read_files()
+    ai[1][:] = [_said(), "[]"]
+    faults = _write(f"{MINE}16")["text"]["faults"]
+    (fault,) = [f for f in faults if "lists 3 attachments" in f]
+    assert "holds 1 file with it" in fault and "CV of the second person, with its certificates" in fault and "1 more file of this letter is held" in fault and "Chart.pdf" not in fault
+    for session in ai[0]:
+        assert "THE PAPERS THAT CAME WITH THIS LETTER" in session[1] and "- 2. CV of the second person" in session[1] and "- a16 | " in session[1]
+
+
+def test_all_attachments_held_or_none_listed_raises_nothing(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("a16", f"{MINE}00016 CV.pdf", "Invented CV.")
+    letters.read_files()
+    assert not any("attachment" in f for f in _write(f"{MINE}16")["text"]["faults"]) and "- 1. CV" in ai[0][0][1]
+    ai[0].clear()
+    assert not any("attachment" in f for f in _write()["text"]["faults"]) and "THE PAPERS THAT CAME" not in ai[0][0][1]
+
+
+@pytest.mark.parametrize(("foot", "said"), [
+    ("Attachment(s):    No\nReply required:   Yes", []), ("Attachments: N/A", []), ("Attachments:\nReply required: Yes", None), ("Attachment(s):\nReply required:\nReply date:\nYes\nYes\nN/A", None), ("Attachment(s):\nYes\nReply required: No", [letter_reply.letter_papers.UNNAMED]), ("Kind words only", None),
+    ("Attachment(s): Vendor list\nReply required: No", ["Vendor list"]),
+    ("Attachments:\n\n1. One\n2) Two\nand more\n\nPage 1 of 1", ["1. One", "2) Two and more"]),
+    ("Enclosures (s)\nAttachment 1: Plan\nAttachment 2: List\ncc: file", ["Attachment 1: Plan", "Attachment 2: List"]),
+    ("The Attachment II of the contract says so.", None), ("as in\nAttachment II\nof the contract", None),
+    ("Attachments: No objection form", ["No objection form"]),
+    ("Attachment(s):\nNo\nReply required:\nYes", []), ("Attachment(s):\n\nYes\n1. One\n2. Two\nReply required: Yes", ["1. One", "2. Two"]),
+    ("Attachments: 1. One\n\n2. Two\n\n3. Three\nReply required: No", ["1. One", "2. Two", "3. Three"]),
+    ("Attachments:\n1\nOne\n2.\nTwo\nReply required: No", ["1. One", "2. Two"]),
+    ("Attachments:\n1. One\na) part\n- part\n1. inner\n2. Two\nReply required: No", ["1. One a) part - part 1. inner", "2. Two"]),
+    ("Attachments:\n(1) One\n(2) Two\nReply required: No", ["(1) One", "(2) Two"]),
+    ("Attachments:\nATT1 Plan\nATT2_List\nReply required: No", ["ATT1 Plan", "ATT2_List"]),
+    ("Attachments:\n1\n01-One\n2\n01-Two\nReply required: No", ["1. 01-One", "2. 01-Two"]), ("Attachments: 1. 7-One 2. 7-Two", ["1. 7-One", "2. 7-Two"]),
+    ("Attachment(s)\n:\n1. One\n2. Two", ["1. One", "2. Two"]), ("Attachments: None attached", []), ("Attachments: Not applicable (N/A)", []), ("Attachments: No, see letter 5", []),
+    ("Attachments: No    Reply required: Yes", []), ("Attachments: Yes [ ] No [x]", None), ("Attachments:\ni. One\nii. Two\niii. Three", ["i. One", "ii. Two", "iii. Three"]),
+    ("Attachments:\n\u2022One\n\u2022Two", ["\u2022One", "\u2022Two"]),
+    ("Attachments: 1. One\n===== page 2\nQUOTATION\nAttachments: None", ["1. One"]), ("Attachments: No\n===== page 2\nQUOTATION\nAttachments: 1. Price 2. Terms", None),
+    ("Attachments:\n1. One\n2. Two\nsize 1.25 m\n3.10850-Plan\n4. Four", ["1. One", "2. Two size 1.25 m", "3.10850-Plan", "4. Four"]), ("Attachments: as listed:\n1. One\n2. Two", ["1. One", "2. Two"]),
+    ("Attachment(s):\n\u2610 No\n\u2612 Yes\nReply required: No", None), ("Attachments: Yes, Drawing No. 12\n2. CV", ["Drawing No. 12", "2. CV"]), ("Attachments:\nNo.\n1. CV\n2. Chart", ["1. CV", "2. Chart"]),
+    ("Attachments\n1. One\n===== page 2\nQUOTATION\nAttachments: None", None), ("===== page 2\nQUOTATION\nAttachments: None", None), ("Attachments\n1. One\n2. Two", ["1. One", "2. Two"]),
+    ("Attachments: 1. One 2. Two of 5\nReply required: No", ["1. One", "2. Two of 5"]),
+    ("Attachments: as listed below:\n1. One\n2. Two", ["1. One", "2. Two"]),
+])  # fmt: skip
+def test_the_letters_own_list_is_read(foot, said):
+    assert letter_reply.letter_papers.listed(f"Dear Sir,\nPlease read.\nYours faithfully,\n{foot}\n") == said
+
+
+def test_a_second_copy_of_the_letter_is_no_paper_of_its_list(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("w16", f"{MINE}00016.docx", _lists("1. CV of the first person"))
+    letters.read_files()
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == f"{MINE}16")
+    assert row["document_id"] == "d16"  # the PDF, not the Word file
+    (fault,) = [f for f in _write(f"{MINE}16")["text"]["faults"] if "attachment" in f]  # said once
+    assert "holds no files with it" in fault and "The letter itself once more" in ai[0][0][1]
+
+
+def test_a_file_that_the_caller_may_not_open_is_counted_and_never_named(ai, second):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("s16", f"{MINE}00016 PAYROLL.pdf", "", status="no_searchable_content")
+    _paper("r16", f"{MINE}00016 DIVORCE.pdf", "Invented words.")
+    letters.read_files()
+    ai[1][:] = [_said(), "[]"]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(letter_reply, "Gate", type("G", (letter_reply.Gate,), {"__call__": lambda self, ids: super(type(self), self).__call__(frozenset(ids) - {"r16", "s16"})}))
+        text = _write(f"{MINE}16")["text"]
+    everything = json.dumps(text) + "".join(x[1] for x in ai[0])
+    assert "2 more files of this letter are held" in " ".join(text["faults"]) and "PAYROLL" not in everything and "DIVORCE" not in everything
+
+
+def test_a_second_writing_that_breaks_is_said(ai, second, monkeypatch):
+    run = letter_reply._second_read
+
+    def broken(*a, ask, **k):
+        return run(*a, ask=lambda brief, *b, **c: 1 / 0 if c["step"] == letter_reply.STEP else ask(brief, *b, **c), **k)
+
+    monkeypatch.setattr(letter_reply, "_second_read", broken)
+    ai[1][:] = [_said(), json.dumps([_point()])]
+    faults = _write()["text"]["faults"]
+    assert any("nobody asked about" in f for f in faults) and any("none of these points is repaired" in f for f in faults)
+
+
+def test_none_in_a_paper_behind_the_letter_never_takes_the_warning_away(ai):
+    text = _in("00016", "PERSONS", "Please approve the persons.\nAttachment(s): 1. CV of A\n2. CV of B").replace("Attachment(s):    No", "")
+    _paper("d16", f"{MINE}00016.pdf", text + "\nQUOTATION\nAttachments: None\n")
+    letters.read_files()
+    assert any("names an attachment that the app does not hold" in f for f in _write(f"{MINE}16")["text"]["faults"]) and "NO FILE OF IT IS HELD" in ai[0][0][1]
+
+
+def test_a_longer_file_of_the_letter_may_hold_its_papers(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("z16", f"{MINE}00016 all.pdf", _lists("1. CV of the first person") + "\nCV")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = CASE id WHEN 'z16' THEN 12 ELSE 2 END")
+    letters.read_files()
+    (fault,) = [f for f in _write(f"{MINE}16")["text"]["faults"] if "attachment" in f]
+    assert "or in a longer file of this letter" in fault and "See whether" not in fault and "NO FILE OF IT IS HELD" not in ai[0][0][1]
+
+
+@pytest.mark.parametrize("foot", [
+    "Attachment(s):\n\u2610 No\n\u2612 Yes, 2 files", "Attachment(s):\n[ ] No\n[x] Yes: CV of A", "Attachment(s):\n\u2610 None\n\u2612 CV of A", "Attachment(s):\n\u2610 N/A\n\u2612 Yes",
+    "Attachments:\nNo.\n1\nCV of A\n2\nChart", "Attachments: No.\nAttachment 1 CV\nAttachment 2 chart", "Attachments: No.\nAttachment I CV of A\nAttachment II CV of B", "Attachments\nNo.\nTitle\n1\nCV of Attachment I", "Enclosures: nil, Attachment I: CV of A",
+    "Enclosures: nil, Attachments: CV of A",
+    "as per attachment.\nRegards,\nA. Person\nDear Sir,\nOur offer.\nYours faithfully,\nAttachments: None", "Attachment 1: CV of A\nRegards,\nDear Sir,\nYours faithfully,\nAttachments: None",
+    "Encl. CV of A\nThanking you,\n===== page 2 =====\nYours faithfully,\nAttachments: None",
+])  # fmt: skip
+def test_a_foot_that_is_read_wrongly_never_silences_the_old_warning(foot):
+    text = f"Dear Sir,\nPlease approve the persons.\n{foot}\nReply required: Yes\n"
+    assert letter_reply_checks.names_attachment(text) and letter_reply.letter_papers.names_one(text)
+
+
+def test_a_copy_of_equal_length_holds_no_papers(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("w16", f"{MINE}00016.docx", _lists("1. CV of the first person"))
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = 2")
+    letters.read_files()
+    faults = " ".join(_write(f"{MINE}16")["text"]["faults"])
+    assert "NO FILE OF IT IS HELD" in ai[0][0][1] and "longer file" not in faults and "See whether" in faults
+
+
+def test_a_list_of_one_very_long_line_is_read_at_once():
+    start = time.perf_counter()
+    letter_reply.letter_papers.listed("Attachments: " + "." * 50_000 + "a\nattachment" + " " * 50_000 + "x")
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize(("body", "names"), [
+    ("As in Attachment II of the contract.", False), ("See Schedule B Attachment IA and Attachment 3 to the Contract.", False), ("We attach great importance to it.", False),
+    ("The CV is attached.", True), ("This letter attaches the plan.", True), ("See the attachment and approve.", True), ("Refer to Enclosures.", True), ("Attachment 1 shows the chart.", True), ("As per attachment II of the contract and the attachment.", True),
+    *((x, True) for x in ("The attachment is the CV of A.", "We send the attachments via e-mail.", "See the attachment in PDF.", "Refer to Attachment I for the CVs.", "Approve the recovery schedule in attachment.",
+                          "The recovery schedule as Attachment 1.", "The schedule and attachments.", "Attachment 1 of the contract claim.", "Attachment 1 to Contract Amendment 3 is for signature.", "x" * 2400 + " the CV is attached.")),
+])
+def test_a_list_that_says_none_is_believed_unless_the_letter_sends_something(body, names):
+    assert letter_reply.letter_papers.names_one(_in(body=body)) is names
+
+
+def test_an_earlier_and_a_later_letter_of_the_same_sender_are_named(ai):
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "SECOND LETTER", f"We remind COMPANY of our letter {MINE}00015 and of {MINE}00009."))
+    _paper("d17", f"{MINE}00017.pdf", _in("00017", "THIRD LETTER", yours=f"{MINE}00016"))
+    letters.read_files()
+    ai[1][:] = [_said("The first reply. [S1]"), _said()]
+    _write()
+    _write(f"{MINE}16")
+    task = ai[0][1][1]
+    names, later = task.index("THAT THIS ONE NAMES"), task.index("THAT NAME THIS ONE")
+    assert names < task.index("| document d15", names) < later and f"{MINE}00009 | not among the letters" in task and "document d17" in task[later:]
+    assert "The reply to" in task and "The first reply." in task  # so that two letters never say two things
+
+
+def test_the_letter_stands_before_a_longer_paper_with_its_number(storage):  # noqa: F811
+    _paper("z15", f"{MINE}00015 invoice.pdf", _in(subject="ANOTHER SUBJECT"))
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = CASE id WHEN 'z15' THEN 31 ELSE 2 END")
+    letters.read_files()
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == KEY)
+    assert row["document_id"] == "d15" == row["read_from"] and row["subject"] == "REQUEST FOR PUMP DATA SHEETS"
+
+
+def test_a_fault_after_the_second_reading_keeps_its_points(ai, second, monkeypatch):
+    monkeypatch.setattr(letter_reply.letter_second_reader, "changed", lambda *_a: 1 / 0)
+    ai[1][:] = [_said(), json.dumps([_point()]), _said("Another letter. [S1]")]
+    text = _write()["text"]
+    assert text["letter"].startswith("COMPANY does not send") and any("nobody asked about" in f for f in text["faults"]) and not any("reading of the decisions did not finish" in f for f in text["faults"])
+
+
+def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_read(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point()]), _said("Another letter. [S1]")]
+    text = _write()["text"]
+    assert api.LetterTextOut.model_validate(text).model_dump()["first_letter"] == text["first_letter"]  # the page gets only what the model names
+    assert text["first_letter"].startswith("COMPANY does not send") and "[S1]" not in text["first_letter"]
+    assert not any("came in after" in f for f in text["faults"])
+    _paper("n15", f"{MINE}00015 CV.pdf", "Invented CV.")
+    letters.read_files()
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == KEY)
+    later = letter_reply.shown(row)["text"]["faults"]
+    assert later[0].startswith("1 file of this letter came in after") and later[1:] == text["faults"]
+    letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "Changed. [S1]", None, [])
+    assert sum("came in after" in f for f in letter_reply.shown(row)["text"]["faults"]) == 1

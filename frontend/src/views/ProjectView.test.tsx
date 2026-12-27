@@ -4,33 +4,47 @@ import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { ProjectViewCard } from "../components/dashboard/ProjectViewCard";
+import { ProjectViewCard, useProjectCard } from "../components/dashboard/ProjectViewCard";
+import type { Target } from "../components/dashboard/needsYou";
 import { parseRoute, pathForView, VIEW_3D } from "../routing";
 import { ProjectView, WHAT_IT_IS } from "./ProjectView";
 
+const Card = ({ onOpen }: { onOpen: (to: Target) => void }) => <ProjectViewCard card={useProjectCard()} onOpen={onOpen} />;
 const PAGE = "<!doctype html><p>Zorvo</p>";
 const sent: string[] = [];
-let named: string | null = null;
+let named: string | null = null, pictured = false;
 const serve = (state: object | number, page = 200) => vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
   sent.push(`${init?.method ?? "GET"} ${url} ${String(init?.body ?? "")}`.trim());
+  if (url.endsWith("/card-picture")) return new Response(pictured ? "jpeg" : "{}", { status: pictured ? 200 : 404 });
   if (url.endsWith("/name")) return new Response(JSON.stringify({ name: named }), { status: 200, headers: { "Content-Type": "application/json" } });
   if (url.endsWith("/page")) return new Response(page === 200 ? PAGE : JSON.stringify({ detail: { code: "not_found", message: "none" } }), { status: page });
   if (init?.method === "PUT" && state && (state as { refuse?: boolean }).refuse) return new Response(JSON.stringify({ detail: { code: "not_found", message: "There is no such account." } }), { status: 404 });
   return typeof state === "number" ? new Response("{}", { status: state }) : new Response(JSON.stringify({ open: true, may_set: false, people: [], ...state }), { status: 200, headers: { "Content-Type": "application/json" } });
 }));
-afterEach(() => { vi.unstubAllGlobals(); sent.length = 0; named = null; });
+afterEach(() => { vi.unstubAllGlobals(); sent.length = 0; named = null; pictured = false; });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 it("the card leads to the view, and is not there for who may not open it", async () => {
   const onOpen = vi.fn();
-  serve({}); render(<ProjectViewCard onOpen={onOpen} />);
+  serve({}); render(<Card onOpen={onOpen} />);
   fireEvent.click(await screen.findByRole("button", { name: "Open the 3D view" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "dashboard", id: VIEW_3D });
   expect(parseRoute(pathForView("dashboard", VIEW_3D))).toEqual({ kind: "view", view: "dashboard", recordId: VIEW_3D });
-  expect(sent.sort()).toEqual(["GET /api/project-view", "GET /api/project-view/name"]); // the visual itself is not loaded with the Dashboard
+  await settle();
+  expect(sent.sort()).toEqual(["GET /api/project-view", "GET /api/project-view/card-picture", "GET /api/project-view/name"]); // the visual itself is not loaded with the Dashboard
   for (const answer of [{ open: false }, 404] as const) {
-    serve(answer); const none = render(<ProjectViewCard onOpen={onOpen} />); await settle();
+    serve(answer); const none = render(<Card onOpen={onOpen} />); await settle();
     expect(none.container).toBeEmptyDOMElement();
+  }
+});
+
+it("the card is the picture where there is one, and a plain card where there is none; it always says what it is", async () => {
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:one", revokeObjectURL: () => undefined }));
+  for (const has of [true, false]) {
+    pictured = has; serve({}); const one = render(<Card onOpen={() => undefined} />);
+    expect(await screen.findByText("Concept picture, not the approved layout.")).toBeVisible(); await settle();
+    expect(one.container.querySelector("img")?.getAttribute("src") ?? null).toBe(has ? "blob:one" : null);
+    one.unmount();
   }
 });
 
@@ -49,8 +63,9 @@ it("shows the visual in a closed frame, under the line that says what it is", as
 
 it("the card and the page say the project's name where this computer holds one", async () => {
   named = "Zorvo Field"; serve({});
-  render(<><ProjectViewCard onOpen={() => undefined} /><ProjectView onBack={() => undefined} /></>);
-  expect(await screen.findAllByRole("heading", { name: "Zorvo Field in 3D" })).toHaveLength(2);
+  render(<><Card onOpen={() => undefined} /><ProjectView onBack={() => undefined} /></>);
+  expect(await screen.findByRole("region", { name: "Zorvo Field" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Zorvo Field in 3D" })).toBeVisible();
 });
 
 it("says plainly when it cannot be opened", async () => {

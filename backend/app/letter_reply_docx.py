@@ -60,15 +60,17 @@ def _letter_body(row: dict[str, Any], kept: dict[str, Any], today: date, form: l
     head = [("Letter No.", row["reference"] if own else _open("number")), ("Date", f"{today:%B} {today.day}, {today.year}"), ("Attention", to), ("Project", project),
             ("Subject", made["subject"]), ("Reference", reference)]  # fmt: skip
     keep = "<w:keepNext/><w:keepLines/>"
+    text = [*(D._p(block, md=True) for block in said.split("\n") if block.strip()), *([] if "is issued for" in said else [D._p(_ISSUED)])]
+    # the end of the text goes with the signature to the next page: three of nine letters had a signature alone there (27 Dec 2026)
+    text[-2:] = [x.replace("<w:p>", f"<w:p><w:pPr>{keep}</w:pPr>", 1) for x in text[-2:]]
     return [
         _pairs([(k, v) for k, v in head if v]),
-        *(D._p(block, md=True) for block in said.split("\n") if block.strip()),
-        *([] if "is issued for" in said else [D._p(_ISSUED)]),
+        *text,
         D._para(D._run("Best Regards,"), extra=keep),
         *(D._para("", extra=keep) for _ in range(3)),  # room for the signature; it never stands alone on a page
         *(D._para(D._run(x), extra=keep + '<w:ind w:left="5200"/>') for x in (form.signatory or _open("name"), "COMPANY Representative", form.project) if x),
         D._para("", extra=keep),
-        _pairs([("Attachment(s)", _open("titles, or N/A")), ("Reply required", "Yes \u2610   No \u2610")]),
+        _pairs([("Attachment(s)", _open("titles, or N/A")), ("Reply required", "Yes \u2610   No \u2610")]).replace("<w:p>", f"<w:p><w:pPr>{keep}</w:pPr>", 2),  # its first row stays with the second
     ]
 
 

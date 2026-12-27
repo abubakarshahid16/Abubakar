@@ -233,17 +233,23 @@ def test_pdf_with_no_free_band_gets_the_draft_line_on_an_added_page():
     assert pymupdf.open(stream=out, filetype="pdf").page_count == 2
 
 
-def test_the_draft_line_takes_a_later_page_before_a_page_of_its_own():
+@pytest.mark.parametrize("odd, where", [(None, "page 2"), ("turned", "an added last page (page 3)"), ("stamp", "an added last page (page 3)")])
+def test_the_draft_line_takes_a_later_page_before_a_page_of_its_own(odd, where):
     doc = pymupdf.open()
     page = doc.new_page()
     page.insert_text((40, 12), "CONTRACTOR TITLE LINE AT THE VERY TOP", fontsize=10)
     page.insert_text((40, page.rect.height - 6), "Footer line at the very bottom", fontsize=10)
     page.insert_text((40, 60), "Company response:", fontsize=10)
     page.draw_rect(pymupdf.Rect(36, 66, 559, 300), width=0.6)
-    doc.new_page().insert_text((40, 300), "An invented second page", fontsize=10)
+    later = doc.new_page()
+    later.insert_text((40, 300), "An invented second page", fontsize=10)
+    if odd == "turned":
+        later.set_rotation(90)
+    elif odd:
+        later.add_freetext_annot(pymupdf.Rect(40, 4, 300, 28), "INVENTED STAMP")
     out, done = R.fill_pdf(doc.tobytes(), paras(), True)
     made = pymupdf.open(stream=out, filetype="pdf")
-    assert made.page_count == 2 and done["draft_mark"] == "page 2" and made[1].search_for(R.DRAFT_LABEL)
+    assert done["draft_mark"] == where and made.page_count == (3 if odd else 2) and made[-1].search_for(R.DRAFT_LABEL)
 
 
 def test_pdf_page_limit_and_picture_size():

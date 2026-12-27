@@ -1073,6 +1073,8 @@ def _draft_mark(doc, first_added: int | None) -> str:
     line = f"<p style='font-family:sans-serif;font-size:8pt;font-weight:bold;color:#B91C1C'>{_xml_text(draft_top())}</p>"
     # 78 filled forms had an empty page more, for this line alone, though a later page had room for it (27 Dec 2026)
     for page in doc if first_added is None else (doc[0],):
+        if page.number and (page.rotation or next(page.annots() or iter(()), None) is not None):
+            continue  # a turned page counts its places otherwise, and a stamp on it is no print the band knows of
         band = _draft_band(page)
         if band is not None and page.insert_htmlbox(band, line)[0] >= 0:
             return f"page {page.number + 1}"
