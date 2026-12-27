@@ -1,0 +1,7 @@
+/* A film over a still picture (Film.tsx): it lies where its picture lies, and its one small button above everything there. */
+video.kit-film { transition: opacity 0.9s ease; animation: none; pointer-events: none; }
+video.kit-film:not([data-seen]) { opacity: 0 !important; } /* whatever the picture under it is told */
+button.kit-film__stop { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+button.kit-film__stop svg { box-sizing: border-box; width: 30px; height: 30px; padding: 8px; border-radius: 50%; background: rgb(11 20 36 / 0.62); fill: #fff; }
+button.kit-film__stop:hover svg { background: rgb(11 20 36 / 0.9); }
+button.kit-film__stop:focus-visible { outline: 3px solid #5fd3c9; outline-offset: -4px; }
