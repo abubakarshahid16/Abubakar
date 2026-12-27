@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -241,14 +242,43 @@ def _decode(data: str | None) -> str:
 SAME_TEXT = 0.6
 
 
+def _words(text: str) -> Counter[str]:
+    """The words and numbers of a text, each as often as it stands there; a link's address is not a word anybody reads."""
+    return Counter(re.findall(r"\w+", re.sub(r"<?(?:https?|mailto|cid):[^\s>]*>?", " ", text.casefold())))
+
+
 def _holds(plain: str, rich: str) -> bool:
-    words = set(re.findall(r"\w+", rich.casefold()))
-    return len(words & set(re.findall(r"\w+", plain.casefold()))) >= SAME_TEXT * len(words)
+    said, other = _words(plain), _words(rich)
+    return sum(w in said for w in other) >= SAME_TEXT * len(other)
+
+
+ONLY_THERE = "[Only in the formatted version of this e-mail:]"
+CROSSED_THERE = "[Words are crossed out in the formatted version of this e-mail and stand here as if they were not. Open the e-mail itself.]"
+MORE_THERE = "[More stands in the formatted version of this e-mail and is not given here. Open the e-mail itself.]"
+
+
+def _with_the_rest(plain: str, rich: str) -> str:
+    """The plain version with the lines that only the other one holds under it: a table left out of the plain text. Where these may be
+    COMPANY's own words, it is only said that there is more."""
+    from .technical_query_company_words import mail, may_be_company
+
+    said, more, title, near = _words(plain), [], False, False
+    for line in rich.split("\n"):
+        words = _words(line)
+        title = title or (may_be_company(line) and not re.match(r"\W*(?:dear\b|(?:to|attn)\s*:)", line, re.IGNORECASE))
+        if any(said[w] < n for w, n in words.items()):
+            more.append(line)
+            near = title
+        else:
+            said.subtract(words)
+    if not more:
+        return plain
+    return plain.rstrip() + "\n\n" + (MORE_THERE if near or mail(rich) != rich else "\n".join([ONLY_THERE, *more]))
 
 
 def _body(part: dict[str, Any]) -> str:
-    """The words of an e-mail. Of two versions of one text (multipart/alternative) the plain one, unless the other says clearly more or
-    crosses words out, which plain text cannot show. Parts that stand one after the other are all read: a scanner's plain footer once
+    """The words of an e-mail. Of two versions of one text (multipart/alternative) the plain one, with what only the other
+    one says under it, unless the other says clearly more or crosses words out, which plain text cannot show. Parts that stand one after the other are all read: a scanner's plain footer once
     replaced the whole question, which was in HTML."""
     mime = str(part.get("mimeType", "")).lower()
     if mime == "text/plain":
@@ -266,8 +296,13 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
-    if plain.strip() and ((_holds(plain, rich) and docx_signs.STRUCK not in rich) or _hides(plain, rich)):
-        return plain
+    if plain.strip():
+        from .technical_query_company_words import mail
+
+        struck = docx_signs.STRUCK in rich
+        # a box of COMPANY's ends at an empty line, which only the plain version keeps
+        if _hides(plain, rich) or (_holds(plain, rich) and (not struck or mail(plain) != plain)):
+            return _with_the_rest(plain, rich) + ("\n" + CROSSED_THERE if struck else "")
     return rich or plain
 
 
@@ -289,8 +324,9 @@ _DEEPEST = 200
 class _Tree(HTMLParser):
     """An e-mail's HTML as nested [tag, attributes, children]; a forgotten end tag of a cell or row is made good."""
 
-    def __init__(self) -> None:
+    def __init__(self, crossed: dict[str, str]) -> None:
         super().__init__(convert_charrefs=True)
+        self.crossed = crossed
         self.root: list[Any] = ["", {}, []]
         self.open = [self.root]
 
@@ -308,6 +344,9 @@ class _Tree(HTMLParser):
         elif tag == "tr":
             self._close({"tr"}, {"table"})
         node = [tag, dict(attrs), []]
+        look = str(node[1].get("style") or "")
+        if "text-decoration" not in look.lower() and any(self.crossed.get(k) in {"", tag} for k in str(node[1].get("class") or "").lower().split()):
+            node[1]["style"] = look + ";text-decoration:line-through"
         self.open[-1][2].append(node)
         if tag not in _VOID and len(self.open) < _DEEPEST:
             self.open.append(node)
@@ -356,9 +395,25 @@ def _row(cells: list[str]) -> str:
     return " | ".join(" ".join(c.split()) for c in cells)
 
 
+def _crossed_classes(html: str) -> dict[str, str]:
+    """{style class: the tag it is for, or none} of the classes that cross words out in an e-mail; the last rule of a class counts."""
+    found: dict[str, str] = {}
+    for block in re.split(r"<style", html, flags=re.IGNORECASE)[1:]:
+        for rule in block.lower().split("</style", 1)[0].split("}"):
+            names, _, look = rule.partition("{")
+            for name in names.split(",") if "text-decoration" in look else []:
+                tag, dot, kind = name.split(">")[-1].strip().partition(".")
+                if dot and re.fullmatch(r"[\w-]+", kind) and re.fullmatch(r"\w*", tag):
+                    if "line-through" in look:
+                        found[kind] = tag
+                    else:
+                        found.pop(kind, None)
+    return found
+
+
 def visible(html: str) -> str:
     """What a reader sees of an e-mail in HTML: a line for each paragraph and table row, crossed-out words said to be so."""
-    tree = _Tree()
+    tree = _Tree(_crossed_classes(html))
     tree.feed(html)
     tree.close()
     return _tidy(_said(tree.root))
