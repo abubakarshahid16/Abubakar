@@ -734,7 +734,7 @@ def small_talk_reply(kind: str, *, provider_line: str) -> str:
         "acknowledgement": "Okay. What would you like to look at next?",
         "farewell": "Goodbye. Your conversation is saved here.",
         "about_the_assistant": (
-            "I'm the chat in RAG Intelligence. I answer from your documents and show the page each "
+            "I'm the chat in Sanad. I answer from your documents and show the page each "
             "point came from, and I can answer general engineering questions too - those are "
             f"labelled as general knowledge. {provider_line}"),
         "empty": "Type a question to begin.",

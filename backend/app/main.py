@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
 from . import ai_words
+from .brand import APP_NAME
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
@@ -331,7 +332,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="RAG Intelligence System",
+    title=APP_NAME,
     version="0.1.0",
     lifespan=lifespan,
     # A trailing slash previously resolved to the same route via a redirect,
@@ -1404,7 +1405,7 @@ def download_report(report_id: str,
             content=data, media_type="application/pdf",
             headers={
                 "Cache-Control": "private, no-store",
-                "Content-Disposition": f'attachment; filename="rag-intelligence-report-{report_id}-recreated.pdf"',
+                "Content-Disposition": f'attachment; filename="sanad-report-{report_id}-recreated.pdf"',
             },
         )
     # private, no-store - NOT the max-age page images use. A page image is a
@@ -1412,7 +1413,7 @@ def download_report(report_id: str,
     # The download name is the server-assigned id, never the question.
     return FileResponse(
         path, media_type="application/pdf",
-        filename=f"rag-intelligence-report-{report_id}.pdf",
+        filename=f"sanad-report-{report_id}.pdf",
         headers={"Cache-Control": "private, no-store"},
     )
 
