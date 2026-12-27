@@ -1421,8 +1421,8 @@ def test_not_found_is_no_fact_while_a_held_paper_of_the_contract_is_not_read(ai)
         conn.commit()
     ai[0].clear()
     faults = _write()["text"]["faults"]
-    assert "never write as a fact" in searched[-1] and "never write as a fact" not in searched[0] and "Schedule Z.pdf" not in searched[-1]
-    assert any(f.startswith("The letter says that something was not found, but 1 held paper(s)") for f in faults)
+    assert "never write as a fact" in searched[-1] and "never write as a fact" not in searched[0] and "not read in: Invented Schedule Z.pdf" in searched[-1]
+    assert any(f.startswith("The letter says that something was not found, but 1 held paper(s)") and "Invented Schedule Z.pdf" in f for f in faults)
     ai[1][:] = [_said()]
     assert not any("could not be read by the AI" in f for f in _write()["text"]["faults"])
 

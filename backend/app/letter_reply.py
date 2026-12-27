@@ -154,7 +154,7 @@ NOT_GIVEN = "These letters on the matter are held, but the AI could not read the
 OLD_NOT_GIVEN = "The AI could not be given the text that stood before, because one of its papers cannot be read now or its papers are not on record. Compare the two: a change made by a person may be missing."
 LOST = "The version before named these letters or dates, and the text the AI wrote after it does not: {names}. See in the history whether they still matter."
 _DAY = re.compile(r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b")
-OUT_OF_REACH = "The letter says that something was not found, but {n} held paper(s) could not be read by the AI or given to it. Look there before you approve."
+OUT_OF_REACH = "The letter says that something was not found, but {n} held paper(s) could not be read by the AI or given to it{names}. When one of them could hold it, look there before you approve."
 CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
 ROOM = 12_000
@@ -488,8 +488,8 @@ def _write(job: Job) -> dict[str, Any]:
         made["faults"] = [*made["faults"], *more]
     away = len(away | reader.unread | reader.withheld)
     if away and technical_query_direct._not_found(made["letter"]):
-        made["beside"] = [*made["beside"], OUT_OF_REACH.format(n=away)]
-        made["faults"] = [*made["faults"], OUT_OF_REACH.format(n=away)]
+        said = OUT_OF_REACH.format(n=away, names=reader.unread_called())
+        made["beside"], made["faults"] = [*made["beside"], said], [*made["faults"], said]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if job.kind == CHECK:
