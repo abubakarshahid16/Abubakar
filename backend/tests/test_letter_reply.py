@@ -874,11 +874,22 @@ def test_a_firm_answer_to_a_letter_whose_attachment_is_not_held_is_said(ai, monk
     assert fault.endswith("approval of a person") and "NO FILE OF IT IS HELD" in ai[0][0][1]
 
 
-@pytest.mark.parametrize(("alone", "sessions"), [(False, 2), (True, 3)])
-def test_too_firm_goes_back_only_beside_an_attachment_that_is_not_held(ai, second, monkeypatch, alone, sessions):
-    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: alone)
-    ai[1][:] = [_said(), json.dumps([_point(effect="too firm")]), _said()]
-    assert any("only COMPANY can decide" in f for f in _write()["text"]["faults"]) and len(ai[0]) == sessions
+_CV = "Please approve the engineer whose CV is attached to this letter for your review. We also ask for a meeting every month with your team."
+
+
+@pytest.mark.parametrize(("body", "document_id", "quote", "sessions"), [
+    (_CV, "d16", "the engineer whose CV is attached to this letter", 3),  # the answer rests on the paper that is not held
+    (_CV, "d16", "We also ask for a meeting every month with your team", 2),  # another matter of the same letter
+    (_CV, "contract", "shall send the pump data sheets before the order is placed", 2),  # a clause names no missing paper
+    (_CV, "d16", "the engineer whose record is attached to this letter", 2),  # words that do not stand there
+    ("Please approve the engineer whose CV we show here for your review.", "d16", "the engineer whose CV we show here for your review", 2),
+])  # fmt: skip
+def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_held(ai, second, body, document_id, quote, sessions):
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", "ENGINEER", body))
+    letters.read_files()
+    ai[1][:] = [_said(), json.dumps([_point(effect="too firm", document_id=document_id, quote=quote)]), _said()]
+    faults = _write(f"{MINE}16")["text"]["faults"]
+    assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions
 
 
 @pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2)])

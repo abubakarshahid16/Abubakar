@@ -377,7 +377,7 @@ def _write(job: Job) -> dict[str, Any]:
     made, seconds, kept_back = checked(got), got.seconds, got.kept_back
     if job.kind == REPLY and technical_query_second_reader.enabled():
         other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
-        made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=alone)
+        made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back += more
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
@@ -394,7 +394,7 @@ def _pages_of(document_id: str) -> int:
     return int(found[0] or 0) if found else 0
 
 
-def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop, alone: bool) -> tuple[dict[str, Any], float, int]:
+def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop, alone: str) -> tuple[dict[str, Any], float, int]:
     """(the reply after a second AI session has read its decisions, the seconds of all sessions, tool answers kept back in the second writing).
     A fault in here never costs the letter: it stays, and a person is told that its decisions were not read a second time."""
     R, seconds = letter_second_reader, first.seconds
@@ -408,7 +408,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
 
         read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
         points, cut = read or ([], 0)
-        code = R.by_code(made["answers"], alone)
+        code = R.by_code(made["answers"], bool(alone))
         doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
         back = [*code, *R.back(points, alone)]
         doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
