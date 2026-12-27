@@ -135,6 +135,17 @@ it("each point stands under the question it answers; one that names a saving too
   expect(rest.map((p) => p.title)).toEqual(["Older point"]); // what it is about was not asked yet: nobody guesses
 });
 
+it("one matter stands once: a saving is not told again beside its own card, and a point of both readings is one", () => {
+  const on = (letter: string, over: Partial<TodayCard>): Point => ({ ...point({ proven: true, ...over }), ids: [`letter-${letter}`] });
+  const money = [on("74", { title: "Fence", side: "lose" }), on("12", { title: "Credit for two gates", side: "save" }), on("9", { title: "Promise", side: "lose" })];
+  const day = [on("12", { title: "Gates again", side: "delay", save: "Two gates may bring a credit" }), on("5", { title: "Road", side: "delay", save: "Less road" }), on("6", { title: "Roof", side: "delay", save: "Less road" }), on("9", { title: "Promise again", side: "right" })];
+  const { questions, first } = kjoQuestions(day, { points: money, rights: [{ key: "r", title: "Last day" }] }, true);
+  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Promise"], ["Credit for two gates", "Less road"], ["Road", "Roof"], ["Last day"]]);
+  expect([questions[0]!.points[1]!.also?.map((p) => p.title), questions[1]!.points[0]!.also?.map((p) => p.title), first?.title]).toEqual([["Promise again"], ["Gates again"], "Fence"]);
+  // the only point of a question stays there, or the page would say that nothing was found
+  expect(kjoQuestions([on("9", { title: "Alone", side: "delay" })], { points: money }, true).questions[2]!.points.map((p) => p.title)).toEqual(["Alone"]);
+});
+
 it("a question without a point says so, and never that there is nothing", () => {
   const none = (read: boolean) => kjoQuestions([], { points: [] }, read).questions.map((x) => x.none);
   expect(none(true)[1]).toMatch(/^The AI found no point about this in the papers it read\./);

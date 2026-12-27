@@ -881,6 +881,8 @@ def _spoken_of(value: Any, records: Listed) -> list[str]:
         return [t for one in v for t in texts(one)] if isinstance(v, list) else [v] if isinstance(v, str) else []
 
     said = " \n ".join(texts(value)).upper()
+    # a letter's number is no question's: "L-0012-31", "letter 00012" (a change to question 12 took a card about letter 12 away, 27 Dec 2026)
+    said = re.sub(r"(?<![A-Z0-9\-])L-\d+(?:-\d\d)?(?![\d\-])|\b(LETTERS?|REPL(?:Y|IES)) 0\d+(?:-\d\d)?(?![\d\-])", " ", said)
     numbers = {int(n) for n in re.findall(r"(?<![\w.])[0-9]{1,6}(?!\w|[.,][0-9])", said)}
     named = set(named_in(said))
     return [s for s in records.rows if s.upper() in said or s.upper() in named or ((m := re.search(r"-0*([0-9]+)(?:/|$)", s)) and int(m[1]) in numbers)]

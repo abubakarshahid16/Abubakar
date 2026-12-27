@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from . import chat, chat_analyst, chat_model, claude_session
+from . import card_letters, chat, chat_analyst, chat_model, claude_session, letters, technical_query_inbox
 from .access import AccessScope
 from .db import connect
 
@@ -64,9 +64,15 @@ CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money
 - "side": the one of these it is about most: "lose", "save", "delay" or "right".
 - "short": one sentence of at most 16 words with what KJO loses or gains by it, never what the app counts.
 - "do": one sentence of at most 16 words with the next step and its date when there is one.
-- "save": one sentence of at most 16 words with what KJO can save or claim in the same matter (less work, a credit, a cost the contractor must carry), only when a paper or the contractor's own words say so; else empty.
+- "save": one sentence of at most 16 words with what KJO can get back or need not pay in the same matter (less work, a credit), only when a paper or the contractor's own words say so; else empty. A credit needs the clause on changes: read it, and when it asks for a formal change first, say so. A cost that stays with the contractor anyway, or a right we only reserved, is no saving: leave it empty.
 - "sum": the one amount this matter is about, only the figure with its currency as a line you quote for this card prints it; empty when no paper names it. Never an amount you worked out.
-All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows."""
+All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows.
+A title or a step never closes a matter for good ("accept nothing", "refuse", "reject"): say what is missing first ("confirm nothing yet", "answer after the contract person has read it"). When our contract already gives the contractor a part of what they ask, that part stands in "short" or "do".
+When you say that KJO may owe time or money, name in the same sentence the conditions the clause sets (whose delay it is, whether the contractor must give notice first); when they do not fit, say "only if the contract's conditions are met". Never say that silence helps the contractor unless a clause you quote says so.
+Never advise to ask the contractor for a price or a proposal. Name a letter of ours with its whole short number and its year, as the list gives it ("our letter L-0009-26"), and theirs as "letter L-00012"; never a number alone.
+A reply of ours that is older than the contractor's letter does not answer it: compare both dates before you advise to check or send it. A due date that only our own log gives is "the date in our log".
+When you quote somebody who is neither the contractor nor us (a bidder, a licensor), say whose words they are. Never call one matter the largest, the costliest or the most serious when no sum is known.
+Give in "questions" only a question whose own words are about this matter; one that only a draft of ours connects with it is none."""
 LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
 The first reader is a manager who has never seen the project, so every card can be explained to another person in one sentence. One card, one matter: what belongs to the same matter stands in one card, and two cards never rest on the same question. The title is the step to take, in at most six plain words, without a code.
 There is one order: the first card is the matter that "decide" and the headline speak of, and they name no other step beside it.
@@ -266,10 +272,17 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     settled = [s for s in analysis["settled"] if s not in changed]
     about_words = _about(scope, {q["id"] for c in cards for q in c["questions"]})
     since = sum(now.get(i) != stamp for i, stamp in stood.items()) + sum(i not in stood for i in now)
+    listed = letters.overview(scope, technical_query_inbox.today())["rows"] if cards else []
+    drawn = []
+    for c in cards:
+        papers = _papers(c, analysis)
+        about_letters = card_letters.of(c, papers, listed)
+        mine = {q["id"] for q in card_letters.questions(c, analysis, about_letters)}
+        drawn.append((c | {"questions": [q for q in c["questions"] if q["id"] in mine], "title": card_letters.careful(c["title"]), "do": card_letters.careful(c.get("do"))}, papers, about_letters))
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
-        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": _papers(c, analysis), "answered": _answered(c)} for c in cards],
-        "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] if whole and analysis["decide"]["what"] else None,
+        "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": papers, "letters": about_letters, "answered": _answered(c)} for c, papers, about_letters in drawn],
+        "headline": analysis["headline"] if whole else None, "decide": analysis["decide"] | {"what": card_letters.careful(analysis["decide"]["what"])} if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
             None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since this reading." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,

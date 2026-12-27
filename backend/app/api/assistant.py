@@ -197,6 +197,13 @@ class AssistantTodayPaper(BaseModel):
     quote: str | None = None
 
 
+class AssistantTodayLetter(BaseModel):
+    letter: str
+    #: its short number as it is written: "L-00012", ours "L-0009-31"
+    ref: str
+    ours: bool = False
+
+
 class AssistantTodayCard(BaseModel):
     title: str
     text: str | None = None
@@ -217,6 +224,8 @@ class AssistantTodayCard(BaseModel):
     sum: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
+    #: the letters it is about, the contractor's first (`card_letters`)
+    letters: list[AssistantTodayLetter] = []
     #: the questions it speaks of that KJO has answered already
     answered: list[str] = []
 
