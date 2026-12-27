@@ -39,14 +39,15 @@ You have about three minutes. Your last message is only a JSON list with one ent
 "pick" is the letter of the answer, or "open" when no page settles it; then "why" says what is missing."""
 
 CHOSEN = "a fresh AI reader, who was not told which answer the letter uses, decided this question from the clause. Question: {question}. The first letter: {mine}. Decided: {theirs}. Ground: {why}."
-DECIDED = " A fresh AI reader read the page so: {why}."
+DECIDED = R.READ + "read the page so: {why}."
 OPEN = "no page settles this question for certain. Question: {question}. The letter: {mine}. Also possible: {others}. {why}"
 SPLIT = "One fresh AI reader picked an answer that asks less, and a second one, who did not know of the first, did not confirm it"
 LESS_SAFE = " It asks less on a matter of safety, so this answer was not sent to the writer."
+STRICTER = " Another answer asks more, so this is no proof: read the page before you approve."
 AGREED = "a fresh AI reader, who was not told which answer the letter uses, came to the same one. Question: {question}. The letter: {mine}. Ground: {why}."
 #: In the task of the second writing, after the points.
 KEEP = "SETTLED BY A PAGE, LEAVE THEM AS THEY ARE in the letter and in the list, also when another point changes something beside them (a hazard or a safety condition that a point names is still added, or made stricter):\n{lines}"
-TURNED = " A fresh AI reader had read the page as the first letter did: {why}."
+TURNED = R.READ + "had read the page as the first letter did: {why}."
 FOLLOW = ("The points that a fresh reader decided from the clause are settled. For these points only, this takes the place of the sentence above that you never go "
           "from a reading that asks more to one that asks less, and of every rule that the stricter reading stands or that a second reading stays a doubt in the "
           "notes: put the decided answer into the letter, the list of decisions (\"used\") and the notes, whether it asks more or less. A hazard, a safety "
@@ -192,7 +193,9 @@ def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], point
             line = AGREED.format(question=question, mine=mine["says"], why=why)
             out["kept"].append({"decision": c["decision"], "theirs": option, "question": question, "why": why, "line": line})
             if c["points"] or c["less"]:
-                out["hold" if unsafe else "beside"] += [line, *(told[n] for n in c["points"])]
+                if c["less"]:  # two readers can read a page wrongly in the same way: an easier answer is never put to rest (unseen CFC, 27 Dec 2026)
+                    line = out["kept"][-1]["line"] = line + STRICTER
+                out["hold" if unsafe or c["less"] else "beside"] += [line, *(told[n] for n in c["points"])]
             continue
         line = CHOSEN.format(question=question, mine=mine["says"], theirs=option["says"], why=why)
         safety = unsafe or any(o["effect"] == "unsafe" and (not o["decision"] or R._names(o, c["decision"])) for o in points)

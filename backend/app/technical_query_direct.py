@@ -607,7 +607,9 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
     lines, beside = [x for x in lines if x not in untrue], [x for x in beside if x.removeprefix("- ") not in untrue]
-    still = [*hold, *R.changes(decisions, after, grounds).values(), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
+    told_now = R.changes(decisions, after, grounds).values()
+    beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
+    still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
@@ -649,12 +651,6 @@ def _undecided(found: list[str], decisions, decided) -> list[str]:
     return [f for f in found if f not in gone]
 
 
-def _sense(text: str) -> tuple[list[str], int]:
-    """The figures of a sentence and how often it says no: what must stay when its other words change."""
-    bare = re.sub(r"\[[^\[\]]{0,60}\]|\b(?:clause|section|paragraph|table|page)s?\s+[\d.]*\d", " ", text, flags=re.IGNORECASE)
-    return sorted(re.findall(r"\d+(?:\.\d+)?", bare)), len(re.findall(r"\b(?:not|no|never|none|without|cannot|nor|neither|refuse[sd]?|reject(?:s|ed)?)\b", bare, re.IGNORECASE))
-
-
 def _unsourced(letter: str) -> list[str]:
     """The sentences of the letter that give COMPANY's position without a source, for the second writing: found here, the
     writer can still look for the page; the label they get later only holds the approval."""
@@ -680,7 +676,7 @@ def _gone(first: str, second: str) -> list[str]:
     R = technical_query_second_reader
 
     def there(said: str, x: str) -> bool:
-        return R._alike(said, x) >= 0.6 and _sense(said) == _sense(x)
+        return R._alike(said, x) >= 0.6 and R.sense(said) == R.sense(x)
 
     def words(x: str) -> set[str]:
         return set(re.findall(r"[a-z]{4,}|\d+(?:\.\d+)?", re.sub(r"\[[^\[\]]{0,60}\]", " ", x).casefold()))

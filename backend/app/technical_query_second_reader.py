@@ -83,6 +83,11 @@ LEFT = "this order of the first letter names a page and was not found again in t
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
+OTHER, COST = " A figure, a yes or no, or a direction in it is not the same as before.", " It is about cost or time."
+#: How the ground of a page begins (`technical_query_chooser`).
+READ = " A fresh AI reader "
+_WAYS = re.compile(r"\b(open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only)(?:s|d|ed)?\b")
+_COSTS = re.compile(r"\b(?:costs?|price|pay(?:s|ment)?|claim|time|schedule|delay)\b", re.IGNORECASE)
 DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
 #: Two readings are taken for the same one from this share of common words and figures on.
@@ -343,6 +348,25 @@ def eased(before: list | None, after: list | None, points: list[dict[str, Any]] 
     return True if "less" in ways else None if ways else False
 
 
+def sense(text: str) -> tuple[list[str], int]:
+    """The figures of a sentence and how often it says no: what must stay when its other words change."""
+    bare = re.sub(r"\[[^\[\]]{0,60}\]|\b(?:clause|section|paragraph|table|page)s?\s+[\d.]*\d", " ", text, flags=re.IGNORECASE)
+    return sorted(re.findall(r"\d+(?:\.\d+)?", bare)), len(re.findall(r"\b(?:not|no|never|none|without|cannot|nor|neither|refuse[sd]?|reject(?:s|ed)?)\b", bare, re.IGNORECASE))
+
+
+def weighs(note: str) -> bool:
+    """A change that holds the approval: safety, less asked, another figure, yes or no or direction, a new answer on cost or time, or a page decided
+    it. Other words alone are an ordinary note (release test of 27 Dec 2026: 25 of 97 lines to decide first were such notes), and the note that nobody
+    read the second letter again holds anyway."""
+    return any(x in note for x in (SAFETY, LESS, OTHER, COST, READ, NOT_COMPARED))
+
+
+def _turns(a: str, b: str) -> bool:
+    """Another figure, another number of "no", or another direction ("fail open" and "fail closed")."""
+    ways = [sorted(set(_WAYS.findall(_plain(x, whole=True).casefold()))) for x in (a, b)]
+    return sense(_plain(a, whole=True)) != sense(_plain(b, whole=True)) or ways[0] != ways[1]
+
+
 def same_words(a: str, b: str) -> bool:
     """The same words, figures and signs in the same order ("fail open" and "fail closed" are two answers)."""
     one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", _plain(x, whole=True).casefold()) for x in (a, b))
@@ -372,7 +396,7 @@ def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
 
 
 def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
-    """{id: the note that holds} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
+    """{id: the note} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
     is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
     rule threw away because they asked less were each the better one, so the engineer is told now."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
@@ -383,13 +407,13 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
         if theirs is None or same_words(mine["says"], theirs["says"]):
             continue
         asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
-        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + grounds.get(_key(d), "")
+        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
     for n, d in enumerate(after):
         mine = d["readings"][d["used"] - 1]
         if _now(d, before) is None:
-            out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else ""))
-    return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1])))
+            out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else "") + (COST if _COSTS.search(f"{d.get('question')} {mine['says']}") else ""))
+    return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1], not weighs(x[1]))))
 
 
 def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]]) -> bool:

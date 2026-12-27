@@ -393,3 +393,27 @@ def test_t10_two_answers_for_one_decision_go_nowhere():
     raw = [{**LESS, "effect": "wrong", "asks": "more", "better": x} for x in ("a clearance of 4 m", "a clearance of 5 m")]
     _points, _asked, out = rounds([choice(readings=CLEARANCE)], raw, ["4 m", "5 m", "2 m"])
     assert not [c for c in out["changed"] if c["decision"]] and not out["back"] and len(out["hold"]) >= 2 and "d1" not in out["decided"]
+
+
+@pytest.mark.parametrize("before, now, holds", [("two coats of paint", "a second coat of paint", False), ("the valve fails open", "the valve fails closed", True), ("a gap of 3 m", "a gap of 4 m", True),
+                                                ("the bypass is accepted", "the bypass is not accepted", True), ("a drip pan that is accepted", "COMPANY accepts a drip pan", False)])  # fmt: skip
+def test_t11_other_words_alone_are_an_ordinary_note(before, now, holds):
+    first, second = ([choice(asked="yes", readings=[{"says": x, "asks": "same"}])] for x in (before, now))
+    (note,) = C.R.changes(first, second, {}).values()
+    assert C.R.weighs(note) is holds
+
+
+def test_t11_cost_and_what_cannot_be_compared_always_hold(library, on):
+    cost = choice(id="D4", question="Who bears the cost?", asked="yes", readings=[{"says": "COMPANY bears it", "asks": "same"}])
+    paint = choice(id="D5", question="Which paint?", asked="yes", readings=[{"says": "grey", "asks": "same"}])
+    one, two = C.R.changes([choice()], [choice(), paint, cost], {}).values()
+    assert C.R.COST in one and C.R.weighs(one) and not C.R.weighs(two) and C.R.weighs(C.R.NOT_COMPARED)
+    _seen, made = play(library, [full(choice(readings=READINGS)), full(choice(readings=READINGS), paint, cost)], [point(decision="D1")])
+    text = made["result"]["answer"]
+    assert any("bears the cost" in x and "Decide this first" in x for x in text.splitlines()) and any("Which paint" in x and "Decide this first" not in x for x in text.splitlines())
+
+
+def test_t11_an_easier_answer_is_never_put_to_rest():
+    asked = C.choices([choice(readings=READINGS, used=2)], points := C.R.objections(json.dumps([point(better="Plan 53B with a pressurised barrier", decision="D1", effect="wrong")]), lambda *a: True)[0])
+    out = C.settled(asked, C.picked(json.dumps([pick("Plan 11", c) for c in asked]), asked, lambda *a: True), points, ["the point"])
+    assert any(C.STRICTER in x for x in out["hold"]) and "the point" in out["hold"] and not out["beside"]
