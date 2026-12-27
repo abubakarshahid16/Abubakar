@@ -65,6 +65,13 @@ def test_c1_a_bare_number_is_the_contractors_letter_only_when_the_card_quotes_it
     assert (
         refs(["o33"], do="Send our reply to letter L-33.") == []
     )  # never ours by a bare number
+    assert "L-00074" not in [
+        x["ref"]
+        for x in card_letters.of(
+            {"do": "Check our letter L-74."}, [{"document_id": "d74"}], ROWS
+        )
+        if x["named"]
+    ]
 
 
 def test_c2_the_contractors_letter_comes_first():

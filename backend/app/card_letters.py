@@ -21,7 +21,6 @@ _WRITTEN = re.compile(
 _OWNER = r"\b(?:our|kjo(?:'s|\u2019s)?|company(?:'s|\u2019s)?|unsent)\s+(?:(?:own|unsent|written|earlier|waiting|draft)\s+)*"
 #: Directly before a number: whose it is, "the contractor's reply 0033"; any other reply is ours.
 _THEIRS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:(?:letters?|repl(?:y|ies))\s+)?$")
-_OURS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:letters?\s+)?$")
 _OURS = re.compile(rf"(?i){_OWNER}(?:letters?\s+|repl(?:y|ies)\s+)?$|\brepl(?:y|ies)\s+$")
 #: What the reader sees at once, the title first: the letter named earliest is the one the card is about.
 _FIELDS = ("title", "do", "short", "text", "save")
@@ -59,7 +58,7 @@ def _meant(m: re.Match, before: str, rows: list[dict[str, Any]], quoted: set[str
     same = [(r, *_tail(r["reference"])) for r in rows]
     same = [x for x in same if x[1] and int(x[1]) == int(digits) and (not year or x[2] == year) and (x[1] == digits or not digits.startswith("0"))]
     if not year and not digits.startswith("0"):
-        same = [x for x in same if x[0]["side"] != letters.OUT and x[0]["document_id"] in quoted]
+        same = [x for x in same if x[0]["side"] != letters.OUT and x[0]["document_id"] in quoted and _whose(m, before) != letters.OUT]
     elif not year and (whose := _whose(m, before)):  # with its year a number says itself whose it is
         same = [x for x in same if (x[0]["side"] == letters.OUT) == (whose == letters.OUT)]
     return same[0][0] if len(same) == 1 else None
