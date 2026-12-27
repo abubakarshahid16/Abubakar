@@ -841,6 +841,9 @@ class SettingsExt(BaseModel):
     #: the writer decides from it (`technical_query_sheet`, 27 Dec 2026). Needs the second reader. Off until it is measured better than the way
     #: above on the same queries. Env: TECHNICAL_QUERY_SHEET_ENABLED.
     technical_query_sheet_enabled: bool = False
+    #: Where a TQ / CFC reply could decide otherwise, a fresh session that is not told which answer the letter uses picks by the clause, and that
+    #: pick goes back whether it asks more or less (owner, 27 Dec 2026). Needs the second reader. Off until measured on stored replies.
+    technical_query_chooser_enabled: bool = False
     #: THE ASSISTANT AS AN ANALYST (owner, 25 Dec 2026): a question in the side panel that code cannot count is answered by one Claude session that reads
     #: every contractor question the person may see and opens the papers itself (`chat_analyst`). Same send gate, USD 0. The way-back switch: off, such a
     #: question goes to Chat's own ways as before. Env: ASSISTANT_ANALYST_ENABLED.

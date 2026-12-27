@@ -303,10 +303,11 @@ def _alike(a: Any, b: Any) -> float:
     return len(one & two) / len(one | two) if one | two else 0.0
 
 
-def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = ()) -> bool | None:
+def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = (), decided: frozenset[str] = frozenset()) -> bool | None:
     """The second list uses, for a question of the first (the same id), the reading the first one named as asking less than its own. None: a
     question that had an easier reading cannot be compared (its id is gone, or its reading is written in quite other words). A decision
-    on something a later contract paper removed (`points`) may ask less, and one nobody asked may go: both are said in a note."""
+    on something a later contract paper removed (`points`) may ask less, and one nobody asked may go: both are said in a note. `decided`: the ids a clause decided otherwise
+    (`technical_query_chooser`), also said in a note."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
         return None
     used = {str(d.get("id") or ""): d["readings"][d["used"] - 1]["says"] for d in after}
@@ -317,7 +318,7 @@ def eased(before: list | None, after: list | None, points: list[dict[str, Any]] 
         named = [o for o in points if o["proven"] and mine_only and _names(o, _key(d))]
         if named and any(map(_may_ask_less, named)) and all(o["effect"] != "unsafe" and o["asks"] != "more" for o in named):
             continue
-        if mine_only and _unasked(d) and str(d["id"]) not in used:
+        if mine_only and (_key(d) in decided or (_unasked(d) and str(d["id"]) not in used)):
             continue
         mine = d["readings"][d["used"] - 1]
         easier = [r["says"] for r in d["readings"] if _ASKS[r["asks"]] < _ASKS[mine["asks"]]]

@@ -28,6 +28,7 @@ from . import (
     company_way_of_deciding,
     library_reader,
     numparse,
+    technical_query_chooser,
     technical_query_clause_exists,
     technical_query_records,
     technical_query_remark,
@@ -555,6 +556,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     def left_out(listed: list | None) -> list[str]:
         return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
 
+    plain = f"{matter}\n\n{technical_query_sheet.shown(sheet)}" if sheet else matter
     if sheet:
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
@@ -571,22 +573,56 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     beside = [R.advice(line) for o, line in told if R.advice_only(o)]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
+    chosen, seconds = _chosen(plain, decisions, points, other, proven, run=run, stop=stop, heard=heard) if read is not None else (None, 0.0)
+    letter = replace(letter, seconds=round(letter.seconds + seconds, 1))
+    if chosen:  # the clause decided; a rule of ours decides only what nobody chose on
+        rest = [points[n] for n in chosen["left"]]
+        told = [t for n, t in enumerate(told) if n in chosen["left"]]
+        list_faults = [f for f in found if f == R.NO_LIST]
+        lines = [*chosen["hold"], *(line for o, line in told if not R.advice_only(o)), *list_faults, *([R.CUT.format(n=cut)] if cut else [])]
+        beside = [*(f"- {x}" for x in chosen["beside"]), *(R.advice(line) for o, line in told if R.advice_only(o))]
+        sources |= chosen["sources"]
+        named |= frozenset(s["document_id"] for s in chosen["sources"].values()) & other.ids
     mend = [*R.to_mend(decisions), *left_out(decisions)]
-    back = [*R.goes_back(found, points, decisions), *mend, *_unsourced(letter.text)]
+    mended = R.goes_back(list_faults, rest, decisions) if chosen else R.goes_back(found, points, decisions)
+    back = [*(chosen["back"] if chosen else []), *mended, *mend, *_unsourced(letter.text)]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
+    if chosen and chosen["back"]:
+        once_more = f"{once_more}\n\n{technical_query_chooser.FOLLOW}"
     if sheet:
         once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     after, text = R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
-        return letter, [*R.notes([*lines, *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
-    still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
+    changed = chosen["changed"] if chosen else []
+    decided = frozenset(c["decision"] for c in changed if c["decision"])
+    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points, decided)):
+        return letter, [*R.notes([*lines, *(c["line"] for c in changed), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
+    still = [*technical_query_chooser.after(changed, after), *(f for f in R.faults(after) if f not in found and not chosen), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+
+
+def _chosen(matter: str, decisions, points, reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
+    """(what a fresh reader decided on the questions with more than one answer, the seconds it took); None: switched off, no such question, or no
+    answer of its own, and the second reader's points go the way before."""
+    from . import errors
+
+    C = technical_query_chooser
+    if not C.enabled() or not (asked := C.choices(decisions, points)):
+        return None, 0.0
+    try:
+        got = run(C.BRIEF, C.task(matter, asked), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
+        picks = C.picked(got.text, asked, proven) if got.ended == claude_session.FINISHED else None
+        out = C.settled(asked, picks, points) if picks else None
+    except Exception as exc:  # noqa: BLE001 - logged by type; the second reader's points go the way before
+        return errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, 0.0))
+    if stop.is_set():
+        raise NotWritten(claude_session.STOPPED)
+    return out, got.seconds
 
 
 def _unsourced(letter: str) -> list[str]:
