@@ -41,7 +41,7 @@ export function RunningLine({ on, load = loadRunning }: { on: boolean; load?: ty
   const count = useRunning(on, load)?.last?.problems.length ?? 0;
   if (!on) return null;
   return (
-    <p role="status" className="text-xs font-semibold text-warn-500">
+    <p aria-live="polite" className="text-xs font-semibold text-warn-500">
       {count > 0 ? <NavLink view="admin" className="underline">{count === 1 ? "1 thing in the app needs a look" : `${count} things in the app need a look`}</NavLink> : null}
     </p>
   );

@@ -15,9 +15,9 @@ it("the menu says how many things need a look, and nothing while all is well", a
   expect(await screen.findByText("2 things in the app need a look")).toBeInTheDocument();
   unmount();
   const quiet = answers(well);
-  render(<RunningLine on load={quiet} />);
+  const { container } = render(<RunningLine on load={quiet} />);
   await vi.waitFor(() => expect(quiet).toHaveBeenCalled());
-  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(container.querySelector('[aria-live="polite"]')).toBeEmptyDOMElement(); // it stands ready, so the words are read out when they come
 });
 
 it("a known problem stays in the menu when the next question fails", async () => {
