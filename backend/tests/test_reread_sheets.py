@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pymupdf
@@ -66,6 +68,8 @@ def sheet(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "db_path", tmp_path / "library.sqlite")
     monkeypatch.setattr(live_guard, "is_live_shaped", lambda path: False)
     monkeypatch.setattr(stored_paths, "recognition_pool", Here)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))  # the tool sets both for its helpers: put back after the test
+    monkeypatch.setenv("OCR_MODEL_DIR", str(settings.ocr_model_dir))
     db.reset_connection()
     db.init_db()
     submittal_review.ensure_schema()
@@ -314,3 +318,27 @@ def test_parts_side_by_side_read_every_page_once(tool, sheet):
         assert held.execute("SELECT COUNT(*) FROM sheets").fetchone()[0] == 2, "the sheet and the plain page"
     with pytest.raises(SystemExit):
         _run(tool, "read", work, "--part", "4/3")
+
+
+def test_a_fresh_helper_process_finds_the_data_folder_of_the_copy(tool, tmp_path, monkeypatch):
+    """A helper starts anew and reads its own settings: with only --db it looked in the default folder and found no file."""
+    copy = tmp_path / "copy" / "data"
+    copy.mkdir(parents=True)
+    (copy / "sheet.pdf").touch()
+    for name in ("DATA_DIR", "OCR_MODEL_DIR"):
+        monkeypatch.setenv(name, "to be put back")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(settings, "data_dir", settings.data_dir)
+    tool._tell_helpers(copy / "library.sqlite")
+    asks = "from app import stored_paths; from app.config import settings; print(stored_paths.local('/Users/other/data/sheet.pdf'), settings.ocr_model_dir, sep=chr(10))"
+    said = subprocess.run([sys.executable, "-c", asks], cwd=Path(tool.__file__).parent.parent / "backend", capture_output=True, text=True, check=True, timeout=60).stdout  # fmt: skip
+    assert said.split("\n")[:2] == [str(copy / "sheet.pdf"), str(settings.ocr_model_dir.resolve())]
+
+
+def test_without_the_pdfs_it_stops_with_one_clear_message(tool, sheet):
+    _doc_id, work, read = sheet
+    for one in settings.upload_dir.rglob("*.pdf"):
+        one.rename(one.with_suffix(".away"))
+    with pytest.raises(SystemExit, match="2 of 2 PDFs are not here"):
+        _run(tool, "read", work)
+    assert read["asked"] == 0

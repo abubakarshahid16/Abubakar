@@ -12,7 +12,7 @@ READ writes nothing into the database: it opens it read only, for a moment for e
 process of its own. Run it under `nice -n 19`. It can be stopped at any time and goes on where it was. Local only, no AI.
 
 ON A SECOND MACHINE, from a checked copy of the data folder, with this repository at the commit the live reader has, the same packages and
-the same files of the reader: start one `read` for each part of `--part 1/16` to `16/16`, all with the same --out (one core and about 1 GB
+the same files of the reader (OCR_MODEL_DIR says where, when they are not in the clone): start one `read` for each part of `--part 1/16` to `16/16`, all with the same --out (one core and about 1 GB
 each). When the last one has ended, bring the one --out file back: APPLY leaves every page alone whose file or stored text is another one.
 
 NOTHING THAT WAS READ IS LOST. The new text of a page is the new reading, then every line of the old text that does not stand whole in one
@@ -34,6 +34,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -177,6 +178,22 @@ def _reader_is_here() -> None:
             raise SystemExit(f"a file of the reader is missing: {name}")
 
 
+def _tell_helpers(db: Path) -> None:
+    """The data folder is the one the database lies in, here and in the recognition processes: a fresh process reads its settings anew."""
+    from app.config import settings
+
+    settings.data_dir = db.parent
+    os.environ["DATA_DIR"], os.environ["OCR_MODEL_DIR"] = str(db.parent), str(settings.ocr_model_dir.resolve())
+
+
+def _files_are_here(papers: list[sqlite3.Row], folder: Path) -> None:
+    from app import stored_paths
+
+    missing = sum(not Path(stored_paths.local(p["stored_path"]) or "").is_file() for p in papers)
+    if missing * 2 > len(papers):
+        raise SystemExit(f"{missing} of {len(papers)} PDFs are not here: the copy of the data folder must hold them beside the database, in {folder}")
+
+
 def _end(pool) -> None:
     """A process that hangs is ended; waiting for it would hang as well."""
     for process in list((getattr(pool, "_processes", None) or {}).values()):
@@ -191,13 +208,13 @@ def _mine(doc_id: str, page: int, part: tuple[int, int]) -> bool:
 
 def read(db: Path, work: sqlite3.Connection, hours: float, limit: int | None, part: tuple[int, int] = (1, 1)) -> dict:
     from app import ocr, stored_paths
-    from app.config import settings
 
     _reader_is_here()
-    settings.data_dir = db.parent
+    _tell_helpers(db)
     model, end, done, trouble, failures = ocr.model_signature(), time.monotonic() + hours * 3600, 0, 0, 0
     papers = _look(db, "SELECT DISTINCT d.id, d.sha256, d.stored_path FROM documents d JOIN page_ocr o ON o.document_id = d.id "
                        "WHERE d.status = 'ready' AND o.error IS NULL AND o.char_count > 0 AND o.model != ? ORDER BY d.page_count, d.id", (model,))  # fmt: skip
+    _files_are_here(papers, db.parent)
     # papers with pages that failed before come last: bad pages never keep the rest from being read
     bad = {r[0] for r in work.execute("SELECT DISTINCT document_id FROM sheets WHERE state = 'failed'")}
     papers.sort(key=lambda paper: paper["id"] in bad)
