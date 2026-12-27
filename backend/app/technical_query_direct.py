@@ -530,9 +530,9 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     after, text = R.split(new.text)
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
         return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
-    still = [*(f for f in R.faults(after) if f not in found), *R.to_mend(after), *([R.NOT_COMPARED] if eased is None else [])]
+    still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes(lines, again=True), *beside, *R.taken_out(decisions, after)], sources, named
+    return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
 
 
 def _written_whole(letter: str, first: str) -> bool:
