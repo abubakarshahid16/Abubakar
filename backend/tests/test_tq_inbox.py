@@ -310,9 +310,8 @@ def test_the_next_action_is_one_plain_step():
     assert step("sent", "Sent", "uncertain") == "Nothing to do"
     # the question was changed after the reply: "Finish the reply" named a reply that the page does not show (28 Dec 2026)
     for stored, word in (("drafting", "Draft"), ("awaiting_review", "Awaiting approval"), ("changes_requested", "Draft")):
-        assert I.next_action({"status": stored, "waiting_on_person": stored == "drafting"}, word, "form", True) == I.QUESTION_CHANGED
-    assert I.next_action({"status": "drafting"}, "Draft", "form", True) == "Wait for the new reply"  # a job runs: nothing for a person
-    assert I.next_action({"status": "approved"}, "Approved", "form", True) == "Prepare the email and send it"
+        assert I.next_action({"status": stored}, word, "form", I.QUESTION_CHANGED) == I.QUESTION_CHANGED
+    assert I.next_action({"status": "approved"}, "Approved", "form", I.QUESTION_CHANGED) == "Prepare the email and send it"
 
 
 # ---------------------------------------------------------------------------------------------------------------- the route

@@ -288,11 +288,30 @@ def test_the_list_says_what_to_do_when_the_question_changed_after_the_reply(repl
         with connect() as conn:
             return technical_query_inbox.describe(conn, rows)[replied]["next_action"]
 
+    def put(**fields) -> None:
+        with connect() as conn:
+            for name, value in fields.items():
+                conn.execute(f"UPDATE technical_queries SET {name}=?", (value,))
+
     _whole_start(monkeypatch)
     assert step() == technical_query_inbox.QUESTION_CHANGED
     assert tq.get(replied, "u1", True, True)["drafts"][-1]["for_earlier_wording"] is True  # the page says the same
+    # a person who may not read the attached form is told the same: the drafts were compared before the wording was hidden
+    item = {**tq.get(replied, "u1", True, True), "proposed_question": None}
     with connect() as conn:
-        conn.execute("UPDATE technical_queries SET proposed_question='Which pipe?'")
+        assert technical_query_inbox.describe(conn, [item])[replied]["next_action"] == technical_query_inbox.QUESTION_CHANGED
+    put(draft_note=D.WAITING_NOTE)  # it stands on the app's line
+    assert step() == technical_query_inbox.NEW_REPLY_COMES
+    put(draft_note=None, status="changes_requested")
+    job = J.enqueue(replied, set(), *VISIBLE, start_thread=False)  # its search is still to come
+    assert step() == technical_query_inbox.NEW_REPLY_COMES
+    J._set(job, state="done")
+    put(status="awaiting_review")
+    assert step() == technical_query_inbox.QUESTION_CHANGED and A.keeps_its_reply(tq.get(replied, "u1", True, True)) is None
+    with connect() as conn:
+        conn.execute("UPDATE query_drafts SET model=NULL")  # a person's own reply: the AI is refused, so it is not named as the way on
+    assert step() == technical_query_inbox.OWN_REPLY_CHANGED and A.keeps_its_reply(tq.get(replied, "u1", True, True))
+    put(status="drafting", proposed_question="Which pipe?")
     assert step() == "Finish the reply"
 
 

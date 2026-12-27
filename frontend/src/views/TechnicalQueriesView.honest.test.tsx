@@ -100,6 +100,14 @@ describe("the query screen order and its one notes fold", () => {
     expect(within(screen.getByTestId("earlier-replies")).getByText("Invented reply d1.")).toBeTruthy();
   });
 
+  it("a person's own reply to an earlier wording is edited, never offered to the AI, which is refused there", async () => {
+    const own = { ...draft("d1", 1, { question: "Invented older wording" }), model: null, for_earlier_wording: true };
+    api.get.mockResolvedValue({ ok: true, data: { ...base, status: "awaiting_review", drafts: [own], ready: ready({ draft_fresh: false }) } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const way = await screen.findByTestId("reply-for-new-wording");
+    expect(within(way).getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit the response"]);
+  });
+
   it("says once that nothing is found, and once that no reply exists", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...base, status: "drafting", evidence: [], drafts: [], ready: ready({ evidence: "none", draft: "none", marks: [] }) } });
     render(<TechnicalQueriesView queryId="q1" />);
