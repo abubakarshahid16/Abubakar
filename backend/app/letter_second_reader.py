@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import letter_reader, letter_reply_checks, letters
+from . import letter_reply_checks
 from . import technical_query_second_reader as Q
 
 STEP = "letter-second-reader"
@@ -48,13 +48,8 @@ YOUR REPLY:
 
 NOT_READ = "The second AI reading of the decisions did not finish. Compare each decision with its page before you approve, or have the reply written again."
 NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
-WRITTEN_AGAIN = "Written again after a second AI reader. Read these places once: {points}"
-NOW_FIRM = "First held open or refused, then answered after a second AI reader. Read the page before you approve: {points}"
+WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
-_NO = re.compile(r"\W*no\b", re.IGNORECASE)
-#: What can settle an answer, by the words the writer uses for it: a clause number, a part of the contract, a standard, a query, COMPANY's own letter.
-_GROUND = re.compile(r"\b\d+\.\d+|\b(?:clauses?|articles?|sections?|schedules?|append\w+|annex\w*|contract|agreement|scope of work|standards?|specifications?|procedures?|guidelines?|bid|law|SAMSS|SAES|SAEP|API|ASME|ASTM|ISO|IEC|NACE|NFPA|"
-                     r"quer(?:y|ies)|TQ|CFC|COMPANY(?:'s)?(?: \w+)? letters?|letters? (?:of|from|by) COMPANY)\b", re.IGNORECASE)  # fmt: skip
 _APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
 #: "Send the list of approved steel mills" asks for a paper. Only this plain wish, with these words alone, is left out: anything more in it is one for an approval.
 _ONLY_A_LIST = re.compile(
@@ -63,7 +58,8 @@ _ONLY_A_LIST = re.compile(
 #: The letter gives the answer already and a person only agrees: such an entry leaves nothing open.
 _STANDS = re.compile(r"\bLetter stands\s*:\s*yes\W*$", re.IGNORECASE)
 #: The usual words for cost, time and claims: there the letter refuses while the doubt stands in the list, as the rules want it, so such a point stays with the person.
-_KEPT_SHUT = re.compile(r"\b(?:costs?|pay(?:s|ment|ments)?|prices?|money|time|extensions?|delays?|claims?|liab\w+|damages|compensat\w+|amend\w*|waive\w*|variations?|change orders?)\b", re.IGNORECASE)
+_KEPT_SHUT = re.compile(r"\b(?:costs?|pa(?:y|ys|id|yable|yments?)|prices?|money|time|extensions?|extend\w*|EOT|delay\w*|claims?|liab\w+|damages|penalt\w+|compensat\w+|reimburs\w+|charges?|"
+                        r"invoic\w+|fees?|rates?|expenses?|standby|idle|retention|deduct\w*|set-off|completion date|amend\w*|waive\w*|variations?|change (?:orders?|requests?))\b", re.IGNORECASE)  # fmt: skip
 #: These only take something out of the letter: right or not, they give nothing away.
 _SAFE = ("gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
@@ -78,26 +74,12 @@ def own_choice(points: list[dict[str, Any]], decide: list[str]) -> list[dict[str
     return [{**o, "own": asked.get(_key(o["decision"].partition("?")[0]), "") if o["effect"] == "too firm" and not _KEPT_SHUT.search(f"{o['question']} {o['decision']}") else ""} for o in points]
 
 
-def _doubt(o: dict[str, Any]) -> bool:
-    """The point rests on words that code did not find."""
-    return not (o["proven"] or o["effect"] in _SAFE or o.get("code"))
-
-
 def said(o: dict[str, Any]) -> str:
     """One point in plain words for the person."""
-    ground = " The app did not find the words it rests on: look for it yourself." if _doubt(o) else ""
+    ground = "" if o["proven"] or o["effect"] in _SAFE or o.get("code") else " The app did not find the words it rests on: look for it yourself."
     why = f" Why: {o['why']}." if o["why"] else ""
     own = f" The letter settles what its own list leaves to COMPANY: {o['own']}?" if o.get("own") else ""
     return f"The reply {_EFFECT.get(o['effect'], 'may be wrong')}.{own} Matter: {o['question']}. Better: {o['better']}.{why}{ground}"
-
-
-def corrected(points: list[dict[str, Any]]) -> list[str]:
-    """What the letter was written again for, each kind in one line: four lines of repaired points hid the one that mattered (27 Dec 2026)."""
-    unproven = [o for o in points if _doubt(o)]
-    firm = [f"{o['question']}: {o['better']}" for o in points if o not in unproven and o["effect"] == "left open"]
-    rest = [o["question"] for o in points if o not in unproven and o["effect"] != "left open"]
-    return [*([NOW_FIRM.format(points=" / ".join(firm))] if firm else []), *(f"A second AI reader, the letter was written again after it: {said(o)}" for o in unproven),
-            *([WRITTEN_AGAIN.format(points=" / ".join(rest))] if rest else [])]  # fmt: skip
 
 
 def back(points: list[dict[str, Any]], alone: str = "") -> list[dict[str, Any]]:
@@ -113,30 +95,11 @@ def _wants_approval(asked: str) -> bool:
     return bool(_APPROVAL.search(asked)) and not _ONLY_A_LIST.fullmatch(asked)
 
 
-def _by_code(a: dict[str, str], better: str, why: str) -> dict[str, Any]:
-    return {"question": a["asked"], "letter": a["answer"], "effect": "too firm", "code": True, "proven": False, "document_id": "", "page": None, "quote": "", "better": better, "why": why}
-
-
-def by_code(answers: list[dict[str, str]], alone: bool, ours: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
-    """The answers that code alone sees resting on nothing: an approval beside an attachment that is not held, for nobody read what is being
-    approved (the same letter was let through in three of eight runs), and a no for which the writer itself names no clause, standard, query or
-    letter of COMPANY. `ours`: COMPANY's letters, for a letter of the contractor settles nothing for COMPANY. In 110 stored answers (27 Dec 2026)
-    this caught six of "no", all rightly, and two of "yes", neither rightly: a yes is told to the person only (`loose_yes`)."""
-    unread = [_by_code(a, "COMPANY decides it after reading the attachment, unless a clause settles it whatever the attachment says",
-                       "the contractor's letter names an attachment and no file of it is held") for a in answers if alone and _GO.match(a["answer"]) and _wants_approval(a["asked"])]  # fmt: skip
-    loose = [_by_code(a, "COMPANY decides it, unless a clause or a letter of COMPANY settles it", "the reply names no clause, standard, query or letter of COMPANY for this answer")
-             for a in answers if _NO.match(a["answer"]) and _loose(a, ours) and not _KEPT_SHUT.search(a["asked"])]  # fmt: skip
-    return [*unread, *(o for o in loose if o["question"] not in [u["question"] for u in unread])]
-
-
-def _loose(a: dict[str, str], ours: frozenset[str]) -> bool:
-    by = a["decided_by"]
-    return bool(by) and not _GROUND.search(by) and not any(letters.key(x) in ours for x in letter_reader.numbers(by))
-
-
-def loose_yes(answers: list[dict[str, str]], ours: frozenset[str]) -> list[str]:
-    asked = [a["asked"] for a in answers if _GO.match(a["answer"]) and _loose(a, ours)]
-    return [f"The letter says yes, and names no clause or letter of COMPANY for it: {' / '.join(asked)}"] if asked else []
+def by_code(answers: list[dict[str, str]], alone: bool) -> list[dict[str, Any]]:
+    """The approvals given beside an attachment that is not held: nobody read what is being approved (the same letter was let through in three of eight runs)."""
+    return [{"question": a["asked"], "letter": a["answer"], "effect": "too firm", "code": True, "proven": False, "document_id": "", "page": None, "quote": "",
+             "better": "COMPANY decides it after reading the attachment, unless a clause settles it whatever the attachment says",
+             "why": "the contractor's letter names an attachment and no file of it is held"} for a in answers if alone and _GO.match(a["answer"]) and _wants_approval(a["asked"])]  # fmt: skip
 
 
 def told(points: list[dict[str, Any]]) -> str:
@@ -147,14 +110,6 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def _still_asked(one: str, now: list[str]) -> bool:
-    """The question stands among the new ones, perhaps in other words, joined or parted: they hold every name in it and half of its longer words."""
-    words, there = re.findall(r"\w+", Q._plain(one)), {w for x in now for w in _key(Q._plain(x)).split()}
-    names = {w.casefold() for w in words[1:] if w[0].isupper() and w not in ("COMPANY", "CONTRACTOR")}
-    long = {w.casefold() for w in words if len(w) > 3}
-    return _key(one) in map(_key, now) or (bool(long) and names <= there and 2 * len(long & there) >= len(long))
-
-
 def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What the second writing decides otherwise than the first or no longer holds, in plain words: a person sees only the second one."""
     was, now = ({_key(a["asked"]): a for a in x["answers"] if a["asked"] and a["answer"]} for x in (before, after))
@@ -163,7 +118,7 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     turns = [f"{a['asked']}: first {a['answer']}, now {now[k]['answer'] if k in now else 'not in the list'}" for k, a in was.items() if k not in now or _key(now[k]["answer"]) != _key(a["answer"])]
     turns += [f"{a['asked']}: the first said that this was not held: {a['not_held']}" for k, a in was.items() if a["not_held"] and k in now and not now[k]["not_held"]]
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
-    left = [x.partition("?")[0] for x in after["decide"]]
-    gone = [one + "?" for one in (x.partition("?")[0] for x in before["decide"] if "?" in x) if not _still_asked(one, left)]
+    left = {_key(x.partition("?")[0]) for x in after["decide"]}
+    gone = [x.partition("?")[0] + "?" for x in before["decide"] if "?" in x and _key(x.partition("?")[0]) not in left]
     return [*([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
-            *([f"The first writing left this to a person, the second asks it no longer: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
+            *([f"The first writing left this to a person, the second asks it no longer in these words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
