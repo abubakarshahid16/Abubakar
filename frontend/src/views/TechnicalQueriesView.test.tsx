@@ -244,13 +244,19 @@ describe("Technical Queries screen", () => {
   });
 
   it("creates a query by hand with its papers, with no mailbox", async () => {
-    api.createByHand.mockResolvedValue({ ok: true, data: { item: { ...query, id: "q2", subject: "By hand" }, uploaded: 1 } });
+    api.createByHand.mockResolvedValue({ ok: true, data: { item: { ...query, id: "q2", subject: "By hand", status: "drafting", drafts: [] }, uploaded: 1 } });
+    const editable = { ...query, status: "awaiting_review" };
+    api.get.mockResolvedValue({ ok: true, data: editable });
     render(<TechnicalQueriesView queryId="q1" />);
+    const box = await waitFor(() => { const found = document.querySelector("#technical-query-answer"); expect(found).not.toBeNull(); return found as HTMLTextAreaElement; });
+    fireEvent.change(box, { target: { value: "Typed for another query." } });
     fireEvent.click(await screen.findByText("New query")); // the toolbar (owner, 27 Nov 2026)
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "By hand" } });
     fireEvent.change(screen.getByLabelText("The question, as asked"), { target: { value: "Is it allowed?" } });
     fireEvent.click(screen.getByText("Create query"));
     await waitFor(() => expect(api.createByHand).toHaveBeenCalledTimes(1));
+    // words typed for the query that was open never stand in the new one's editor
+    await waitFor(() => expect((document.querySelector("#technical-query-answer") as HTMLTextAreaElement).value).toBe(""));
     const form = api.createByHand.mock.calls[0][0] as FormData;
     expect(form.get("subject")).toBe("By hand");
     expect(form.get("body")).toBe("Is it allowed?");
