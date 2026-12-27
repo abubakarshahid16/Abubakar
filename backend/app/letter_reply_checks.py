@@ -19,7 +19,7 @@ _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
 #: A source number with a letter behind it ("6a", "S6a"), and a bracket that holds marks alone, some of them so written.
 _LETTERED = re.compile(r"(?:\bS\s?|\b)(\d{1,3})([a-z])\b", re.IGNORECASE)
-_LETTERED_MARKS = re.compile(r"([\[(\u3010])\s*(S\s?\d{1,3}[a-z]?(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}[a-z]?\b)*)\s*[\])\u3011]", re.IGNORECASE)
+_LETTERED_MARKS = re.compile(r"([\[(\u3010])\s*(S\s?\d{1,3}[a-z]?(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}[a-z]?\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\])\u3011]", re.IGNORECASE)
 _SPAN_WORD = re.compile(r"-|\u2013|\bto\b", re.IGNORECASE)
 #: One sentence with the marks that stand behind its full stop ("Art. 7.1" does not end one), and the clauses it names. In round brackets only a
 #: number of three parts is a clause: "(1.5 m)" and "(27.12.2031)" are none.

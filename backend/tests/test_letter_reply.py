@@ -914,6 +914,7 @@ def test_a_source_number_with_a_letter_behind_it_is_a_source_of_its_own(ai):
 @pytest.mark.parametrize(("words", "shown", "blanks"), [
     ("First [S6a]. Then (S7).", "First [S8]. Then (S7).", []),  # a number that stands anywhere is never given away: "(S7)" is still named
     ("First (S6a).", "First [S7].", []),
+    ("First [S6a, p. 3].", "First [S7].", []),
     ("First [S6, 6a].", "First [S6][S7].", []),
     ("All [S5-S6a].", "All [S5-S6a].", ["[S5-S6a]"]),  # which numbers stand between is not known
     ("All [S1a].", "All [S1a].", ["[S1a]"]),  # the list has no such source
