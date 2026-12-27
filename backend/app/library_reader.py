@@ -309,7 +309,7 @@ class Reader:
                         found += 1
                         if found > before and len(rows) < most:
                             rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
-            if not found and not before:  # nothing in the words as they stand: once more on pages in one plain form, so that "0 pages" says something
+            if not found:  # nothing in the words as they stand: once more on pages in one plain form, so that "0 pages" says something
                 broken, unbroken, exact = self._joined_up(asked)
                 hits = rows_at_once(conn, f"SELECT r FROM (SELECT p.rowid AS r, p.document_id AS d, p.page_no AS n, {text} AS t FROM {pages} WHERE p.document_id IN (SELECT value FROM json_each(?))) "
                                     f"WHERE t LIKE ? OR (({' OR '.join('instr(t, ?)' for _ in _BREAKS)}) AND ({' OR '.join('t LIKE ?' for _ in broken) or '0'})) ORDER BY d, n", (json.dumps(within), unbroken, *_BREAKS, *broken))  # fmt: skip
@@ -318,7 +318,7 @@ class Reader:
                                                     "WHERE p.rowid IN (SELECT value FROM json_each(?)) ORDER BY p.document_id, p.page_no", (json.dumps([r for (r,) in hits[i : i + PAGES_A_TIME]]),)):  # fmt: skip
                         if at := exact.search(there := _plain_form(there)):
                             found += 1
-                            if len(rows) < most:
+                            if found > before and len(rows) < most:
                                 rows.append((d, n, _one_line(there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
         lines, room, end = [], MAX_CHARS, before

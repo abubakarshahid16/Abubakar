@@ -110,12 +110,12 @@ def test_s2_the_engineer_always_sees_that_a_held_paper_was_not_read(library, on)
     assert any("held paper(s) could not be read or handed" in x for x in made["unresolved"])
 
 
-@pytest.mark.parametrize("text", ["The extra work is for CONTRACTOR to bear 50 % and for COMPANY to bear 50 % [S1].", "The rest is for COMPANY to bear 5,000 USD at most.", "The bill is for CONTRACTOR.", "COMPANY deducts the amount."])
+@pytest.mark.parametrize("text", ["The extra work is for CONTRACTOR to bear 50 % and for COMPANY to bear 50 % [S1].", "The rest is for COMPANY to bear 5,000 USD at most.", "The bill is for CONTRACTOR.", "COMPANY deducts the amount.", "It is for CONTRACTOR to bear 200 man-hours of the rework.", "The rework is for COMPANY to bear 1.5 mln USD.", "It is for CONTRACTOR to bear 3 m EUR.", "It is for CONTRACTOR to bear 200 kg of extra steel."])
 def test_t10_a_share_or_a_sum_is_a_position(text):
     assert C.states(text)
 
 
-@pytest.mark.parametrize("text", ["The support is for CONTRACTOR to bear 20 kN.", "CONTRACTOR deducts the corrosion allowance of the vessel.", "CONTRACTOR shall credit the measured flow to train A.", "The bill is attached.", "COMPANY gives two more days of endurance test."])  # fmt: skip
+@pytest.mark.parametrize("text", ["The support is for CONTRACTOR to bear 20 kN.", "CONTRACTOR deducts the corrosion allowance of the vessel.", "CONTRACTOR shall credit the measured flow to train A.", "The bill is attached.", "COMPANY gives two more days of endurance test.", "CONTRACTOR is entitled to submit the drawing at any time.", "The invoice is on hold.", "The contract does not entitle CONTRACTOR to use another vendor."])  # fmt: skip
 def test_t10_a_load_a_flow_and_a_test_are_none(text):
     assert not C.states(text)
 
@@ -141,7 +141,8 @@ def test_s1_a_figure_above_the_line_is_no_plain_figure_and_a_paper_number_keeps_
     assert found == ["0", "0", "1"]
 
 
-@pytest.mark.parametrize(("cell", "quote"), [("6\u2033 drain valve of the pump", '6" drain valve of the pump'), ("6'' drain valve of the pump", '6" drain valve of the pump'), ('Status "Approved" for the invented pump', "Status Approved for the invented pump")])  # fmt: skip
+@pytest.mark.parametrize(("cell", "quote"), [("6\u2033 drain valve of the pump", '6" drain valve of the pump'), ("6'' drain valve of the pump", '6" drain valve of the pump'), ('Status "Approved" for the invented pump', "Status Approved for the invented pump"),
+                                              ('Marked "Class 300" on the body', "Marked 'Class 300' on the body"), ('The "NPS 24" pipe of the pump', "The NPS 24 pipe of the pump")])  # fmt: skip
 def test_a_table_quote_with_another_sign_for_the_inch_is_found(cell, quote):
     import sqlite3
 
@@ -149,3 +150,13 @@ def test_a_table_quote_with_another_sign_for_the_inch_is_found(cell, quote):
     conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
     conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[[cell]]]),))
     assert D.in_table(conn, quote, "d", 1)
+
+
+def test_s1_the_second_look_goes_on_where_it_stopped(library):
+    _doc("dash", "INV-SPEC-300.pdf", "The \ufb01re water main.", role="CONTRACT_DOCUMENT")
+    r = library_reader.Reader({"dash"})
+    assert said(r.call("find_words", {"words": "fire water main", "skip": 1})).startswith("1 page(s) have these words, none after number 1.")
+
+
+def test_s8_two_ways_to_write_a_noise_level():
+    assert D.lone_numbers("The level is 85 dBA.", "Noise: 85 dB(A)") == D.lone_numbers("The level is 85 dB(A).", "Noise: 85 dBA") == []

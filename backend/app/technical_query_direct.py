@@ -298,7 +298,8 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
 
 #: What must stand the same in a quote from a table: its words and numbers, and each sign that changes a value.
 _CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\"\'\u2032\u2033\u00b1\u2213\u2248~\u2260-\u226b\u2272\u2273\u2a7d\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
-#: A quotation mark that is no inch or foot: only behind a figure does it say something.
+#: Words in quotation marks: the marks say nothing, also behind a figure ("Class 300"). A mark left alone counts only behind a figure, as an inch or a foot.
+_IN_MARKS = re.compile(r"(?<!\w)([\"'])([^\"']+)\1(?!\w)")
 _QUOTE_SIGN = re.compile(r"(?<!\d)[\"']|(?<=\d)[\"'](?=\w)")
 
 
@@ -314,7 +315,7 @@ def in_table(conn, quote: str, document_id: str, page: int) -> bool:
     if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
         return False
     with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
-        table, wanted = (" ".join(_CELL_WORDS.findall(_QUOTE_SIGN.sub(" ", x.translate(_SAME).replace("''", '"').casefold()))) for x in (_cells(json.loads(row[0])), quote))
+        table, wanted = (" ".join(_CELL_WORDS.findall(_QUOTE_SIGN.sub(" ", _IN_MARKS.sub(r" \2 ", x.translate(_SAME).replace("''", '"').casefold())))) for x in (_cells(json.loads(row[0])), quote))
         # a sign just outside the quote belongs to its value: "-29" cut out of "< -29"
         return len(wanted) >= 8 and bool(re.search(rf"(?:^|(?<=[\w%\u00b0] )){re.escape(wanted)}(?=$| [\w%\u00b0])", table))
     return False
