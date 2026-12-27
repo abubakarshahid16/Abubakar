@@ -194,6 +194,10 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
         <Row><Button size="sm" disabled={busy || !remark.trim()} onClick={() => { wishFor(remark, t.version); void onWrite(remark.trim()); }}>Write it again</Button></Row>
       </Stack>
     </Fold>}
+    {editing || draft.step || t.approved_at || (!ours && x.replies.length > 0) ? null : <Row>
+      <Button size="sm" disabled={busy} onClick={() => void onWrite()}>{ours ? "Check it afresh from the papers" : "Write it afresh from the papers"}</Button>
+      <Small>The AI starts anew without looking at this text. Text {t.version} stays stored, but this page then shows the new one.</Small>
+    </Row>}
     <Fold title={t.notes.length > 0 ? `Notes for us, never sent (${t.notes.length})` : "What it was written from"}>
       <Stack gap={3}>
         {t.notes.length > 0 ? <Points lines={t.notes} sources={t.sources} /> : null}

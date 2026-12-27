@@ -146,6 +146,47 @@ it("a wish to the AI stays until a newer text has come", async () => {
   expect((await screen.findByLabelText("What should be different?") as HTMLTextAreaElement).value).toBe("");
 });
 
+it("a text is written afresh with one press and no wish, and the page says that the old one stays stored", async () => {
+  api.draft.mockImplementation(() => ok(draft()));
+  api.write.mockImplementation(() => ok(draft({ step: "waiting" })));
+  render(<LetterReplyPart letter={letter()} />);
+  const afresh = await screen.findByRole("button", { name: "Write it afresh from the papers" });
+  expect(screen.getByText(/Text 2 stays stored/)).toBeTruthy();
+  fireEvent.click(afresh);
+  await screen.findByText("Waits for the AI");
+  expect(api.write).toHaveBeenCalledTimes(1);
+  expect(api.write).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", undefined);
+  expect(screen.queryByRole("button", { name: /afresh/ })).toBeNull();
+  expect(screen.getByRole("article", { name: "The reply" }).textContent).toContain("COMPANY agrees to the visit");
+});
+
+it("writing afresh is not offered for approved words, beside a reply on record, while the AI writes or while a person types", async () => {
+  const cases: [LetterDraft, Letter][] = [
+    [draft({}, { approved_at: "2031-12-20T09:00:00Z", approved_by: "AB" }), letter()],
+    [draft(), letter({ replies: [{ link: "confirmed" }] as unknown as Letter["replies"] })],
+    [draft({ step: "writing" }), letter()],
+  ];
+  for (const [d, x] of cases) {
+    api.draft.mockImplementation(() => ok(d));
+    const { unmount } = render(<LetterReplyPart letter={x} />);
+    await screen.findByRole("article", { name: "The reply" });
+    expect(screen.queryByRole("button", { name: /afresh/ })).toBeNull();
+    unmount();
+  }
+  api.draft.mockImplementation(() => ok(draft()));
+  render(<LetterReplyPart letter={letter()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the text" }));
+  expect(screen.queryByRole("button", { name: /afresh/ })).toBeNull();
+  fireEvent.click(button("Cancel"));
+  expect(button("Write it afresh from the papers").disabled).toBe(false);
+});
+
+it("our own letter is checked afresh, not written", async () => {
+  api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "right", verdict: "Right." })));
+  render(<LetterReplyPart letter={letter({ side: "out" })} />);
+  expect(await screen.findByRole("button", { name: "Check it afresh from the papers" })).toBeTruthy();
+});
+
 it("a check of our own letter says its verdict first, with the corrected letter", async () => {
   api.draft.mockImplementation(() => ok(draft({ kind: "check" }, { result: "wrong", verdict: "Wrong: it turns the duty round.", findings: ["COMPANY provides the list [S1]."] })));
   render(<LetterReplyPart letter={letter({ side: "out", state: null })} />);
