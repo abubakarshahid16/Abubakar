@@ -138,6 +138,7 @@ def test_s5_a_second_writing_that_fails_leaves_the_first_letter(library, on, aga
     made = draft(*library, sessions(full(choice()), json.dumps([point()]), again))
     first = notes_of(made)[0]
     assert "second AI reader" in first and "written again" not in first and "Plan 53B is required" in made["result"]["answer"]
+    assert any("is not used" in x for x in notes_of(made))
 
 
 def test_s5_a_new_easier_reading_in_the_second_letter_is_said(library, on):
@@ -525,3 +526,10 @@ def test_s23_a_point_that_shows_its_scope_goes_back_and_one_that_asks_the_same_n
                                    "No further checks are needed at this stage.", "No further checking is required for this item."])
 def test_s23_more_ways_to_say_no_check(again):
     assert R.to_mend([choice(rests_on="preliminary", again=again)])
+
+
+def test_a_position_without_a_source_goes_back():
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\nCOMPANY accepts the single pit. COMPANY accepts the larger seal [S1].\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    assert D._unsourced(letter) == [f"{R.UNSOURCED}COMPANY accepts the single pit."] and D._unsourced("no letter") == []

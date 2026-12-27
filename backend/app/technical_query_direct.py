@@ -572,7 +572,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
     mend = [*R.to_mend(decisions), *left_out(decisions)]
-    back = [*R.goes_back(found, points, decisions), *mend]
+    back = [*R.goes_back(found, points, decisions), *mend, *_unsourced(letter.text)]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
@@ -583,10 +583,23 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         raise NotWritten(claude_session.STOPPED)
     after, text = R.split(new.text)
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
-        return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
+        return letter, [*R.notes([*lines, *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+
+
+def _unsourced(letter: str) -> list[str]:
+    """The sentences of the letter that give COMPANY's position without a source, each as a point for the second writing: found here, the
+    writer can still look for the page; the label they get later only holds the approval."""
+    from .technical_query_unsupported import positions_without_source
+
+    try:
+        parts = parts_of(letter)
+    except NotWritten:
+        return []
+    text = "\n".join([*parts["evaluation"], *parts["resolution"]])
+    return [technical_query_second_reader.UNSOURCED + " ".join(text[a:b].split()) for a, b in positions_without_source(text)]
 
 
 def _written_whole(letter: str, first: str) -> bool:
