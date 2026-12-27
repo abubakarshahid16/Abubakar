@@ -9,7 +9,6 @@ from app import technical_queries as tq
 from app import technical_query_app_draft as line
 from app import technical_query_direct, technical_query_items
 from app import technical_query_jobs as J
-from app import technical_query_jobs as jobs
 from app.db import connect
 from tests.test_tq_bundle_split import PRE, store  # noqa: F401 - `store` is the fixture
 
@@ -121,7 +120,7 @@ def test_confirm_pressed_on_the_same_words_leaves_no_query_in_drafting(asked, mo
     _draft(row["id"], row["proposed_question"])
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting', draft_note=NULL WHERE id=?", (row["id"],))
-        conn.execute(f"UPDATE {jobs.TABLE} SET state='done' WHERE query_id=?", (row["id"],))
+        conn.execute(f"UPDATE {J.TABLE} SET state='done' WHERE query_id=?", (row["id"],))
     assert not line.again_for_new_words(row["id"], {"user_id": "u1"})
     with connect() as conn:
         assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (row["id"],)).fetchone()[0] == "awaiting_review"
