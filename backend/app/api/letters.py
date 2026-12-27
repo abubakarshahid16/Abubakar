@@ -66,6 +66,11 @@ class LetterAsksOut(BaseModel):
     of: int
 
 
+class LetterNameOut(BaseModel):
+    letter: str
+    reference: str
+
+
 class LetterOut(BaseModel):
     letter: str
     reference: str
@@ -95,6 +100,8 @@ class LetterOut(BaseModel):
     attachments: int
     in_log: bool
     log_status: str | None = None
+    #: Its reply is written and not sent, and these later letters of the contractor on the matter came after it.
+    newer: list[LetterNameOut] = []
     #: The e-mails kept with it, the newest first.
     mails: list[LetterMailOut]
     #: What it asks and what it can cost, for administrators; null: not read by the AI yet.
@@ -161,6 +168,7 @@ class LetterTextOut(BaseModel):
     sources: list[LetterSourceOut]
     faults: list[str]
     first_letter: str | None = None
+    sent_back: list[str] = []
     #: Places COMPANY has to fill in: they hold approval.
     blanks: list[str]
     by_person: bool

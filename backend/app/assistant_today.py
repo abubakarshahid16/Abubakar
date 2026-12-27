@@ -64,13 +64,13 @@ CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money
 - "side": the one of these it is about most: "lose", "save", "delay" or "right".
 - "short": one sentence of at most 16 words with what KJO loses or gains by it, never what the app counts.
 - "do": one sentence of at most 16 words with the next step and its date when there is one.
-- "save": one sentence of at most 16 words with what KJO can get back or need not pay in the same matter (less work, a credit), only when a paper or the contractor's own words say so; else empty. A credit needs the clause on changes: read it, and when it asks for a formal change first, say so. A cost that stays with the contractor anyway, or a right we only reserved, is no saving: leave it empty.
+- "save": one sentence of at most 16 words with what KJO can get back or need not pay in the same matter (less work, a credit), only when a paper or the contractor's own words say so; else empty. A credit needs the clause on changes: read it, and when it asks for a formal change first, say so, with every way to one that the clause gives. A cost that stays with the contractor anyway, or a right we only reserved, is no saving: leave it empty.
 - "sum": the one amount this matter is about, only the figure with its currency as a line you quote for this card prints it; empty when no paper names it. Never an amount you worked out.
 All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows.
 The headline, a title, "do" and "decide" with its "then" never close a matter for good ("accept nothing", "refuse", "write a reply that refuses", "the contract person refuses", "seek a credit"): say what is missing first ("confirm nothing yet", "answer after the contract person has read it"). When our contract already gives the contractor a part of what they ask, that part stands in "short" or "do".
-When you say that KJO may owe time or money, name in the same sentence the conditions the clause sets (whose delay it is, whether the contractor must give notice first); when they do not fit, say "only if the contract's conditions are met". Never say that silence helps the contractor unless a clause you quote says so.
+When you say that KJO may owe time or money, name in the same sentence the conditions the clause sets (whose delay it is, whether the contractor must give notice first); when they do not fit, say "only if the contract's conditions are met". Money and time have conditions of their own: never use the ones for more time for money, or the other way round; when money needs a formal change first, say so. A card about a delay names its conditions too. Never say that silence helps the contractor unless a clause you quote says so.
 Never advise to ask the contractor for a price or a proposal. Name a letter of ours with its whole short number and its year, as the list gives it ("our letter L-0009-26"), and theirs as "letter L-00012"; never a number alone.
-A reply of ours that is older than the contractor's letter does not answer it: compare both dates before you advise to check or send it. A due date that only our own log gives is "the date in our log".
+A reply of ours that is older than the contractor's letter does not answer it: compare both dates before you advise to check or send it. A due date that only our own log gives is "the date in our log". Say whose duty a date is: ours or the contractor's. When the list says that the app has written a reply, the step is to check that reply, not to write one. Never advise to ask for what one of our letters has asked for already. What only the contractor says is told as its word ("the contractor says"), in every field.
 When you quote somebody who is neither the contractor nor us (a bidder, a licensor), say whose words they are. Never call one matter the largest, the costliest or the most serious when no sum is known.
 Give in "questions" only a question whose own words are about this matter; one that only a draft of ours connects with it is none."""
 LOOK_FOR = """Look for what matters to KJO's business in the questions, letters and papers: extra cost, a delay, a claim, money or time KJO can save. Begin with what is new or changed since the last reading, when that decides something; say in "why" what changed. In each card the tag names who acts (a role, never a person's name).
@@ -251,6 +251,10 @@ def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:
     return chat_queries._titles([r for r in chat_queries._rows(scope.user_id, scope.is_admin, scope.readable_with_attachments) if r.row["id"] in ids])
 
 
+#: Said of the letters on contract and money alone, never of all letters (live, 27 Dec 2026).
+_LONGEST = re.compile(r"\b([Tt])he one waiting longest is(?= (?:letter )?(?:[A-Z0-9]+-)*L-\d)")
+
+
 def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     if not allowed(scope):
         return {"allowed": False, "state": "none"}
@@ -282,7 +286,7 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
         "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": papers, "letters": about_letters, "answered": _answered(c)} for c, papers, about_letters in drawn],
-        "headline": card_letters.careful(analysis["headline"]) if whole else None, "decide": analysis["decide"] | {k: card_letters.careful(analysis["decide"].get(k)) for k in ("what", "then") if k in analysis["decide"]} if whole and analysis["decide"]["what"] else None,
+        "headline": card_letters.careful(analysis["headline"]) if whole else None, "decide": analysis["decide"] | {"why": _LONGEST.sub(r"\1he letter on contract or money that waits longest is", analysis["decide"].get("why") or "")} | {k: card_letters.careful(analysis["decide"].get(k)) for k in ("what", "then") if k in analysis["decide"]} if whole and analysis["decide"]["what"] else None,
         "against": (analysis["against"] or None) if whole else None, "limits": (analysis["limits"] or None) if whole else None,
         "note": " ".join(p for p in (
             None if whole else CHANGED, f"{since} contractor question{' has' if since == 1 else 's have'} changed or come in since this reading." if since else None, f"Not proven, check before using: {', '.join(doubtful)}." if doubtful else None,

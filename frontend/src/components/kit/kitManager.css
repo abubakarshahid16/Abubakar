@@ -153,8 +153,7 @@
   & video.kit-scene__picture { object-position: 50% 46%; } /* the film is higher than the card: its middle */
   & .kit-scene::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(11 20 36 / 0.88) 0%, rgb(11 20 36 / 0.7) 40%, rgb(11 20 36 / 0) 66%); }
   & .kit-scene__words { width: min(46%, 460px); padding: 24px 0 24px 28px; }
-  & .kit-scene h2 { margin: 0; font-size: clamp(26px, 3.4cqw, 40px); line-height: 1.12; font-weight: var(--weight-head); letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; color: #fff; }
-  & .kit-scene p { margin: 8px 0 18px; font-size: var(--size-list); line-height: 1.4; color: #dbe4ef; }
+  & .kit-scene h2 { margin: 0 0 18px; font-size: clamp(26px, 3.4cqw, 40px); line-height: 1.12; font-weight: var(--weight-head); letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; color: #fff; }
   & .kit-scene button.kit-btn { min-height: 44px; background: #5fd3c9; border-color: #5fd3c9; color: #0b1626; }
   & .kit-scene button.kit-btn::after { content: ""; position: absolute; inset: 0; border-radius: 16px; cursor: pointer; }
   & .kit-scene:hover button.kit-btn { background: #86e2da; border-color: #86e2da; }
@@ -166,7 +165,7 @@
     & .kit-scene__picture { height: 62%; object-position: 76% 22%; }
     & video.kit-scene__picture { object-position: 50% 40%; }
     & .kit-scene__words { width: 100%; padding: 0 20px 20px; }
-    & .kit-scene p { margin-bottom: 14px; }
+    & .kit-scene h2 { margin-bottom: 14px; }
   }
   @media (prefers-reduced-motion: reduce) { & .kit-scene__picture { animation: none; } }
 }

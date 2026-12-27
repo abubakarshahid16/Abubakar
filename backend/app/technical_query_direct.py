@@ -472,7 +472,15 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     # beside the task, never in it: what stands only in an example proves no number and no clause of the letter
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
-    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
+    learned_from: set[str] = set()
+
+    def let(ids: frozenset[str]) -> frozenset[str]:
+        """The papers behind a corrected reply that is given as an example: all of them may go out, and they count as papers of this reply."""
+        out = gate(ids) if ids <= scope.readable | may_open else frozenset()
+        learned_from.update(ids if out == ids else ())
+        return out
+
+    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""), may=let)
     run = technical_query_steps.kept(query_id, run)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
@@ -507,7 +515,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         made["named"] |= {e["document_id"] for e in [*sheet["rules"], *sheet["changes"]]} & reader.ids
         made["beside"] += [technical_query_sheet.HALF] if sheet["half"] else []
     made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
-    return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
+    return {**made, "clauses": clauses, "named": made["named"] | behind | learned_from, "behind_replies": behind_replies}
 
 
 def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:

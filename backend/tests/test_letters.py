@@ -834,3 +834,56 @@ def test_an_attachment_with_the_replys_number_is_not_its_text():
     scope = access.AccessScope("u1", frozenset({"d1"}), unrestricted=True, query_attachment_ids=frozenset({"d2"}))  # fmt: skip
     (reply,) = _row(A + "15", scope)["replies"]
     assert (reply["unread"], reply["with_question"]) == (True, False)
+
+
+def test_a_newer_letter_on_the_matter_is_named_beside_a_reply_that_is_not_sent():
+    """Live, 27 Dec 2026: a written reply can be older than the contractor's newest letter."""
+    for n, day, more in (
+        ("15", "November 04th, 2031", {}),
+        ("16", "December 11th, 2031", {"subject": "REMINDER", "body": f"We remind COMPANY of our letter {MINE}00015."}),
+        ("17", "December 12th, 2031", {}),  # the same subject
+        ("18", "December 12th, 2031", {"subject": "SOMETHING ELSE"}),
+        ("19", "December 1st, 2031", {}),  # before the reply was written
+    ):  # fmt: skip
+        _paper(f"d{n}", f"{MINE}000{n}.pdf", _in(f"000{n}", dated=day, **more))
+    letters.read_files()
+    line = (B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None)
+    letters.load_log(letter_log.read(_log((*line, "Under sign")))[0], "u1")
+    assert {x["letter"] for x in api.LetterOut.model_validate(_row(A + "15")).model_dump()["newer"]} == {A + "16", A + "17"}
+    assert _row(A + "16")["newer"] == []  # no reply is written for it
+    letters.load_log(letter_log.read(_log((*line, "Closed")))[0], "u1")
+    assert _row(A + "15")["newer"] == []  # sent: nothing to hold back
+
+
+def test_a_doubtful_or_missing_date_of_the_reply_hides_no_newer_letter():
+    _paper("d15", f"{MINE}00015.pdf", _in())
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", dated="December 11th, 2031"))
+    _paper("d17", f"{MINE}00017.pdf", _in("00017", "REQUEST FOR PUMP DATA SHEETS OF ANOTHER AREA", dated="December 11th, 2031"))
+    _paper("r14", f"{B}0014-31.pdf", _out(dated="December 9, 2032"))
+    letters.read_files()
+    letters.load_log(letter_log.read(_log((B + "0014-31", None, MINE + "00015", "Reply", "No", None, "AB", None, None, "Under sign")))[0], "u1")
+    row = _row(A + "15")
+    assert row["state"] == letters.WRITTEN and [x["letter"] for x in row["newer"]] == [A + "16"]
+    _paper("d12", f"{MINE}00012.pdf", _in("00012", dated="October 1st, 2031"))
+    _paper("d11", f"{MINE}00011.pdf", _in("00011", dated="December 12th, 2031"))  # a wrong date on an older letter
+    _paper("d18", f"{MINE}00018.pdf", _in("00018", dated="December 12th, 2032"))
+    letters.read_files()
+    for wrong in (date(2032, 12, 9), date(2030, 12, 9)):  # a wrong year in the log neither hides the newer letter nor makes an older one newer
+        letters.load_log(letter_log.read(_log((B + "0014-31", wrong, MINE + "00015", "Reply", "No", None, "AB", None, None, "Under sign")))[0], "u1")
+        assert [x["letter"] for x in _row(A + "15")["newer"]] == [A + "16"]
+
+
+def test_reading_a_letter_again_keeps_its_place_and_what_was_read(monkeypatch):
+    _paper("z15", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    _paper("a15", f"{MINE}00015 copy.pdf", _in())
+    with db.connect() as conn:
+        conn.execute("UPDATE letter_files SET read_at='2020-12-01T00:00:00Z'")
+    letters.read_files()
+    front = _row(A + "15")["document_id"]
+    monkeypatch.setattr(letters, "READER", letters.READER + 1)
+    monkeypatch.setattr(letters, "now", lambda: "2031-12-19T00:00:00Z")
+    assert letters.read_files() == 2 and _row(A + "15")["document_id"] == front == "a15"
+    monkeypatch.setattr(letters, "READER", letters.READER + 1)
+    monkeypatch.setattr(letters.letter_reader, "read", lambda *_a: 1 / 0)
+    assert letters.read_files() == 2 and _row(A + "15")["subject"] == "REQUEST FOR PUMP DATA SHEETS" and letters.read_files() == 0

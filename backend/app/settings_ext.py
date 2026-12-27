@@ -861,6 +861,9 @@ class SettingsExt(BaseModel):
     assistant_morning_enabled: bool = True
     #: WHAT THE ASSISTANT LEARNED (owner, 25 Dec 2026; `learned`): corrections in use go with later questions. The way back: off, none is given or taken.
     assistant_learning_enabled: bool = True
+    #: WHAT CORRECTED REPLIES TEACH THE WRITER (owner, 27 Dec 2026; `company_lessons`): approved TQ, CFC and letter replies that a person changed, checked
+    #: against their clause, as examples. The way-back switch. Env: COMPANY_LESSONS_ENABLED.
+    company_lessons_enabled: bool = True
     #: A MICROPHONE BESIDE THE QUESTION BOX (owner, 25 Dec 2026; `heard`): speech read by this Mac's own on-device tool, the words shown before they
     #: are sent. Shown only where the computer has that tool. The way-back switch. Env: ASSISTANT_VOICE_ENABLED.
     assistant_voice_enabled: bool = True

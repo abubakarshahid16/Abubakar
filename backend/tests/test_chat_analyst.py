@@ -803,7 +803,7 @@ def test_one_step_is_recommended_with_what_follows_and_its_day():
 def _letter(reference, **kw):
     from app import letters
 
-    return {"reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0,
+    return {"letter": reference, "reference": reference, "side": "in", "dated": "2026-12-18", "subject": "Survey start", "state": letters.OPEN, "due": None, "due_doubt": False, "days_late": 0,
             "replies": [], "document_id": None, "read_from": None, "with_question": False, "in_log": True} | kw  # fmt: skip
 
 
@@ -866,6 +866,19 @@ def test_the_reader_gets_the_letters_as_their_page_lists_them(monkeypatch):
     for broken in (lambda scope, today: 1 / 0, lambda scope, today: {"rows": [{"reference": None}]}):
         monkeypatch.setattr(letters, "overview", broken)
         assert ask({})["analysis"]  # the answer never waits for it
+
+
+@pytest.mark.parametrize("admin", (True, False))
+def test_the_reader_knows_which_replies_the_app_has_written(monkeypatch, admin):
+    """27 Dec 2026: a card asked for a reply the app had written hours before. Its texts are the administrator's alone."""
+    from app import chat_analyst, letter_reply, letters
+
+    rows = [_letter("INV-L-9"), _letter("INV-L-8"), _letter("INV-L-7", state=letters.WRITTEN)]
+    monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": rows})
+    monkeypatch.setattr(letter_reply, "states", lambda rows: {"INV-L-9": "written", "INV-L-8": "failed", "INV-L-7": "written"})
+    reader = type("R", (), {"_may_go": staticmethod(lambda papers: papers)})()
+    text = chat_analyst._letters("u", admin, frozenset(), frozenset(), reader).text
+    assert ("the app has written a reply, not approved and not sent" in text.split("\n")[0]) == admin and "the app has written" not in "".join(text.split("\n")[1:])
 
 
 @pytest.mark.parametrize("card, doubtful", (

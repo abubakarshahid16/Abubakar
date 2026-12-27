@@ -206,6 +206,8 @@ class AssistantTodayLetter(BaseModel):
     ours: bool = False
     #: False: its words name it nowhere, it is only quoted
     named: bool = True
+    #: the card quotes it: only then does the card rest on it
+    quoted: bool = True
 
 
 class AssistantTodayCard(BaseModel):

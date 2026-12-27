@@ -96,7 +96,7 @@ export const stepRows = (t: NonNullable<MoneyTerms["late"]>) => t.steps.map((s, 
   return { key: String(s.from_week), at: s.at, weeks: s.from_week === s.to_week ? `${s.from_week}` : `${s.from_week} to ${s.to_week}`, rate: `${s.percent}% of the price`, week: exact(s.week_usd),
     sum: `${before ? `${pct(before)} + ` : ""}${weeks} x ${s.percent}% = ${pct(full)}${stopped ? `, stopped at the limit of ${pct(s.sum_percent)}` : ""}`, usd: exact(s.sum_usd) };
 });
-export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Each late week cuts the price by the rate shown for that week. The weeks are added up, to at most ${t.late?.cap_percent ?? 0}%. The contract does not say how part of a week counts. Ask the contract person before relying on it.`;
+export const stepNote = (t: MoneyTerms) => `Price: US$ ${exact(t.price_usd)}. Each late week cuts the price by the rate shown for that week. The weeks are added up, to at most ${t.late?.cap_percent ?? 0}%. The table shows whole weeks only: how days count stands in the clause. Ask the contract person before relying on it.`;
 /** Whose words these are, when they were read, and what was left out. */
 export const heldNote = () => "These are limits, not money in hand: do not add them up.";
 /** Said once, over the whole part. */

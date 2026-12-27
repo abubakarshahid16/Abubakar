@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 4
+READER = 5
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
@@ -124,6 +124,7 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
         "dated": found.dated.isoformat() if found.dated else None,
         "date_doubt": found.date_doubt,
         "answers": list(found.answers),
+        "mentions": list(found.mentions),
         "wanted": found.reply_wanted,
         "reply_by": found.reply_by.isoformat() if found.reply_by else None,
         "reply_by_said": found.reply_by_said,
@@ -210,6 +211,9 @@ def read_files() -> int:
                     found = letter_reader.read("\n\f".join(pages), doc["n"])
                 except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
                     log_.warning("a letter could not be read (%s)", type(exc).__name__)
+                    # what an earlier reader read stays; it is not asked again by this one
+                    if conn.execute("UPDATE letter_files SET reader=?, pictures=? WHERE document_id=? AND facts IS NOT NULL", (READER, doc["pictures"], doc["id"])).rowcount:
+                        continue
             # an attachment carries its letter's number in its name but has none of its own on the page
             sure = bool(found and letter_reader.is_letter(found))
             own = bool(found and found.reference and found.subject)
@@ -217,7 +221,8 @@ def read_files() -> int:
             conn.execute(
                 "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
                 " DO UPDATE SET letter=excluded.letter, is_letter=excluded.is_letter, facts=excluded.facts, reader=excluded.reader,"
-                " read_at=excluded.read_at, pictures=excluded.pictures",
+                # read again by a newer reader: it keeps its place among the copies, or a stored reply would stand on another file
+                " read_at=CASE WHEN letter_files.facts IS NULL THEN excluded.read_at ELSE letter_files.read_at END, pictures=excluded.pictures",
                 (
                     doc["id"],
                     key(letter) if letter else None,
@@ -402,6 +407,35 @@ def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
         x: {r: how for r, how in found.items() if _parts(r)[0] != _parts(x)[0]}
         for x, found in out.items()
     }
+
+
+def _whole_subject(subject: str | None) -> str:
+    """For "the same subject": every word of it, and at least three, so that two letters called "Reminder" are not one matter."""
+    words = re.findall(r"[a-z0-9]+", (subject or "").lower())
+    return " ".join(words) if len(words) > 2 else ""
+
+
+def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]], today: date) -> None:
+    """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
+    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
+    names = {
+        r["letter"]: {key(n) for n in (*(files.get(r["letter"]) or {}).get("answers", ()), *(files.get(r["letter"]) or {}).get("mentions", ()), *(log.get(r["letter"]) or {}).get("answers", ()))}
+        for r in rows
+    }  # fmt: skip
+    for x in rows:
+        x["newer"] = []
+        if x["side"] == OUT or x["state"] != WRITTEN:
+            continue
+        waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
+        dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
+        since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
+        x["newer"] = [
+            {"letter": y["letter"], "reference": y["reference"]}
+            for y in rows
+            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and since < y["dated"] <= today.isoformat()
+            and not (_parts(y["letter"])[0] == _parts(x["letter"])[0] and _parts(y["letter"]) < _parts(x["letter"]))  # a lower number of the series is no later letter
+            and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (subject and subject == _whole_subject(y["subject"])))
+        ]  # fmt: skip
 
 
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
@@ -686,6 +720,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             }
         )
     rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)
+    _came_after(rows, files, log, linked, today)
     came = [r for r in rows if r["side"] != OUT]
     counts: dict[str, int] = defaultdict(int)
     for r in came:

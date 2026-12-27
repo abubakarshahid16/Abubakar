@@ -317,3 +317,13 @@ it("the first writing can be read when the reply was written a second time", asy
   expect(fold.open).toBe(false);
   expect(fold.textContent).toContain("The first reason.");
 });
+
+it("points the AI worked on stand apart and ask for no tick", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { blanks: [], decide: [], choices: [], faults: [], sent_back: ["The reply may be wrong. Matter: the visit."] })));
+  render(<LetterReplyPart letter={letter()} />);
+  const fold = (await screen.findByText("A second AI reader sent 1 point back, and the letter was written again")).closest("details")!;
+  expect(fold.open).toBe(false);
+  expect(fold.textContent).toContain("Matter: the visit.");
+  expect(screen.queryByText("Check before you use it")).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /I have settled/ })).toBeNull();
+});

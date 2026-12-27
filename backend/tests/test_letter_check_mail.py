@@ -320,6 +320,15 @@ def test_a_reply_with_an_open_fault_is_never_called_ready(google, ai):  # noqa: 
     assert "READY" not in said and _mails()[0]["kind"] == "decide"
 
 
+def test_the_points_the_ai_was_sent_back_to_stand_in_the_mail_and_ask_nothing(google, ai):  # noqa: F811
+    _write()
+    _on()
+    _kept(faults=[], decide=[], blanks=[], sent_back=["The reply may be wrong. Matter: the visit."])
+    assert Q.run_once(google.client) == 1
+    mail = google.mail()
+    assert not mail["Subject"].startswith("NEEDS") and "wrote the letter again: The reply may be wrong. Matter: the visit." in " ".join(mail.get_body(("plain",)).get_content().split())
+
+
 def test_a_reply_that_rests_on_the_register_without_naming_it_stays_and_is_counted(google, ai, monkeypatch):  # noqa: F811
     _write()
     _on()

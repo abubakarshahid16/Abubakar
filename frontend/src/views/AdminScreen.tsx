@@ -43,6 +43,7 @@ import { AppHealthSection } from "./AppHealth";
 import { RunningSection } from "../components/RunningState";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 import { CheckMailSection } from "./admin/CheckMailSection";
+import { CompanyLessonsSection } from "./admin/CompanyLessonsSection";
 import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
 import { ProjectFactsSection } from "./admin/ProjectFactsSection";
 
@@ -403,7 +404,7 @@ export function AdminScreen({
       libraryHealthSection={<LibraryHealthSection />}
       appHealthSection={<><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
       technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
-      checkMailSection={<CheckMailSection />}
+      checkMailSection={<><CheckMailSection /><CompanyLessonsSection /></>}
       projectFactsSection={<ProjectFactsSection />}
     />
   );

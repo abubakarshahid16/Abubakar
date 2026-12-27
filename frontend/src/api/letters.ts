@@ -12,7 +12,7 @@ export interface Letter {
   letter: string; reference: string; /** in: to the company; out: from it; null: the numbers do not say. */ side: "in" | "out" | null;
   subject: string | null; dated: string | null; date_doubt: boolean; /** A file with this number is held, but no letter could be read in it (yet). */ unread: boolean; /** Its file came with a question and is no paper of the library yet. */ with_question: boolean; kind: LetterKind; kind_by_person: boolean; /** What in the letter speaks of contract, money or law: then a person reads it, whatever its kind. */ signs: string[]; person: string | null; /** The name stands in the log; nobody set it here. */ person_from_log: boolean;
   state: string | null; soon: boolean; due: string | null; due_from: string | null; /** Before the letter's own date: one of the two is wrong, and it is never counted as late. */ due_doubt: boolean; days_late: number; replies: LetterReply[];
-  document_id: string | null; attachments: number; in_log: boolean; log_status: string | null;
+  document_id: string | null; attachments: number; in_log: boolean; log_status: string | null; /** Its reply is written and not sent, and these later letters of the contractor on the matter came after it. */ newer?: Array<{ letter: string; reference: string }>;
   /** The e-mails kept with it, the newest first; `left_out`: their files that are not in the app. */ mails: LetterMail[];
   /** For administrators; null: not read by the AI yet. */
   asks: LetterAsks | null;
@@ -23,7 +23,7 @@ export interface LetterSource { n: number; document_id: string | null; name: str
 /** The letter the AI wrote, to be checked: with its source marks ([S1]) and what a person settles before it goes. */
 export interface LetterText {
   version: number; subject: string; references: string[]; letter: string; /** Of our own letter: Right, Incomplete or Wrong, with one sentence. */ result: "right" | "incomplete" | "wrong" | "unclear" | null; verdict: string | null; findings: string[];
-  decide: string[]; /** `decide`, each point cut for a quick reader: every word of it stands in one of these. */ choices: LetterChoice[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; /** The AI's first writing, when a second reader had it written again. */ first_letter?: string | null; by_person: boolean;
+  decide: string[]; /** `decide`, each point cut for a quick reader: every word of it stands in one of these. */ choices: LetterChoice[]; notes: string[]; sources: LetterSource[]; faults: string[]; /** Places COMPANY has to fill in: they hold approval. */ blanks: string[]; /** The AI's first writing, when a second reader had it written again. */ first_letter?: string | null; /** Points of the second reader that the AI worked on when it wrote again. */ sent_back?: string[]; by_person: boolean;
   made_at: string; made_by: string | null; seconds: number | null; pages: number; papers: number; approved_at: string | null; approved_by: string | null;
 }
 export interface LetterChoice { question: string; yes: string | null; no: string | null; /** [label, words]: reasons, papers to read, exact words. */ more: string[][]; /** The letter already gives this answer: a person only has to agree. */ agree?: boolean }

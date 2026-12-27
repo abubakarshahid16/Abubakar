@@ -4,7 +4,7 @@ import { Small } from "../kit/Kit";
 import { Band, Insight, PairBars, ProgressRows } from "../kit/KitInsight";
 import { Decisions, OpenBar, Pair } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
-import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, plural, shortNumber, shows, tasks, textAway, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
+import { byUrgency, calmTitle, dateDoubtful, KIND_ORDER, KINDS, letterWord, overtaken, plural, shortNumber, shows, tasks, textAway, trend, unsentReplies, weeks, type LetterFilter, type Task } from "./letterWords";
 
 const of = (rows: Letter[], f: LetterFilter) => rows.filter((x) => shows(f, x)).length;
 
@@ -47,10 +47,11 @@ function gain(t: Task, late: number, replyThere: boolean): string {
 export function LettersFirst({ rows, mayName, onKind, onFilter, onOpen }: { rows: Letter[]; mayName: boolean; onKind: (kind: LetterKind) => void; onFilter: (f: LetterFilter) => void; onOpen: (letter: string) => void }) {
   const all = tasks(rows), confirm = rows.filter((x) => shows("confirm", x)), writtenRows = rows.filter((x) => shows("written", x)), written = writtenRows.length, replies = unsentReplies(writtenRows) ?? written, writtenLate = writtenRows.filter((x) => x.days_late > 0).length, late = of(rows, "late") - writtenLate;
   const texts = new Map(writtenRows.flatMap((x) => x.replies.filter((r) => r.step).map((r) => [r.letter, textAway(r)]))), away = [...texts.values()].filter(Boolean).length;
-  const send = written === 0 ? [] : [{ key: "written", title: `Get ${plural(replies, "written reply", "written replies")} signed and sent`, sign: <PaperSign type="correspondence" family="contract" />,
-    when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The quickest gain: the writing is done, and ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.${away > 0 ? ` ${replies === 1 ? "Its text" : away === replies ? "Their texts" : `The text${away === 1 ? "" : "s"} of ${away} of the ${replies}`} can't be read in the app: load the file${away === 1 ? "" : "s"} first.` : ""}`,
-    advice: away === 0 ? "Check each text once more, then have it signed and sent." : `Load the missing ${away === 1 ? "file" : "files"} first${mayName ? ", at the end of this page under \"Load letters or a newer log\"" : ". An administrator does this"}. Then check each text and have it signed and sent.`, go: written === 1 ? "Show this letter" : `Show these ${written} letters`, onGo: () => onFilter("written"),
-    about: [...writtenRows].sort(byUrgency).slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })) }];
+  const first = [...writtenRows].sort((a, b) => Number(!!b.newer?.length) - Number(!!a.newer?.length) || byUrgency(a, b)); // what may be out of date is read first
+  const send = written === 0 ? [] : [{ key: "written", title: `Check, then send, ${plural(replies, "written reply", "written replies")}`, sign: <PaperSign type="correspondence" family="contract" />,
+    when: writtenLate > 0 ? `${writtenLate} late` : writtenRows.some((x) => x.due) ? "None late" : "No date known", tone: writtenLate > 0 ? "late" as const : undefined, stake: `The writing is done. When ${replies === 1 ? "it goes" : "they go"} out, ${written === 1 ? "1 letter gets its" : `${written} letters get their`} answer.${away > 0 ? ` ${replies === 1 ? "Its text" : away === replies ? "Their texts" : `The text${away === 1 ? "" : "s"} of ${away} of the ${replies}`} can't be read in the app: load the file${away === 1 ? "" : "s"} first.` : ""}`,
+    advice: away === 0 ? "First check that each reply still fits the contractor\u2019s newest letters. Then have it signed and sent." : `Load the missing ${away === 1 ? "file" : "files"} first${mayName ? ", at the end of this page under \"Load letters or a newer log\"" : ". An administrator does this"}. Then check that each reply still fits the contractor\u2019s newest letters, and have it signed and sent.`, known: overtaken(first) || undefined, go: written === 1 ? "Show this letter" : `Show these ${written} letters`, onGo: () => onFilter("written"),
+    about: first.slice(0, 4).map((x) => ({ key: x.letter, name: shortNumber(x.reference), title: calmTitle(x.subject), onOpen: () => onOpen(x.letter) })) }];
   const now = all.slice(0, 3 - send.length), cards = send.length + now.length;
   const then = [...all.slice(now.length).map((t) => ({ key: t.kind, title: `${plural(t.letters.length, "letter")} ${KINDS[t.kind].about}`, onOpen: () => onKind(t.kind) })),
     ...(confirm.length > 0 ? [{ key: "confirm", title: confirm.length === 1 ? "1 found reply to confirm" : `${confirm.length} found replies to confirm`, onOpen: () => onFilter("confirm") }] : [])];
