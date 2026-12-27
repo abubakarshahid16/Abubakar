@@ -58,7 +58,8 @@ export function useFreshPages(signedOut: boolean, holds: () => boolean, load: ()
     // Asked only once the server is back: what was typed while it was away counts too.
     const back = async () => { while (here && (await served()) === null) await new Promise((r) => setTimeout(r, 1000)); await wait(); };
     hot.on("vite:ws:disconnect", back); hot.on("vite:beforeFullReload", wait);
-    return () => { here = false; hot.off?.("vite:ws:disconnect", back); hot.off?.("vite:beforeFullReload", wait); };
+    hot.on("vite:beforeUpdate", wait); // an update of the pages alone (the fast lane) changes parts in place: begun work holds that back too
+    return () => { here = false; hot.off?.("vite:ws:disconnect", back); hot.off?.("vite:beforeFullReload", wait); hot.off?.("vite:beforeUpdate", wait); };
   }, [held]);
 
   useEffect(() => {

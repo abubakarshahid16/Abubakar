@@ -1,5 +1,6 @@
 """The fast lane of the installer: only an update that changes nothing but page files may take it."""
 
+import io
 import os
 import pathlib
 import subprocess
@@ -137,13 +138,16 @@ def test_the_exit_code_and_that_nothing_from_outside_turns_it(repo):
     server = commit({"backend/app/main.py": "b"})
     script = str(pathlib.Path(lane.__file__))
     env = {**os.environ, "FORCE": "1", "PAGES_ONLY": "1", "H_PAGES_ONLY": "1"}
-    run = lambda *a: subprocess.run(
-        [sys.executable, script, *a],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
-    )  # noqa: E731
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, script, *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+
     assert (
         run("decide", str(path), first, pages).returncode,
         run("decide", str(path), first, server).returncode,
@@ -151,6 +155,13 @@ def test_the_exit_code_and_that_nothing_from_outside_turns_it(repo):
     assert run("decide", str(path / "nowhere"), first, pages).returncode in {1, 10}
     assert run("decide", str(path), first, server, "--force").returncode == 1
     assert run().returncode == 1
+
+
+def _good(folder, first, pages):
+    (folder / lane.GOOD).write_text(
+        lane.json.dumps({"commit": pages, "stood_on": first, "served": {}})
+    )
+    return folder / "record.jsonl"
 
 
 @pytest.fixture()
@@ -171,7 +182,9 @@ def live(repo, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(
         lane,
         "look",
-        lambda _url, commit, addresses: seen.append((commit, addresses)) or list(wrong),
+        lambda _url, commit, addresses, *_a, **_k: (
+            seen.append((commit, addresses)) or list(wrong)
+        ),
     )
     return (
         path,
@@ -179,7 +192,7 @@ def live(repo, monkeypatch, tmp_path_factory):
         first,
         pages,
         server,
-        tmp_path_factory.mktemp("r") / "record.jsonl",
+        _good(tmp_path_factory.mktemp("r"), first, pages),
         seen,
         wrong,
     )
@@ -191,7 +204,7 @@ def _states(record):
 
 def test_the_swap_moves_the_pages_and_the_way_back_returns_them(live):
     path, git, first, pages, _server, record, seen, _wrong = live
-    lane.swap(str(path), pages, str(record))
+    lane.swap(str(path), pages, str(record), str(record.parent))
     assert git("rev-parse", "HEAD") == pages
     assert (path / "frontend/src/App.tsx").read_text() == "b"
     assert not (path / "frontend/src/old.css").exists()
@@ -215,7 +228,7 @@ def test_pages_that_do_not_answer_are_undone_at_once(live):
     path, git, first, pages, _server, record, _seen, wrong = live
     wrong.append("empty")
     with pytest.raises(lane.Stop, match="are back"):
-        lane.swap(str(path), pages, str(record))
+        lane.swap(str(path), pages, str(record), str(record.parent))
     assert (
         git("rev-parse", "HEAD"),
         (path / "frontend/src/App.tsx").read_text(),
@@ -226,7 +239,7 @@ def test_pages_that_do_not_answer_are_undone_at_once(live):
 def test_the_swap_itself_refuses_a_server_change(live):
     path, git, first, _pages, server, record, _seen, _wrong = live
     with pytest.raises(lane.Stop, match="FULL WAY"):
-        lane.swap(str(path), server, str(record))
+        lane.swap(str(path), server, str(record), str(record.parent))
     assert git("rev-parse", "HEAD") == first
     assert not record.exists()
 
@@ -235,14 +248,48 @@ def test_a_page_changed_by_hand_in_live_is_never_overwritten(live):
     path, git, first, pages, _server, record, _seen, _wrong = live
     (path / "frontend/src/mine.ts").write_text("m")
     with pytest.raises(lane.Stop, match="by hand"):
-        lane.swap(str(path), pages, str(record))
+        lane.swap(str(path), pages, str(record), str(record.parent))
     assert git("rev-parse", "HEAD") == first
 
 
 def test_no_way_back_once_another_update_stands_on_it(live):
     path, git, _first, pages, server, record, _seen, _wrong = live
-    lane.swap(str(path), pages, str(record))
+    lane.swap(str(path), pages, str(record), str(record.parent))
     git("reset", "-q", "--hard", server)
     with pytest.raises(lane.Stop):
         lane.back(str(path), str(record))
     assert git("rev-parse", "HEAD") == server
+
+
+def test_no_swap_without_good_checks_of_this_very_pair(live):
+    path, git, first, pages, server, record, _seen, _wrong = live
+    _good(record.parent, first, server)
+    with pytest.raises(lane.Stop, match="another pair"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    (record.parent / lane.GOOD).unlink()
+    assert lane.main(["swap", str(path), pages, str(record), str(record.parent)]) == 1
+    assert git("rev-parse", "HEAD") == first
+    assert not record.exists()
+
+
+def test_an_older_copy_from_the_page_servers_memory_is_noticed(monkeypatch):
+    body = {
+        "/": "x",
+        "/src/main.tsx": "x",
+        "/src/A.tsx": 'from "/two/src/b.ts?t=99" old\n//# sourceMappingURL=data:1',
+    }
+    monkeypatch.setattr(lane, "_read", lambda url: body[url.removeprefix("u")])
+    monkeypatch.setattr(
+        lane.urllib.request, "urlopen", lambda _url, timeout: io.BytesIO(b"a" * 12)
+    )
+    monkeypatch.setattr(lane.time, "sleep", lambda _s: None)
+    wanted = {
+        "/src/A.tsx": lane._same_words(
+            'from "/one/src/b.ts" new\n//# sourceMappingURL=data:2', "/one"
+        )
+    }
+    assert lane.look("u", "a" * 40, ["/src/A.tsx"], "/two", wanted=wanted) == [
+        "/src/A.tsx: not the words that were checked"
+    ]
+    body["/src/A.tsx"] = body["/src/A.tsx"].replace("old", "new")
+    assert lane.look("u", "a" * 40, ["/src/A.tsx"], "/two", wanted=wanted) == []

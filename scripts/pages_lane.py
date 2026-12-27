@@ -2,7 +2,9 @@
 
   python scripts/pages_lane.py decide <repo> <live commit> <new commit>      exit 0 PAGES ONLY, 10 FULL WAY, 1 error (= full way)
   python scripts/pages_lane.py beside <repo> <new commit> <empty folder>     page tests, types and a page server of the exact commit beside live
-  python scripts/pages_lane.py swap <live repo> <new commit> <record file>   asks `decide` again, then moves the page files; undone if a look fails
+  python scripts/pages_lane.py swap <live repo> <new commit> <record file> <that folder>
+                                                 asks `decide` again, wants the good checks of `beside`, then moves the page files;
+                                                 undone if live does not give out exactly what was checked
   python scripts/pages_lane.py back <live repo> <record file>                the pages of before, in one step
 
 The page server gives out `frontend/` of the live folder as it stands, so such an update needs no stop of the app and no database backup. The
@@ -13,10 +15,12 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -32,6 +36,8 @@ PAGE_FILE = re.compile(
 NOT_ALONE = re.compile(
     r"frontend/src/(?:hooks/useFreshPages\.|(?:[^\n]*/)?generated/|[^\n]*\.generated\.)|[^\n]*package[^\n/]*\.json$|[^\n]*tsconfig[^\n/]*$"
 )
+#: Written by `beside` only when everything was good; `swap` does nothing without it.
+GOOD = "good.json"
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 PLAIN_FILE = {"100644", "000000"}  # 000000 = no file on that side: added or removed
 
@@ -121,8 +127,33 @@ def _served(repo: str, live: str, new: str) -> list[str]:
     return [n for n in src if n.endswith((".ts", ".tsx", ".css"))]
 
 
-def look(url: str, commit: str, addresses: list[str]) -> list[str]:
-    """What is wrong with the pages at `url`: empty when they are the pages of `commit` and every changed file can be read by a browser."""
+def _same_words(body: str, root: str) -> str:
+    """A served file without what differs between two servers of the same commit: folder, time marks, and the map back to the source."""
+    body = re.sub(
+        r"\n?/[/*]# sourceMappingURL=[^\n]*",
+        "",
+        body.replace(root, "<pages>") if root else body,
+    )
+    return hashlib.sha256(
+        re.sub(r"[?&](?:t|v)=[0-9a-f]+", "", body).encode()
+    ).hexdigest()
+
+
+def _read(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=30) as answer:
+        return answer.read().decode()
+
+
+def look(
+    url: str,
+    commit: str,
+    addresses: list[str],
+    root: str = "",
+    seen: dict[str, str] | None = None,
+    wanted: dict[str, str] | None = None,
+) -> list[str]:
+    """What is wrong with the pages at `url`: empty when they are the pages of `commit` and every changed file can be read by a browser.
+    `seen` is filled with what was given out; with `wanted` the server must give out exactly that, and not an older copy from its memory."""
     bad = []
     said = ""
     for _ in range(40):
@@ -139,12 +170,25 @@ def look(url: str, commit: str, addresses: list[str]) -> list[str]:
     else:
         return [f"the page server says {said or 'nothing'}, not {commit[:12]}"]
     for address in ["/", "/src/main.tsx", *addresses]:
-        try:
-            with urllib.request.urlopen(url + address, timeout=30) as answer:
-                if answer.status != 200 or not answer.read():
-                    bad.append(f"{address}: empty")
-        except OSError as exc:
-            bad.append(f"{address}: {exc}")
+        for left in range(20, -1, -1):
+            try:
+                body = _read(url + address)
+                wrong = "" if body else "empty"
+                if seen is not None:
+                    seen[address] = _same_words(body, root)
+                if (
+                    wanted is not None
+                    and address in addresses
+                    and _same_words(body, root) != wanted.get(address)
+                ):
+                    wrong = "not the words that were checked"
+            except (OSError, ValueError) as exc:
+                wrong = str(exc)
+            if not wrong or wanted is None or not left:
+                break
+            time.sleep(0.25)  # the page server needs a moment to see a changed file
+        if wrong:
+            bad.append(f"{address}: {wrong}")
     return bad
 
 
@@ -160,9 +204,15 @@ def beside(repo: str, new: str, folder: str, port: int = 5189) -> None:
     )
     _git(str(work), "checkout", "-q", "--detach", new)
     pages = work / "frontend"
-    (pages / "node_modules").symlink_to(
-        pathlib.Path(repo).resolve() / "frontend/node_modules"
-    )
+    # Each package is a link, their folder is not: a page server keeps its cache in there, and live's cache must not be touched.
+    (pages / "node_modules").mkdir()
+    for package in (pathlib.Path(repo).resolve() / "frontend/node_modules").iterdir():
+        if package.name not in {".vite", ".vite-temp"}:
+            (pages / "node_modules" / package.name).symlink_to(package)
+    if (own := pathlib.Path(repo) / "frontend/.env").is_file():
+        shutil.copyfile(
+            own, pages / ".env"
+        )  # the page server's own settings, never printed: without them other words would be given out
     env = {
         k: os.environ[k]
         for k in ("HOME", "PATH", "USER", "LOGNAME", "TMPDIR")
@@ -190,7 +240,14 @@ def beside(repo: str, new: str, folder: str, port: int = 5189) -> None:
             cmd, cwd=pages, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL
         )
     try:
-        bad = look(f"http://127.0.0.1:{port}", new, _served(repo, live, new))
+        seen: dict[str, str] = {}
+        bad = look(
+            f"http://127.0.0.1:{port}",
+            new,
+            _served(repo, live, new),
+            str(pages.resolve()),
+            seen,
+        )
         for name, job in running.items():
             if job.wait(timeout=900) != 0:
                 bad.append(f"{name}: failed, see {work / name}.log")
@@ -201,6 +258,9 @@ def beside(repo: str, new: str, folder: str, port: int = 5189) -> None:
                 job.wait(timeout=20)
     if bad:
         raise Stop("beside live: " + "; ".join(bad[:5]))
+    (work / GOOD).write_text(
+        json.dumps({"commit": new, "stood_on": live, "served": seen})
+    )
 
 
 def _write(record: str, **line) -> None:
@@ -235,15 +295,28 @@ def _move(repo: str, old: str, new: str) -> None:
         raise Stop("live did not arrive at the asked commit")
 
 
-def swap(repo: str, new: str, record: str, url: str = "http://127.0.0.1:5173") -> float:
+def swap(
+    repo: str, new: str, record: str, checked: str, url: str = "http://127.0.0.1:5173"
+) -> float:
     """The seconds the pages needed to change. The lane is asked again here: nobody can call the swap for another update."""
     old = _head(repo)
     if why := reasons_for_the_full_way(repo, old, new):
         raise Stop("FULL WAY: " + "; ".join(why[:5]))
+    good = json.loads((pathlib.Path(checked) / GOOD).read_text())
+    if (good["commit"], good["stood_on"]) != (new, old):
+        raise Stop(
+            "the checks beside live were made for another pair of commits: nothing was changed"
+        )
     began = time.monotonic()
     _write(record, lane="pages", state="started", old=old, new=new)
     _move(repo, old, new)
-    if bad := look(url, new, _served(repo, old, new)):
+    if bad := look(
+        url,
+        new,
+        _served(repo, old, new),
+        str((pathlib.Path(repo) / "frontend").resolve()),
+        wanted=good["served"],
+    ):
         _move(repo, new, old)
         _write(record, lane="pages", state="undone", old=old, new=new)
         raise Stop("the pages of before are back: " + "; ".join(bad[:5]))
@@ -276,8 +349,10 @@ def _run(argv: list[str]) -> int:
         case ["beside", repo, new, folder]:
             beside(repo, new, folder)
             print("BESIDE LIVE: types, page tests and pages are good")
-        case ["swap", repo, new, record]:
-            print(f"PAGES ARE LIVE: {new[:12]}, {swap(repo, new, record):.1f} s")
+        case ["swap", repo, new, record, checked]:
+            print(
+                f"PAGES ARE LIVE: {new[:12]}, {swap(repo, new, record, checked):.1f} s"
+            )
         case ["back", repo, record]:
             print(f"BACK ON {back(repo, record)[:12]}")
         case _:
