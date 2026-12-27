@@ -505,7 +505,7 @@ _FIGURE = re.compile(r"(?<![\w.])\d{1,20}(?:[.,]\d{1,20}){0,6}")
 #: A figure that is a value: it has a unit. The number of a clause, a paper, a table or a year says where to look, not what is asked.
 _VALUE = re.compile(
     r"(?<![A-Za-z]-)(?<![\w.])(\d{1,9}(?:[.,]\d{1,9}){0,4})[ \t-]?(?:%|\u00b0|(?:percent|per cent|deg(?:rees?)?|[mck]?m[\u00b2\u00b323]?|(?:centi|milli|kilo)?met(?:er|re)s?|inch(?:es)?|in(?!\s+(?:the|a|an|this|that|its|all|any|each|which|case|force)\b)|ft|feet|"
-    r"m?bar[ag]?|psi[agd]?|[mkg]?pa|[kmg]?wh?|[km]?va?|ma|amps?|[kmg]?hz|rpm|db\w*|ppm|[mk]?g|t|tons?|tonnes?|lit(?:er|re)s?|l|gpm|s|sec\w*|min|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|storeys?|stor(?:y|ies)|times)\b)", re.IGNORECASE)  # fmt: skip
+    r"m?bar[ag]?|psi[agd]?|[mkg]?pa[ag]?|[kmg]?wh?|[km]?va?|ma|amps?|[kmg]?hz|rpm|db\w*|ppm|[mk]?g|t|tons?|tonnes?|lit(?:er|re)s?|l|gpm|s|sec\w*|min|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|storeys?|stor(?:y|ies)|times)\b)", re.IGNORECASE)  # fmt: skip
 #: A name in capitals (a study, a body), not the beginning of a paper's number.
 _NAME = re.compile(r"\b[A-Z]{3,8}\b(?!-)")
 _WORDED = {w: str(n) for n, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}

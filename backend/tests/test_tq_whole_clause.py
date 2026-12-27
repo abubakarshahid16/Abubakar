@@ -4,7 +4,7 @@ Invented papers only; no model.
   W1 a clause is cut from its heading to the next one that is no part of it, over a page's end, and the quoted words always stay in;
   W2 without a heading the lines around the words are given; words that are not there give nothing;
   W3 a bid answer that names a drawing the letter uses is found by the number, also broken over a line; a number many answers name is left out;
-  W4 a value the second letter adds is named when its page does not have it, figure and unit or thing; so is one that lost the first letter's condition;
+  W4 a value the second letter adds is named when its page does not have it, figure and unit or thing;
   W5 the second readers and the second writing get both, only from papers the person may open; no further session runs;
   W6 with the way-back switch off nothing changes."""
 
@@ -78,11 +78,10 @@ def test_w4_a_value_the_second_letter_adds(sentence, note):
     assert len(found) == (note is not None) and all("did not find on the page" in f for f in found)
 
 
-@pytest.mark.parametrize("after, lost", [(["The outlet is 55 \u00b0C [S1]."], True), (["The outlet is 55 \u00b0C [S1].", "This is for a clean cooler."], False),
-                                         (["The outlet is 55 \u00b0C when clean [S1]."], False), (["The outlet follows the sheet [S1]."], False)])  # fmt: skip
-def test_w4_a_value_that_lost_its_condition(after, lost):
-    found = W.added(["The outlet is 55 \u00b0C only in clean condition of the cooler [S1]."], after, "", lambda n: PAGE)
-    assert [("without the condition" in f) for f in found] == [True] * lost
+def test_w4_a_unit_written_another_way_is_the_same_value():
+    page = "The step is 750 mm high at 500 kPag."
+    assert W.added([""], ["The step is 0.75 m high at 5 barg [S1]."], "", lambda n: page) == []
+    assert len(W.added([""], ["The step is 0.85 m high [S1]."], "", lambda n: page)) == 1
 
 
 RECORD = [(7, "Bidder query COMPANY response\n981 First question?\nCOMPANY response: yes.\n982 May layout INV-01-FIRE-DWG-0007 keep"),
@@ -107,6 +106,18 @@ def test_w1_a_date_or_a_page_frame_is_no_heading():
     pages = [(1, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\n4.2 Doors\nA door is of steel."), (2, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\nIt opens to the outside.\n4.3 Walls\nNone.")]
     found = W.cut(pages, "It opens to the outside")
     assert found["clause"] == "4.2" and found["text"].startswith("4.2 Doors") and "None." not in found["text"]
+
+
+def test_w1_a_clause_like_a_date_stays_a_heading_and_a_value_is_none():
+    pages = [(1, "7.1.21 Gates\nOne gate.\n7.1.22 Fences\nA fence is of steel.\n50.0 \u00b0C at most\n7.1.23 Roads\nNone.")]
+    assert W.cut(pages, "A fence is of steel")["text"] == "7.1.22 Fences\nA fence is of steel.\n50.0 \u00b0C at most"
+
+
+def test_w1_two_places_of_one_long_clause_are_both_shown(library, monkeypatch):
+    text = "3.1 Rooms\nThe floor is of steel.\n" + "\n".join(f"Line {n} of the invented rule says nothing new." for n in range(300)) + "\nThe door stands 9 m away."
+    monkeypatch.setattr(W, "_pages", lambda *a: [(1, text)])
+    found, _ = W.whole_clauses(None, [{"document_id": "a", "page": 1, "quote": q} for q in ("The floor is of steel", "The door stands 9 m away")], frozenset({"a"}))
+    assert len(found) == 2 and "9 m away" in found[1]["text"]
 
 
 def test_w5_the_places_of_the_points_come_first():

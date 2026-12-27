@@ -759,7 +759,7 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
 
 
 def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: frozenset[str]) -> list[str]:
-    """What the second writing brought in and its page does not carry, and what it left standing without its condition."""
+    """What the second writing brought in and its page does not carry."""
     from . import errors
     from .technical_query_unsupported import sentences
 

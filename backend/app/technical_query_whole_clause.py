@@ -5,8 +5,8 @@ sub-item that stood beside the quoted words, and one lost a bid answer that name
 code cuts each clause the letter cites out of the stored pages, from its heading to the next one, and looks for the number of each drawing or data
 sheet the letter uses in COMPANY's written bid answers. The second readers and the second writing get both.
 
-And after the second writing (`added`): a value that the first letter did not have must stand on the page its sentence names, and a value that lost the
-condition the first letter gave it is shown to the engineer. Both unsafe details of those five came in at the second writing.
+And after the second writing (`added`): a value that the first letter did not have must stand on the page its sentence names,
+or the engineer is shown it.
 
 Usable for the reply to a letter too: sources are {number: {"document_id", "page", "quote"}}. Reading only, nothing is stored or logged."""
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
+from decimal import Decimal
 from typing import Any
 
 #: The most characters of one clause, of all clauses together (for the second writing fewer: the readers read them all), of one bid answer and of all.
@@ -25,8 +26,10 @@ ANSWERS, COMMON = 10, 12
 
 _HEADING = re.compile(r"^\s{0,12}(\d{1,2}(?:\.\d{1,3}){1,6})\.?(?=\s+\S|\s*$)")
 _CHAPTER = re.compile(r"^\s{0,12}(\d{1,2})\.?\s{1,8}[A-Z][A-Za-z ,/&()-]{2,70}$")
-#: A date in a page's frame has the shape of a clause number (three in ten headings of the first trial were dates).
-_DATE = re.compile(r"(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.(?:1[5-9]|[23]\d)")
+#: A date in a page's frame has the shape of a clause number, but two digits in each part.
+_DATE = re.compile(r"(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\.(?:1[5-9]|[23]\d)")
+#: "50.0 \u00b0C" at the beginning of a table's line is a value.
+_MEASURED = re.compile(r"^\s*\d+\.\d+\s*(?:%|\u00b0|\u00ba|[mck]?m[\u00b2\u00b323]?\b|m?bar[ag]?\b|psi[agd]?\b|[kM]?Pa[ag]?\b|k[gWV]\b|[lsthV]\b|deg\b|Hz\b)")
 #: A line that may start an entry of the record: its serial number, alone or before the text; and the widest gap between two of them.
 _SERIAL = re.compile(r"^[ \t]{0,8}(?:(?i:q|item|no\.?|query)[ \t]{0,3})?\(?(\d{1,4})(?:[.)](?=[ \t]|$)|(?=[ \t]+[A-Z(])|(?=[ \t]*$))")
 GAP, SHORTEST_RUN = 12, 3
@@ -65,7 +68,7 @@ def cut(pages: list[tuple[int, str]], quote: str) -> dict[str, Any] | None:
     for no, line in lines:
         on_pages.setdefault(_squash(line), set()).add(no)
     heads = {n: m.group(1) for n, (_no, line) in enumerate(lines) if (m := _HEADING.match(line) or _CHAPTER.match(line))
-             and not _DATE.fullmatch(m.group(1)) and len(on_pages[_squash(line)]) == 1}  # fmt: skip
+             and not _DATE.fullmatch(m.group(1)) and not _MEASURED.match(line) and len(on_pages[_squash(line)]) == 1}  # fmt: skip
     top = next((n for n in range(first, max(-1, first - BACK_LINES), -1) if n in heads), None)
     if top is None:
         begin, end, clause = max(0, first - AROUND), min(len(lines), last + AROUND + 1), ""
@@ -99,6 +102,8 @@ def whole_clauses(conn, sources: Iterable[dict[str, Any]], ids: frozenset[str]) 
             continue
         if found := cut(_pages(conn, doc, page), quote):
             key = (doc, found["page"], found["clause"] or found["text"][:80])
+            if key in out and _squash(quote) not in _squash(out[key]["text"]):  # another place of a clause too long to be shown whole
+                key = (*key, page, quote)
             if len(found["text"]) > len(out.get(key, found | {"text": ""})["text"]):
                 out[key] = found | {"document_id": doc}
         else:
@@ -214,14 +219,13 @@ def laid(clauses: list[dict[str, Any]], answers: list[dict[str, Any]], had: str 
 # ---------------------------------------------------------------- what the second writing added
 
 NOT_THERE = "the second writing added a value that the app did not find on the page its sentence names. Check it before you approve. Value: {values}. Sentence: {sentence}"
-CONDITION = "the second writing gives a value without the condition the first letter had. Read both before you approve. Now: {sentence} Before: {before}"
 _MARK = re.compile(r"\[[^\[\]]{0,80}\]")
-#: Words that tie a value to a state ("in clean condition", "only", "unless").
-_CONDITION = re.compile(r"\b(?:if|unless|except(?:ing)?|only|provided|in (?:an? |the )?\w+ (?:condition|state|service)|clean|fouled|assum\w+|preliminary|subject to)\b", re.IGNORECASE)
-#: Words that say nothing about which condition it is.
-_LOOSE = frozenset({"when", "where", "while", "until", "only", "unless", "except", "provided", "this", "that", "these", "with", "from", "shall", "should", "will", "been", "have", "subject", "condition", "state", "service"})
 _UNITS = ((r"per ?cent", "%"), (r"deg(?:rees?)?", "\u00b0"), (r"milli(?=met)", "m"), (r"centi(?=met)", "c"), (r"kilo(?=met)", "k"), (r"met(?:er|re)s?", "m"), (r"\u00b2", "2"), (r"\u00b3", "3"),
-          (r"(?<=bar)[ag]|(?<=psi)[agd]", ""), (r"inch(?:es)?", "in"), (r"feet", "ft"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
+          (r"(?<=bar)[ag]|(?<=psi)[agd]|(?<=pa)[ag]", ""), (r"inch(?:es)?", "in"), (r"feet", "ft"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
+
+
+#: {a unit: (its size in the base unit, the base unit)}
+_BASE = {"m": ("1000", "mm"), "cm": ("10", "mm"), "kpa": ("0.01", "bar"), "mpa": ("10", "bar"), "pa": ("0.00001", "bar"), "mbar": ("0.001", "bar")}
 
 
 def _bare(text: str) -> str:
@@ -238,7 +242,11 @@ def _values(text: str) -> dict[tuple[str, str], str]:
         for old, new in _UNITS:
             unit = re.sub(old, new, unit)
         for figure in R._figures(m.group(1)):
-            out.setdefault((figure, unit), m.group(0))
+            size, base = _BASE.get(unit, (None, unit))
+            if size and re.fullmatch(r"\d+(?:\.\d+)?", figure):  # 0.75 m is 750 mm, 500 kPag is 5 barg
+                figure = f"{Decimal(figure) * Decimal(size):f}"
+                figure = figure.rstrip("0").rstrip(".") if "." in figure else figure
+            out.setdefault((figure, base), m.group(0))
     return out
 
 
@@ -264,39 +272,22 @@ def _counted(figure: str, things: set[str], text: str) -> bool:
                for m in re.finditer(rf"(?<![\w.])(?:{figure}|{word})(?![\w.])(.{{0,60}})", " ".join(text.split()), re.IGNORECASE))  # fmt: skip
 
 
-def _limits(text: str) -> set[str]:
-    return {w for m in _CONDITION.finditer(text) for w in re.findall(r"[a-z]{4,}", text[m.start() : m.end() + 40].casefold())} - _LOOSE
-
-
 def added(first: list[str], second: list[str], asked: str, page_of: Callable[[int], str]) -> list[str]:
     """Notes on the second letter: a value neither the first letter nor the query had, that the page its sentence names does not have (`page_of`: the
-    text of the page of a source number, "": not found); and a value that stood under a condition in the first letter and stands without it now."""
-    old, now = [_bare(s) for s in first], [_bare(s) for s in second]
+    text of the page of a source number, "": not found)."""
+    from . import technical_query_second_reader as R
+
+    old = [_bare(s) for s in first]
     had, known = "\n".join([*old, _bare(asked)]), set(_values("\n".join([*old, _bare(asked)])))
     out = []
-    for sentence, bare in zip(second, now, strict=True):
+    for sentence in second:
+        bare = _bare(sentence)
         new = {k: v for k, v in _values(bare).items() if k not in known}
         counts = {k: v for k, v in _counts(bare).items() if not _counted(*v, had)}
         if not (new or counts) or bare in old:
             continue
         pages = [p for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark) if (p := page_of(int(n)))]
-        there = {figure for p in pages for figure, _unit in _values(p)} | {n for p in pages for n in _plain(p)}
-        if missing := [*(v for k, v in new.items() if k[0] not in there), *(k for k, v in counts.items() if not any(_counted(*v, p) for p in pages))]:
+        pairs, plain = {k for p in pages for k in _values(p)}, {n for p in pages for n in R._figures(p)}  # a table keeps the unit in its heading
+        if missing := [*(v for k, v in new.items() if k not in pairs and not set(R._figures(v)) & plain), *(k for k, v in counts.items() if not any(_counted(*v, p) for p in pages))]:
             out.append(NOT_THERE.format(values=", ".join(missing), sentence=bare))
-    for before in old:
-        limits = _limits(before)
-        if not limits or before in now:
-            continue
-        for value in _values(before):
-            those = [n for n, s in enumerate(now) if value in _values(s)]
-            if those and not any(limits & set(re.findall(r"[a-z]{4,}", " ".join(now[max(0, n - 1) : n + 2]).casefold())) for n in those):
-                out.append(CONDITION.format(sentence=now[those[0]], before=before))
-                break
     return list(dict.fromkeys(out))
-
-
-def _plain(text: str) -> dict[str, str]:
-    """Every figure of a page: a table keeps the unit in its heading."""
-    from . import technical_query_second_reader as R
-
-    return R._figures(text)
