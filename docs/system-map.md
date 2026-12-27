@@ -864,6 +864,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `tables` | Structured rows and columns for chunks already identified as tables |
 | `table_consistency` | #531: a numeric table checked against itself (overlapping or gapped bands, a Total that is not the sum, a column that is not its own declared formula); findings are cited questions for the engineer, never "consistent" |
 | `telemetry` | Measured rates and latencies, persisted |
+| `request_times` | The wait of every request by route, with its number, in `<data>/logs/requests.jsonl`; no document, no person (`REQUEST_TIMES_ENABLED`; read by `scripts/request_times.py`) |
 | `understanding` | B6C: question understanding - structured, deterministic, retrieval-only |
 | `upload` | Step 1 - streaming PDF upload |
 | `upload_sessions` | A large upload's parts on disk under the upload folder (never the database): each part checked by its SHA-256, read in order as one stream into `upload.ingest`, removed when cancelled or untouched for 24 h (owner order of 2 Dec 2026) |
