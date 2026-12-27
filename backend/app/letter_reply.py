@@ -414,7 +414,7 @@ def _write(job: Job) -> dict[str, Any]:
         made["decide"] = [named, *made["decide"]]
     if examples:
         made["notes"] = [*made["notes"], company_way_of_deciding.USED.format(n=len(examples))]
-    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "files": sorted(own_files)}
+    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "files": sorted(own_files | {d for d, _p in reader.opened})}
     return {"made": made, "model": got.model, "seconds": seconds}
 
 
@@ -612,7 +612,7 @@ def _newest(conn, letter: str) -> dict[str, Any] | None:
         return None
     made = json.loads(r["made"])
     if "files" in made:  # counted at every look, never stored: a text does not know what comes after it
-        later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"] and d not in made.get("rests", ())]
+        later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"]]
         if later:
             made["faults"] = [CAME_LATER.format(n=len(later), files="file" if len(later) == 1 else "files"), *made["faults"]]
     return {**dict(r), "made": made}
