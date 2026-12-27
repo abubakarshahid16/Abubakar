@@ -180,6 +180,13 @@ def test_a_reminder_is_no_question(line, asks):
     assert (LATER in _shown("Please confirm the pipe size.", line)) is asks
 
 
+def test_please_advise_below_a_statement_asks_about_it():
+    first, stated = "Please confirm the pipe size.", "The drawing shows class 300 for the valve, the data sheet class 600."
+    assert _shown(first, f"Dear all,\n\n{stated}\n\nPlease advise.\n\nRegards,\nA Person") == f"{first}\n\n{LATER}\n{stated}\n\nPlease advise."
+    assert _shown(first, "This is with reference to our TQ-0012 sent on Monday.\n\nPlease advise.") == first
+    assert _shown(first, f"{first}\n\nPlease advise.") == first
+
+
 def test_a_mail_that_comes_while_the_job_waits_is_taken_in_whole(replied, monkeypatch):
     job = J.enqueue(replied, {"old"}, *VISIBLE, start_thread=False)
     told, waits = [], [True, False]

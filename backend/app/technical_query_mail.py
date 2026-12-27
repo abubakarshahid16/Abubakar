@@ -325,6 +325,17 @@ def _reminds(line: str) -> bool:
     return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
 
 
+#: A paragraph with this many words of its own says something about the matter, and is no "with reference to our query".
+STATED_WORDS = 6
+
+
+def _stated_before(ask: str, text: str) -> str:
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", message_itself(text)) if p.strip()]
+    at = next((n for n, p in enumerate(paragraphs) if n and _norm(ask).endswith(_norm(p))), 0)
+    said = {w for w in re.findall(r"[a-z0-9][\w-]*", paragraphs[at - 1].casefold()) if w not in _REMINDER_WORDS and not _QUERY_NUMBER.fullmatch(w)} if at else ()
+    return paragraphs[at - 1] if len(said) >= STATED_WORDS and len(paragraphs[at - 1]) <= QUESTION_CAP else ""
+
+
 #: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
 QUOTED_LINE = 12
 
@@ -344,7 +355,10 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
             own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
             own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
             more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
-            if not all(_reminds(line) for line in more.splitlines()):
+            if more and all(_reminds(line) for line in more.splitlines()):  # "Please advise." below a statement asks about that statement
+                before = _stated_before(more, "\n\n".join(own))
+                more = f"{before}\n\n{more}" if before else ""
+            if more:
                 parts.append((f"{LATER}\n" if parts else "") + more)
         said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
