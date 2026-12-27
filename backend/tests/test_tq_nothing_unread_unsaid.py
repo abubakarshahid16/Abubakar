@@ -268,7 +268,9 @@ def test_the_newest_mail_is_whole_when_the_thread_is_too_long(store):  # noqa: F
     text = _material(q)
     assert "CORRECTION use 80 mm, not 50 mm. LAST" in text and "FIRST words." in text and "more characters of e-mail 1 were not given" in text
     assert len(text) < M.SESSION_ROOM[1] + 2_000
-    assert "characters of the others were left out" in _told(q)
+    # a point for the one who decides, once, not a note two folds deep (28 Dec 2026)
+    got = tq.get(q, "u1", True, True)
+    assert sum("characters of the others were left out" in m for m in got["ready"]["marks"]) == 1 and "left out" not in _told(q)
 
 
 def test_the_room_is_kept_with_many_mails():

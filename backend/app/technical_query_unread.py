@@ -115,6 +115,14 @@ def after(conn, query_id: str, day: str | None) -> int:
         (query_id, day or "", query_id)).fetchall())  # fmt: skip
 
 
+def mail_cut(conn, query_id: str) -> str | None:
+    """A point for the engineer who decides, beside the reply: part of the e-mails was not given to the AI (28 Dec 2026: it stood two folds deep)."""
+    from . import technical_query_material as M
+
+    left = M.mail_left_out(conn, query_id, M.SESSION_ROOM[1])
+    return f"The e-mails are longer than the AI is given: the newest are given first, {left} characters of the others were left out." if left else None
+
+
 def lines(conn, item: dict) -> list[str]:
     """What the engineer is told beside the papers of a query."""
     from . import technical_query_company_words as company
@@ -138,8 +146,6 @@ def lines(conn, item: dict) -> list[str]:
                    "Write the reply again if that matters for the question.")  # fmt: skip
     if n := len(sketches(conn, query_id)):
         out.append(sketch_line(n))
-    if left := M.mail_left_out(conn, query_id, M.SESSION_ROOM[1]):
-        out.append(f"The e-mails are longer than the AI is given: the newest are given first, {left} characters of the others were left out.")
     known = technical_query_records.for_email(item) or {}
     day = known.get("replied_on")
     if known.get("state") == technical_query_records.REPLIED and (n := after(conn, query_id, day)):

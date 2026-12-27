@@ -1001,7 +1001,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             : replyBeingRewritten(selected.ready)
             ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>
             : current.for_earlier_wording
-            ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
+            ? <div className="mt-2"><p data-testid="reply-earlier-wording" className="text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
+              {EDITABLE.includes(selected.status) && selected.ready?.draft !== "waiting_app" && selected.inbox?.next_action !== "Wait for the new reply" && <div className="mt-3" data-testid="reply-for-new-wording">{/* the AI never writes over a person's own reply that waits for approval (`keeps_its_reply`) */}
+                {selected.status === "awaiting_review" && !current.model ? <Button variant="secondary" disabled={busy} onClick={() => openEditor()}>Edit the response</Button>
+                  : <Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>Write the reply again</Button>}</div>}</div>
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length && !costSaid ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}

@@ -273,6 +273,48 @@ def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied,
     assert status == {"left": "awaiting_review", "changes": "changes_requested"}.get(case, "drafting")
 
 
+def test_the_list_says_what_to_do_when_the_question_changed_after_the_reply(replied, monkeypatch):
+    """Live, 28 Dec 2026: seven old queries stood in "drafting" beside a reply, no job running, and the list said "Finish the reply" although
+    the page shows no reply for the new wording. No start moves them; a person is told what to do."""
+    from app import technical_query_inbox
+
+    with connect() as conn:
+        conn.execute("UPDATE query_drafts SET question='Which pipe?'")
+        conn.execute("UPDATE technical_queries SET status='drafting', proposed_question='Which pipe and which valve?', draft_note=?", (D.NOT_AUTOMATIC,))
+        conn.execute(f"UPDATE {J.TABLE} SET state='done'")
+
+    def step() -> str:
+        rows = [r for r in tq.list_queries(user_id="u1", is_admin=True, unrestricted=True) if r["id"] == replied]
+        with connect() as conn:
+            return technical_query_inbox.describe(conn, rows)[replied]["next_action"]
+
+    def put(**fields) -> None:
+        with connect() as conn:
+            for name, value in fields.items():
+                conn.execute(f"UPDATE technical_queries SET {name}=?", (value,))
+
+    _whole_start(monkeypatch)
+    assert step() == technical_query_inbox.QUESTION_CHANGED
+    assert tq.get(replied, "u1", True, True)["drafts"][-1]["for_earlier_wording"] is True  # the page says the same
+    # a person who may not read the attached form is told the same: compared before the wording and the replies were hidden
+    item = {**tq.get(replied, "u1", True, True), "proposed_question": None, "drafts": []}
+    with connect() as conn:
+        assert technical_query_inbox.describe(conn, [item])[replied]["next_action"] == technical_query_inbox.QUESTION_CHANGED
+    put(draft_note=D.WAITING_NOTE)  # it stands on the app's line
+    assert step() == technical_query_inbox.NEW_REPLY_COMES
+    put(draft_note=None, status="changes_requested")
+    job = J.enqueue(replied, set(), *VISIBLE, start_thread=False)  # its search is still to come
+    assert step() == technical_query_inbox.NEW_REPLY_COMES
+    J._set(job, state="done")
+    put(status="awaiting_review")
+    assert step() == technical_query_inbox.QUESTION_CHANGED and A.keeps_its_reply(tq.get(replied, "u1", True, True)) is None
+    with connect() as conn:
+        conn.execute("UPDATE query_drafts SET model=NULL")  # a person's own reply: the AI is refused, so it is not named as the way on
+    assert step() == technical_query_inbox.OWN_REPLY_CHANGED and A.keeps_its_reply(tq.get(replied, "u1", True, True))
+    put(status="drafting", proposed_question="Which pipe?")
+    assert step() == "Finish the reply"
+
+
 @pytest.mark.parametrize("search, queued", [("today", 0), ("older", 1)])
 def test_a_reply_of_an_older_version_stays_with_its_engineer_over_whole_starts(replied, monkeypatch, search, queued):
     """Live, 28 Dec 2026: put back by one step of the start, and sent to "drafting" and searched again by the next one, at every start."""

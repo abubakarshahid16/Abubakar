@@ -95,7 +95,25 @@ describe("the query screen order and its one notes fold", () => {
     expect(screen.queryByTestId("reply-text")).toBeNull();
     expect(screen.queryByTestId("approve-once")).toBeNull();
     expect(screen.getByTestId("status-note").textContent).toContain("earlier wording");
+    // the way on stands there, not only inside the closed Redo fold (audit of 28 Dec 2026, fault T18)
+    expect(within(screen.getByTestId("reply-for-new-wording")).getByRole("button", { name: "Write the reply again" })).toBeTruthy();
     expect(within(screen.getByTestId("earlier-replies")).getByText("Invented reply d1.")).toBeTruthy();
+  });
+
+  it("a person's own reply to an earlier wording is edited, never offered to the AI, which is refused there", async () => {
+    const own = { ...draft("d1", 1, { question: "Invented older wording" }), model: null, for_earlier_wording: true };
+    api.get.mockResolvedValue({ ok: true, data: { ...base, status: "awaiting_review", drafts: [own], ready: ready({ draft_fresh: false }) } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const way = await screen.findByTestId("reply-for-new-wording");
+    expect(within(way).getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit the response"]);
+  });
+
+  it("offers no second writing while the new reply is on its way", async () => {
+    const stale = { ...draft("d1", 1, { question: "Invented older wording" }), for_earlier_wording: true };
+    api.get.mockResolvedValue({ ok: true, data: { ...base, status: "drafting", drafts: [stale], ready: ready({ draft_fresh: false }), inbox: { status: "Draft", next_action: "Wait for the new reply" } } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    await screen.findByTestId("reply-earlier-wording");
+    expect(screen.queryByTestId("reply-for-new-wording")).toBeNull();
   });
 
   it("says once that nothing is found, and once that no reply exists", async () => {

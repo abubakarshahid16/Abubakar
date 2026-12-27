@@ -176,14 +176,8 @@ def is_drafting(query_id: str) -> bool:
         return _DRAFTING_NOW.get(query_id, 0) > 0
 
 
-def waiting_on_person(conn, rows) -> set[str]:
-    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
-    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
-    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
-    never changed. Reads only: a GET never creates the table."""
-    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
-    if not ids:
-        return set()
+def under_way(conn, ids: list[str]) -> set[str]:
+    """The ids whose preparation or reply is queued or running now. Reads only: a GET never creates the table."""
     marks = ",".join("?" * len(ids))
     has_jobs = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)
@@ -193,6 +187,19 @@ def waiting_on_person(conn, rows) -> set[str]:
     } if has_jobs else set()  # fmt: skip
     with _DRAFTING_LOCK:
         busy |= set(_DRAFTING_NOW)
+    return busy
+
+
+def waiting_on_person(conn, rows) -> set[str]:
+    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
+    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
+    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
+    never changed. Reads only: a GET never creates the table."""
+    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
+    if not ids:
+        return set()
+    busy = under_way(conn, ids)
+    marks = ",".join("?" * len(ids))
     drafted = {
         r[0]
         for r in conn.execute(
