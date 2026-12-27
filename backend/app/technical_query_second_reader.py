@@ -112,6 +112,8 @@ IN_DOUBT = (" This point is about safety and is NOT confirmed. Look for the rule
 NOT_THERE = " THIS WAS NOT FOUND IN THE LETTER"
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
+#: A new answer whose words are nearer to an easier reading than to the old answer, whatever the second list calls it.
+NEARER = " Its words are nearer to an easier reading than to the answer before: see that it asks no less."
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
 OTHER, COST = " A figure, a yes or no, or a direction in it is not the same as before.", " It is about cost or time."
 #: How the ground of a page begins (`technical_query_chooser`).
@@ -476,7 +478,7 @@ def weighs(note: str) -> bool:
     """A change that holds the approval: safety, less asked, another figure, yes or no or direction, a new answer on cost or time, or a page decided
     it. Other words alone are an ordinary note (release test of 27 Dec 2026: 25 of 97 lines to decide first were such notes), and the note that nobody
     read the second letter again holds anyway."""
-    return any(x in note for x in (SAFETY, LESS, OTHER, COST, READ, NOT_COMPARED))
+    return any(x in note for x in (SAFETY, LESS, NEARER, OTHER, COST, READ, NOT_COMPARED))
 
 
 def _turns(a: str, b: str) -> bool:
@@ -516,6 +518,12 @@ def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
     return ids[0][1] if len(ids) == 1 and _alike(ids[0][0], asked) >= CLEAR else None
 
 
+def _nearer_easier(d: dict[str, Any], now: str) -> bool:
+    mine = d["readings"][d["used"] - 1]
+    easier = [_alike(now, x["says"]) for x in d["readings"] if _ASKS[x["asks"]] < _ASKS[mine["asks"]]]
+    return bool(easier) and max(easier) > _alike(now, mine["says"])
+
+
 def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
     """{id: the note} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
     is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
@@ -528,7 +536,7 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
         if theirs is None or same_words(mine["says"], theirs["says"]):
             continue
         asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
-        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
+        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else NEARER if _nearer_easier(d, theirs["says"]) else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
     for n, d in enumerate(after):
         mine = d["readings"][d["used"] - 1]

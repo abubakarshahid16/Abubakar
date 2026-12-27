@@ -763,6 +763,8 @@ def _roof(says, asks="more"):
 def test_s28_an_answer_that_asks_the_same_and_more_is_not_taken_for_less():
     hazard = _read(point(decision="D2"))[0]
     assert not R.first_stays([ROOF], _roof("300 mm above the invented membrane and also above the finished roof, whichever is higher"), hazard)
+    told = R.changes([ROOF], _roof("300 mm above the finished roof and the invented membrane of the roof"), {})
+    assert any(R.NEARER in x and R.weighs(x) for x in told.values())  # used, and held by name
     for says in ("300 mm above the invented membrane or above the finished roof", "200 mm above the finished roof and the invented membrane", "300 mm above the finished roof",
                  "300 mm above the invented membrane is not needed above the finished roof"):  # fmt: skip
         assert R.first_stays([ROOF], _roof(says), hazard), says
