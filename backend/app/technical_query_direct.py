@@ -727,20 +727,26 @@ def _gone(first: str, second: str) -> list[str]:
 
 
 def _no_longer(first: str, second: str) -> list[str]:
-    """After a point that asked less was followed: each sentence of the first letter with a word or figure that the whole second letter does not have.
-    A hazard can share its sentence with the requirement that fell (review of 27 Dec 2026), so what went with it is shown to the engineer."""
+    """After a point that asked less was followed: each sentence of the first letter that does not stand word for word in the second one. A hazard can
+    share its sentence with the requirement that fell, and hangs on the shortest words ("gas", "not"; reviews of 27 Dec 2026)."""
     from .technical_query_unsupported import sentences
 
-    def words(x: str) -> set[str]:
-        return set(re.findall(r"[a-z]{4,}|[a-z]*\d[a-z\d]*(?:\.\d+)?", re.sub(r"\[[^\[\]]{0,60}\]", " ", x).casefold()))
+    def bare(x: str) -> str:
+        return " ".join(re.sub(r"\[[^\[\]]{0,60}\]|[\"\u201c\u201d]", " ", x).split())
+
+    def said(letter: str) -> list[str]:
+        parts = parts_of(letter)
+        text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+        return [bare(text[a:b]) for a, b in sentences(text)]
+
+    def words(x: str) -> tuple[str, ...]:
+        return tuple(re.findall(r"\w+(?:[.,/]\w+)*|[<>=\u2264\u2265%+-]", x.casefold()))
 
     try:
-        before, after = (plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]])) for parts in (parts_of(first), parts_of(second)))
+        before, now = said(first), {words(x) for x in said(second)}
     except NotWritten:
         return []
-    now = words(after)
-    said = [before[a:b].strip() for a, b in sentences(before)]
-    return [technical_query_second_reader.EASED_AWAY + " ".join(re.sub(r"\[[^\[\]]{0,60}\]|[\"\u201c\u201d]", "", x).split()) for x in said if words(x) - now]
+    return [technical_query_second_reader.EASED_AWAY + x for x in dict.fromkeys(before) if words(x) and words(x) not in now]
 
 
 def _weaker(first: str, second: str) -> bool:

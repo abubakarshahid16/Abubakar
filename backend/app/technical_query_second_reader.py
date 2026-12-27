@@ -102,7 +102,7 @@ IN_DOUBT = (" This point is about safety and is NOT confirmed. Look for the rule
 #: A point that asks less, whose page and scope code found (test of 27 Dec 2026: both readers saw rightly that a distance does not reach this room, and the writer never heard of it).
 EASES = (" This point asks LESS of the contractor. Follow it only where its page shows that the letter's requirement does not cover this very case and no opened "
          "page asks for it; never for a hazard or a safety condition. Else keep your decision and give the page that settles it in a note.")
-EASED_AWAY = "a point that asks less was followed, and something in this sentence of the first letter is no longer in the letter. See that no hazard, safety condition or needed order went with it. Sentence: "
+EASED_AWAY = "a point that asks less was followed, and this sentence of the first letter no longer stands there word for word. See that no hazard, safety condition or needed order went with it. Sentence: "
 NOT_THERE = " THIS WAS NOT FOUND IN THE LETTER"
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"

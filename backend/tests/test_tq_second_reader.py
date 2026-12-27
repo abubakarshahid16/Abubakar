@@ -788,7 +788,7 @@ def test_s26_what_falls_together_with_an_eased_requirement_is_shown_and_holds(li
         assert any(R.EASED_AWAY in x and "gas detection" in x for x in notes_of(made)) and held(made), part
 
 
-def test_s26_the_words_that_went_are_found_anywhere_in_the_letter():
+def test_s26_each_sentence_that_changed_is_named():
     one = "Company evaluation\nThe room stands 15 m away and has H2S detection [S1].\n\nResolution / instruction\nThe CONTRACTOR shall move it [S1].\n\nSources\n[]"
     assert D._no_longer(one, one) == []
     assert D._no_longer(one, one.replace("stands 15 m away and has H2S detection", "has H2S detection as before")) and "15 m" in D._no_longer(one, one.replace("15 m", "10 m"))[0]
@@ -799,3 +799,15 @@ def test_s25_a_reading_that_failed_holds_beside_the_chooser_too(library, both, m
     monkeypatch.setattr(D, "_chosen", lambda *a, **kw: ({"hold": [], "beside": [], "left": [], "decided": frozenset(), "sources": {}, "back": [], "kept": [], "changed": []}, 1.0))
     made = draft(*library, two(full(choice()), None, "[]"))
     assert held(made) and any(R.HALF_READ in x for x in notes_of(made))
+
+
+@pytest.mark.parametrize("was, now", [
+    ("The room keeps fire and gas detection [S1].", "The room keeps fire detection [S1]."), ("The outlet shall not be isolated [S1].", "The outlet shall be isolated [S1]."),
+    ("No hot work near the pump room [S1].", ""), ("The pressure stays < 5 bar [S1].", "The pressure stays > 5 bar [S1]."), ("ESD acts at 10 bar [S1].", "ESD acts at 12 bar [S1].")])  # fmt: skip
+def test_s26_the_shortest_word_that_went_is_named(library, on, was, now):
+    kept = "Fire and gas detection does not change what may be isolated [S1]."
+    run = sessions(full(choice(), evaluation=f"Plan 53B is required [S1]. {kept} {was}"), json.dumps([point(**TOO_MUCH)]),
+                   full(choice(used=2), evaluation=f"Plan 11 is accepted [S1]. {kept} {now}"))
+    made = draft(*library, run)
+    named = [x for x in notes_of(made) if R.EASED_AWAY in x]
+    assert held(made) and any(was.split(" [")[0] in x for x in named) and not any("does not change what" in x for x in named)
