@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import threading
 import time
 import zipfile
@@ -715,6 +716,11 @@ def test_a_number_that_a_person_takes_over_from_a_choice_is_said_when_no_page_ha
     assert not any("4711" in f for f in text["faults"])
     api.edit_draft(KEY, api.TextIn(version=1, subject="A", references=[], letter="The value is 4711 mm. [S1]"), ALL())
     assert any("4711" in f for f in api.get_draft(KEY, ALL())["text"]["faults"])
+
+
+def test_a_number_only_a_choice_holds_is_not_seen_inside_a_longer_one_of_the_letter(ai):
+    ai[1][:] = [_said("The plate is 37.5 mm and weighs 37,500 kg. [S1]", decide=["Give 37 days?"])]
+    assert not any(re.search(r"(?<![\w.,])37(?=, |\. )", f) for f in _write()["text"]["faults"])
 
 
 def test_for_a_letter_the_doubt_on_cost_stays_a_choice(ai):

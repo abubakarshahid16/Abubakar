@@ -211,7 +211,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The clause number of {_which(unseen)} was not seen on its page. Check it.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
-    if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?!\w)", _MARK.sub("", said["letter"]))]:
+    if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
