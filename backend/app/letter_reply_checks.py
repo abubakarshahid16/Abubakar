@@ -53,7 +53,7 @@ NOTE_DECIDES = "To do before this letter goes, by its notes: "
 _DECIDES = re.compile(
     r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
     r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
-    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|(?:(?:^\W*(?:\d+\W+)?|[.,;:!?]\W*)(?:please |first |also |then )?|\b(?:please|must|to|should|and|first) )check (?:\w+ ){0,4}(?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|(?:(?:^\W*(?:\d+\W+)?|[.,;:!?]\W*)(?:please |first |also |then )?|\b(?:please|must|to|should|and|first|so) )check (?:\w+ ){0,4}(?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
@@ -318,7 +318,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
-    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(x)]:
+    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(clean(x))]:
         faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
