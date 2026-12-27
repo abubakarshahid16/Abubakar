@@ -305,7 +305,7 @@ def _queries(conn, user_id: str | None, is_admin: bool, only: str | None) -> str
     where, args = technical_queries._visible_where(user_id, is_admin, False)
     try:
         rows = conn.execute(
-            f"SELECT ref_type, discipline_code, title_short, subject FROM technical_queries{where}", args
+            f"SELECT ref_type, ref_number, discipline_code, title_short, subject FROM technical_queries{where}", args
         ).fetchall()
     except (
         sqlite3.OperationalError
