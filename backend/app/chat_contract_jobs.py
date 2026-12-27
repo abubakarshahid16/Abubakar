@@ -224,6 +224,11 @@ def start() -> None:
     with _lock:
         if _thread is not None and _thread.is_alive():
             return
+        if _thread is not None:  # it ended by itself: the job it had in hand would stay "running" until the app is started again
+            try:
+                recover_interrupted()
+            except Exception as exc:  # noqa: BLE001 - logged by its class; the line starts all the same
+                log.warning("a job left running was not put back (%s)", type(exc).__name__)
         _stop.clear()
         _thread = threading.Thread(target=_loop, daemon=True, name="chat-contract-investigation")
         _thread.start()

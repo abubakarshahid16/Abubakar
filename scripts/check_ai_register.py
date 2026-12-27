@@ -42,6 +42,8 @@ NAMED_SWITCHES = frozenset(
         "aim_contract_drafting_enabled",  # #2315: the contract checklist and the comment bar's conflict sentence (16 Dec 2026)
         "chat_answer_shape_enabled",  # W19 P9-2: one visual instruction, visuals as data, history lines, question-led synthesis (8 Dec 2026)
         "chat_evidence_labels_enabled",  # W19 P9-3: chat answers labelled per section, unchecked reasoning kept (8 Dec 2026)
+        "technical_query_sheet_enabled",  # what is asked, the whole rule and what changes it, collected before a reply is decided (27 Dec 2026)
+        "technical_query_chooser_enabled",  # a fresh session picks between two readings by the clause, not told which one the reply uses (27 Dec 2026)
         "aim_picture_reading_first_enabled",  # what the AI reviewer is given first on a scanned page (8 Dec 2026)
     }
 )

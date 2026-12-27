@@ -8,7 +8,8 @@ alone and in one pass, its own note named the stricter one, and no check after t
      and its words, which code looks for on that page.
   4. What is proven and does not ask less of the contractor goes back to the writer once (first trial, 26 Dec 2026: a point that the letter
      "asks too much" talked the writer out of the right reading; a quote that stands on its page does not make the point right). That point
-     is an ordinary note. A second letter that takes an easier reading than the first is not used (`eased`).
+     is an ordinary note. Every question the second letter answers otherwise is said in a note that holds
+     (`changes`); one that asks less on a matter of safety is not used (`first_stays`).
   5. The other points stay the first notes, in the words that hold approval, also after the second writing: only the engineer clears them. A
      second reading that did not finish holds as well.
 None of this changes a word of the letter. Way back: TECHNICAL_QUERY_SECOND_READER_ENABLED=false.
@@ -38,7 +39,7 @@ ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write 
 Decisions
 (a JSON list, one entry for each question the letter decides: [{"id": "D1", "question": "...", "governs": "the paper and page that governs, and why it stands above the others", "readings": [{"says": "what this reading requires, with its value and what it is measured from", "asks": "more"}, {"says": "...", "asks": "less"}], "used": 1, "why": "the ground on a page for the reading used", "asked": "yes", "rests_on": "final", "again": ""}])
 
-Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. "asked" is "yes" when the contractor's query asks this or its answer cannot stand without it (the cost and time of what is asked, a clause it cites wrongly, two papers that differ on it, a request that another query deals with: there the decision only names that query and what the contractor works to meanwhile), "hazard" for any hazard, safety condition or value above the design that the letter speaks of, asked or not, else "no". What would be "no" does not belong in the letter, nor does its cost or time: leave it out of the letter and out of this list, one line in the notes at most. "rests_on" is "preliminary" when the decision accepts, for further work, a paper, value or result that calls itself preliminary, indicative, approximate or still to be verified, else "final" (a typical detail issued as a requirement is final, and so is a refusal); for a preliminary one "again" says what the contractor checks again, against which final data, and hands in, and the letter says so too. The letter and the notes never use or name another reading than this list."""
+Make this list before you write the letter, and write the letter from it. Under "readings" stands every value, level, limit, scope or meaning that an opened paper or its definition allows, also one you do not follow and one you name only in a note; "asks" is "more", "less" or "same", seen from what the contractor has to meet. "used" is the number of the reading the letter uses, counted from 1. For a level or a distance, first open the paper's own definition of what it is measured from. "asked" is "yes" when the contractor's query asks this or its answer cannot stand without it (the cost and time of what is asked, a clause it cites wrongly, two papers that differ on it, a request that another query deals with: there the decision only names that query and what the contractor works to meanwhile; a requirement of the governing clause for the very item asked about, without which it would be built wrong), "hazard" for any hazard, safety condition or value above the design that the letter speaks of, asked or not, else "no". What would be "no" does not belong in the letter, nor does its cost or time: leave it out of the letter and out of this list, one line in the notes at most. "rests_on" is "preliminary" when the decision accepts, for further work, a paper, value or result that calls itself preliminary, indicative, approximate or still to be verified, else "final" (a typical detail issued as a requirement is final, and so is a refusal); for a preliminary one "again" says what the contractor checks again, against which final data, and hands in, and the letter says so too. The letter and the notes never use or name another reading than this list. A sentence of the letter in which COMPANY accepts, refuses, allows or requires something rests on a page and carries its source; where no opened page carries it, it is not written, and what COMPANY has to settle goes to the notes; a hazard or a safety condition is always written."""
 
 BRIEF = """You are a second senior engineer of COMPANY. A colleague wrote the reply below to a contractor's query. Your task is to find where its DECISION is wrong, before it goes out. You did not write it and you trust nothing in it. Open the papers yourself: begin with the pages the decisions and their sources name and their neighbours, then look only where a decision could turn. A decision that no other page can change needs no further search.
 
@@ -74,8 +75,20 @@ YOUR REPLY:
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
 NOT_READ = "the second reading of the decisions did not finish. Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
-NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. See that it still uses the reading "
-                "that asks more.")
+NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
+                "and its page.")
+UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page if one is found; for cost or time write that this reply does not decide it. Sentence: "
+REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
+LEFT = "this order of the first letter names a page and was not found again in the second letter. See whether the contractor still needs it. Sentence: "
+CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
+NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
+SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
+OTHER, COST = " A figure, a yes or no, or a direction in it is not the same as before.", " It is about cost or time."
+#: How the ground of a page begins (`technical_query_chooser`).
+READ = " A fresh AI reader "
+_WAYS = re.compile(r"\b(open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only)(?:s|d|ed)?\b")
+_COSTS = re.compile(r"\b(?:costs?|price|pay(?:s|ment)?|claim|time|schedule|delay)\b", re.IGNORECASE)
+DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
 #: Two readings are taken for the same one from this share of common words and figures on.
 CLEAR = 0.3
@@ -99,11 +112,11 @@ def enabled() -> bool:
     return bool(settings.technical_query_second_reader_enabled)
 
 
-def _plain(value: Any) -> str:
+def _plain(value: Any, whole: bool = False) -> str:
     """One field as part of a note: one line, no source mark of the session, no document id and no quotation marks (a note is no quote of a page)."""
     text = re.sub(r"\[[^\[\]]{0,40}\bS\d{1,3}\b[^\[\]]{0,40}\]|[\"\u201c\u201d*_`]", "", value.encode("utf-8", "replace").decode() if isinstance(value, str) else "")
     text = " ".join(_ID.sub("", text).split()).rstrip(" .;,")
-    return text if len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
+    return text if whole or len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
 
 
 def _lists(text: str) -> list[tuple[list, int, int]]:
@@ -301,21 +314,17 @@ def _alike(a: Any, b: Any) -> float:
     return len(one & two) / len(one | two) if one | two else 0.0
 
 
-def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = ()) -> bool | None:
-    """The second list uses, for a question of the first (the same id), the reading the first one named as asking less than its own. None: a
-    question that had an easier reading cannot be compared (its id is gone, or its reading is written in quite other words). A decision
-    on something a later contract paper removed (`points`) may ask less, and one nobody asked may go: both are said in a note."""
-    if NO_LIST in faults(before) or NO_LIST in faults(after):
-        return None
+def _easings(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]):
+    """For each question of the first list that had an easier reading: ("less", the decision, the reading now used), or ("unknown", ...) when it
+    cannot be compared (its id is gone, or its reading is written in quite other words)."""
     used = {str(d.get("id") or ""): d["readings"][d["used"] - 1]["says"] for d in after}
-    unknown = False
     ids = [_key(d) for d in before]
     for d in before:
         mine_only = _key(d) and ids.count(_key(d)) == 1  # one id for two questions, or none: nothing is let through
         named = [o for o in points if o["proven"] and mine_only and _names(o, _key(d))]
         if named and any(map(_may_ask_less, named)) and all(o["effect"] != "unsafe" and o["asks"] != "more" for o in named):
             continue
-        if mine_only and _unasked(d) and str(d["id"]) not in used:
+        if mine_only and (_key(d) in decided or (_unasked(d) and str(d["id"]) not in used)):
             continue
         mine = d["readings"][d["used"] - 1]
         easier = [r["says"] for r in d["readings"] if _ASKS[r["asks"]] < _ASKS[mine["asks"]]]
@@ -323,13 +332,108 @@ def eased(before: list | None, after: list | None, points: list[dict[str, Any]] 
             continue
         now = used.get(str(d.get("id") or "no id"))
         kept, less = _alike(now, mine["says"]), max(_alike(now, says) for says in easier)
-        if now is None or max(kept, less) < CLEAR:
-            unknown = True
+        if now is None or max(kept, less) < CLEAR or less == kept:
+            yield "unknown", d, now
         elif less > kept:
-            return True
-        elif less == kept:
-            unknown = True
-    return None if unknown else False
+            yield "less", d, now
+
+
+def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = (), decided: frozenset[str] = frozenset()) -> bool | None:
+    """The second list uses, for a question of the first (the same id), the reading the first one named as asking less than its own. None: a
+    question that had an easier reading cannot be compared. A decision on something a later contract paper removed (`points`) may ask less, and
+    one nobody asked may go: both are said in a note. `decided`: the ids a clause decided otherwise (`technical_query_chooser`), also said."""
+    if NO_LIST in faults(before) or NO_LIST in faults(after):
+        return None
+    ways = [way for way, _d, _now in _easings(before, after, points, decided)]
+    return True if "less" in ways else None if ways else False
+
+
+def sense(text: str) -> tuple[list[str], int]:
+    """The figures of a sentence and how often it says no: what must stay when its other words change."""
+    bare = re.sub(r"\[[^\[\]]{0,60}\]|\b(?:clause|section|paragraph|table|page)s?\s+[\d.]*\d", " ", text, flags=re.IGNORECASE)
+    return sorted(re.findall(r"\d+(?:\.\d+)?", bare)), len(re.findall(r"\b(?:not|no|never|none|without|cannot|nor|neither|refuse[sd]?|reject(?:s|ed)?)\b", bare, re.IGNORECASE))
+
+
+def weighs(note: str) -> bool:
+    """A change that holds the approval: safety, less asked, another figure, yes or no or direction, a new answer on cost or time, or a page decided
+    it. Other words alone are an ordinary note (release test of 27 Dec 2026: 25 of 97 lines to decide first were such notes), and the note that nobody
+    read the second letter again holds anyway."""
+    return any(x in note for x in (SAFETY, LESS, OTHER, COST, READ, NOT_COMPARED))
+
+
+def _turns(a: str, b: str) -> bool:
+    """Another figure, another number of "no", or another direction ("fail open" and "fail closed")."""
+    ways = [sorted(set(_WAYS.findall(_plain(x, whole=True).casefold()))) for x in (a, b)]
+    return sense(_plain(a, whole=True)) != sense(_plain(b, whole=True)) or ways[0] != ways[1]
+
+
+def same_words(a: str, b: str) -> bool:
+    """The same words, figures and signs in the same order ("fail open" and "fail closed" are two answers)."""
+    one, two = (re.findall(r"\w+(?:\.\d+)?|[<>=+\u2264\u2265\u00b1-]", _plain(x, whole=True).casefold()) for x in (a, b))
+    return one == two
+
+
+def _hazard(d: Any) -> bool:
+    return isinstance(d, dict) and _plain(d.get("asked")).lower() == "hazard"
+
+
+def _used(decisions: list) -> dict[str, dict[str, Any]]:
+    """{id: {"says", "asks", "hazard", "question"} of the reading in use}; an id that stands twice is not in it."""
+    keys = [_key(d) for d in decisions]
+    return {_key(d): {**d["readings"][d["used"] - 1], "hazard": _hazard(d), "question": _plain(d.get("question"))} for d in decisions if _key(d) and keys.count(_key(d)) == 1}
+
+
+def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
+    """The reading the other list uses for this question: the same id and words, else the only one with its words, else its id when the question is
+    alike (ids may be numbered anew, and two decisions may ask in the same words). None: it is gone."""
+    asked, every = _plain(d.get("question")), [(_key(n), _plain(n.get("question")), {**n["readings"][n["used"] - 1], "hazard": _hazard(n)}) for n in after]
+    words = [(k, reading) for k, question, reading in every if asked and question == asked]
+    ids = [(question, reading) for k, question, reading in every if k and k == _key(d)]
+    exact = [reading for k, reading in words if k and k == _key(d)]
+    if len(exact) == 1 or len(words) == 1:
+        return (exact or [reading for _k, reading in words])[0]
+    return ids[0][1] if len(ids) == 1 and _alike(ids[0][0], asked) >= CLEAR else None
+
+
+def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
+    """{id: the note} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
+    is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
+    rule threw away because they asked less were each the better one, so the engineer is told now."""
+    if NO_LIST in faults(before) or NO_LIST in faults(after):
+        return {"": NOT_COMPARED}
+    out = {}
+    for n, d in enumerate(before):
+        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
+        if theirs is None or same_words(mine["says"], theirs["says"]):
+            continue
+        asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
+        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
+        out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
+    for n, d in enumerate(after):
+        mine = d["readings"][d["used"] - 1]
+        if _now(d, before) is None:
+            out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else "") + (COST if _COSTS.search(f"{d.get('question')} {mine['says']}") else ""))
+    return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1], not weighs(x[1]))))
+
+
+def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]]) -> bool:
+    """The second letter asks less on a matter of safety, whoever decided it, or its list is unreadable and the first one
+    had an easier answer to a hazard: the first letter stays."""
+    def safety(d: dict[str, Any]) -> bool:
+        return _hazard(d) or _key(d) in marked or any(o["effect"] == "unsafe" and (not o["decision"] or _names(o, _key(d))) for o in points)
+
+    marked: set[str] = set()
+    if NO_LIST in faults(before):
+        return False
+    if NO_LIST in faults(after):
+        return any(safety(d) and any(_ASKS[x["asks"]] < _ASKS[d["readings"][d["used"] - 1]["asks"]] for x in d["readings"]) for d in before)
+    marked = {_key(d) for d in after if _hazard(d)} - {""}
+
+    def new_and_less(d: dict[str, Any]) -> bool:  # a new answer that the second list itself calls easier
+        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
+        return bool(theirs) and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
+
+    return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
 
 
 def notes(lines: list[str], again: bool = False) -> list[str]:

@@ -110,8 +110,8 @@ def test_s3_a_proven_objection_goes_back_once_and_stays_on_top(library, on):
     assert len(run.seen) == 3
     assert "YOUR REPLY WAS READ BY A SECOND ENGINEER" in run.seen[2]["task"] and "Open document spec, page 1" in run.seen[2]["task"]
     first = notes_of(made)
-    assert "second AI reader" in first[0] and "written again" in first[0] and "may be unsafe" in first[0]
-    assert "asks less" in first[1] and "Corrected note." in first[-1]
+    assert "answers this question otherwise" in first[0] and "It asks less" not in first[0] and "Corrected note." in first[-1]
+    assert "second AI reader" in first[1] and "written again" in first[1] and "may be unsafe" in first[1]
     assert held(made)
 
 
@@ -138,12 +138,14 @@ def test_s5_a_second_writing_that_fails_leaves_the_first_letter(library, on, aga
     made = draft(*library, sessions(full(choice()), json.dumps([point()]), again))
     first = notes_of(made)[0]
     assert "second AI reader" in first and "written again" not in first and "Plan 53B is required" in made["result"]["answer"]
+    assert any("is not used" in x for x in notes_of(made))
 
 
 def test_s5_a_new_easier_reading_in_the_second_letter_is_said(library, on):
     vent = {"question": "Is a vent needed?", "used": 2, "why": "x", "readings": [{"says": "a vent of 50 mm", "asks": "more"}, {"says": "no vent", "asks": "less"}]}
     run = sessions(full(choice()), json.dumps([point()]), full(choice(), vent))
-    assert "Used: no vent" in notes_of(draft(*library, run))[0]
+    lines = notes_of(draft(*library, run))
+    assert "Answer: no vent" in lines[0] and any("Used: no vent" in x for x in lines)
 
 
 def test_s3_a_field_of_an_objection_brings_no_quote_or_mark_into_the_note():
@@ -165,7 +167,7 @@ def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(
     assert len(run.seen) == 2 and "not changed for this" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
 
 
-def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
+def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_not_used(library, on):
     # the second list calls both readings "more", so its own choice looks like the strictest (first trial, 26 Dec 2026)
     turned = choice(used=2, readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "more"}])
     run = sessions(full(choice()), json.dumps([point()]), full(turned, evaluation="Plan 11 is accepted [S1]."))
@@ -187,7 +189,9 @@ def test_s9_the_readings_are_compared_by_the_questions_id():
 def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library, on):
     run = sessions(full(choice()), json.dumps([point()]), full(choice(id="D7"), notes="- Corrected note."))
     lines = notes_of(draft(*library, run))
-    assert "could not compare" in lines[0] and "Corrected note." in lines[-1]
+    assert not any("answers this question otherwise" in x for x in lines) and "Corrected note." in lines[-1]  # the same question and answer under a new id
+    lines = notes_of(draft(*library, sessions(full(choice()), json.dumps([point()]), full(choice(id="D7", used=2, asked="yes")))))
+    assert any("answers this question otherwise" in x or "is not used" in x for x in lines)
 
 
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
@@ -384,7 +388,9 @@ def test_s18_without_the_later_papers_words_or_when_unsafe_it_does_not_go_back(l
 def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_against_it(library, on, more):
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
-    assert len(run.seen) == 3 and "Plan 11 is accepted" not in made["result"]["answer"] and held(made)
+    unused = "Plan 11 is accepted" not in made["result"]["answer"]
+    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x for x in notes_of(made)))
+    assert unused or not any(m.get("effect") == "unsafe" for m in more)
 
 
 PAINT = choice(id="D2", question="Which paint?", asked="no", readings=[{"says": "Two coats", "asks": "same"}])
@@ -525,3 +531,12 @@ def test_s23_a_point_that_shows_its_scope_goes_back_and_one_that_asks_the_same_n
                                    "No further checks are needed at this stage.", "No further checking is required for this item."])
 def test_s23_more_ways_to_say_no_check(again):
     assert R.to_mend([choice(rests_on="preliminary", again=again)])
+
+
+def test_a_position_without_a_source_goes_back():
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\nCOMPANY accepts the single pit. COMPANY accepts the larger seal [S1].\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
+    assert D._unsourced(letter) == ["COMPANY accepts the single pit."] and D._unsourced("no letter") == []
+    assert D._unsourced(letter.replace("seal [S1].", "seal. [S1]")) == ["COMPANY accepts the single pit."]
+    assert D._gone(letter, letter.replace("COMPANY accepts the single pit. ", "")) == [f"{R.REMOVED}COMPANY accepts the single pit."] and D._gone(letter, letter.replace("pit.", "pit [S1].")) == []
