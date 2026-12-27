@@ -23,6 +23,8 @@ _OWNER = r"\b(?:our|kjo(?:'s|\u2019s)?|company(?:'s|\u2019s)?|unsent)\s+(?:(?:ow
 _THEIRS = re.compile(
     r"(?i)\b(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:(?:the|their|this)\s+)?(?:contractor(?:'s|\u2019s)\s+)?(?:letters?\s+)?$|\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:(?:letters?|repl(?:y|ies))\s+)?$"
 )
+#: "the contractor's reply to letter L-33" answers one of ours
+_TO_OURS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:letters?\s+)?$")
 _OURS = re.compile(rf"(?i){_OWNER}(?:letters?\s+|repl(?:y|ies)\s+)?$|\brepl(?:y|ies)\s+$")
 #: What the reader sees at once, the title first: the letter named earliest is the one the card is about.
 _FIELDS = ("title", "do", "short", "text", "save")
@@ -30,7 +32,7 @@ _FIELDS = ("title", "do", "short", "text", "save")
 
 #: "our replies 0033 and 0034" names two, both ours
 _ONE = r"(?:0\d+|L-\d+)(?:-\d\d)?"
-_MORE = re.compile(rf"(?i)(?P<said>(?:{_OWNER})?\b(?:letters|replies)\s+){_ONE}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_ONE})+(?![\d\-])")
+_MORE = re.compile(rf"(?i)(?P<said>(?:{_OWNER})?(?:\brepl(?:y|ies)\s+to\s+)?\b(?:letters|replies)\s+){_ONE}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_ONE})+(?![\d\-])")
 
 
 def _each(m: re.Match) -> str:
@@ -45,6 +47,8 @@ def _tail(reference: str) -> tuple[str, str]:
 
 def _whose(m: re.Match, before: str) -> str:
     """The side these words name: ours, theirs, or "" where they leave it open."""
+    if _TO_OURS.search(before):
+        return letters.OUT
     if _THEIRS.search(before):
         return "in"
     return letters.OUT if (m["m"] and m[0].lower().startswith("repl")) or _OURS.search(before) else ""
@@ -58,7 +62,7 @@ def _meant(m: re.Match, before: str, rows: list[dict[str, Any]]) -> dict[str, An
     digits, year = m["n"] or m["m"], m["y"] or m["x"] or ""
     same = [(r, *_tail(r["reference"])) for r in rows]
     same = [x for x in same if x[1] and int(x[1]) == int(digits) and (not year or x[2] == year) and (x[1] == digits or not digits.startswith("0"))]
-    if whose := _whose(m, before):
+    if not year and (whose := _whose(m, before)):  # with its year a number says itself whose it is
         same = [x for x in same if (x[0]["side"] == letters.OUT) == (whose == letters.OUT)]
     return same[0][0] if len(same) == 1 else None
 
@@ -94,8 +98,9 @@ def beside(card: dict[str, Any], analysis: dict[str, Any], about: list[dict[str,
     nor its proof quotes the contractor's own text of it (live, 27 Dec 2026: a draft of ours was all that connected the two). They are said, never opened first."""
     if not any(x["named"] and not x["ours"] for x in about):
         return set()
-    said = {n.upper() for n in named_in(" ".join(str(card.get(f) or "") for f in _FIELDS))}
-    quoted = {e["name"].upper() for e in analysis["evidence"] if e.get("question") and e["found"] and e.get("where") in ("asks", "form") and e["n"] in (card.get("sources") or [])}
+    proofs = [e for e in analysis["evidence"] if e["found"] and e["n"] in (card.get("sources") or []) and e.get("where") != "draft"]
+    said = {n.upper() for n in named_in(" ".join([*(str(card.get(f) or "") for f in _FIELDS), *(str(e.get("quote") or "") for e in proofs)]))}
+    quoted = {e["name"].upper() for e in proofs if e.get("question") and e.get("where") in ("asks", "form")}
     return {q["id"] for q in card["questions"] if q["ref"].upper() not in said | quoted}
 
 
@@ -105,7 +110,7 @@ _NOTHING = re.compile(rf"(?i){_ORDER}(?P<verb>(?:accept|pay|confirm|admit|conced
 _REFUSE = re.compile(rf"(?i){_ORDER}(?P<verb>refuse|reject|decline|deny)\b(?=\s+(?!or\b|and\b)\w)")
 _WRITES = re.compile(r"(?i)\b(?P<verb>writes?|prepares?)\s+(?P<a>a|the)\s+(?P<what>refusal|rejection)\b")
 #: Words that make the rest of the sentence a question or somebody else's act: "ask why they refuse", "decide whether to accept or reject".
-_OPEN = re.compile(r"(?i)\b(?:whether|why|how|if|not|never|who|that|they|contractor)\b[^.;]*$")
+_OPEN = re.compile(r"(?i)\b(?:whether|why|how|if|never|who|they)\b[^.;]*$|\bnot\b[^,.;]*$")
 
 
 def careful(words: str | None) -> str | None:
@@ -117,8 +122,10 @@ def careful(words: str | None) -> str | None:
     def softer(m: re.Match) -> str:
         if _OPEN.search(m.string[: m.start("verb")]):
             return m[0]
+        if m["verb"].lower().endswith("nothing"):
+            return f"{m[0]} yet"
         return f"{m['start']}{'check' if m['start'] and m['start'][0] != '.' else 'Check'} whether to {m['verb'].lower()}"
 
-    words = _NOTHING.sub(lambda m: f"{m['start']}{m['verb']} yet", words)
+    words = _NOTHING.sub(softer, words)
     words = _WRITES.sub(lambda m: f"{m['verb']} {m['a']} draft {m['what']}", words)
     return _REFUSE.sub(softer, words)

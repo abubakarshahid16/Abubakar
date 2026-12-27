@@ -45,7 +45,7 @@ def refs(papers=(), **card) -> list[str]:
 @pytest.mark.parametrize(("said", "found"), [
     ("Check our unsent reply L-0012-31 today.", ["L-0012-31"]), ("Answer L-00012 today.", ["L-00012"]), ("Answer letter L-74.", ["L-00074"]), ("Check reply 0033 against letter 00074.", ["L-00074", "L-0033-31"]),
     ("Check L-0033-31 against L-00074.", ["L-00074", "L-0033-31"]), ("See our letter L-12.", []), ("See letter L-0012.", []), ("Follow SAES-L-074 and L-00074-12.", []), ("Reply 33 days later.", []), ("Answer letter L-99.", []),
-    ("Send our reply to letter L-33.", []), ("The contractor's reply L-33 refuses.", []), ("The contractor's reply L-74 refuses.", ["L-00074"]), ("Check SAES L-74.", []), ("Our letters L-0033 and L-0012-30 wait.", ["L-0033-31", "L-0012-30"]), ("Send our reply to letter L-00033.", []), ("Check our unsent reply 00074.", []), (f"Answer {THEIRS}00012 now.", ["L-00012"]), (f"Answer {THEIRS}00099 now.", []),
+    ("Send our reply to letter L-33.", []), ("The contractor's reply L-33 refuses.", []), ("The contractor's reply L-74 refuses.", ["L-00074"]), ("Check SAES L-74.", []), ("The contractor's reply to letter L-33 refuses.", ["L-0033-31"]), ("There is no reply to L-0033-31.", ["L-0033-31"]), ("Send our replies to letters L-74 and L-33.", ["L-00074"]), ("Our letters L-0033 and L-0012-30 wait.", ["L-0033-31", "L-0012-30"]), ("Send our reply to letter L-00033.", []), ("Check our unsent reply 00074.", []), (f"Answer {THEIRS}00012 now.", ["L-00012"]), (f"Answer {THEIRS}00099 now.", []),
 ])  # fmt: skip
 def test_c1_the_letter_that_is_meant_or_none(said, found):
     assert refs(do=said) == found
@@ -139,6 +139,8 @@ def test_c3_a_question_only_our_draft_connects_stands_beside():
         ]
     }
     assert card_letters.beside(card, seen, [{"named": True, "ours": False}]) == {"q1"}
+    seen["evidence"].append({"n": 3, "name": "a letter", "found": True, "quote": "see TQ-75"})  # the contractor's letter names it itself
+    assert card_letters.beside(card, seen, [{"named": True, "ours": False}]) == set()
     for about in (
         [],
         [{"named": False, "ours": False}],
@@ -151,7 +153,8 @@ def test_c3_a_question_only_our_draft_connects_stands_beside():
     ("Answer the fence letter, accept nothing", "Answer the fence letter, accept nothing yet"), ("Pay nothing.", "Pay nothing yet."), ("Answer before 5 January, accept nothing", "Answer before 5 January, accept nothing yet"),
     ("The contract person writes a refusal of the claim", "The contract person writes a draft refusal of the claim"), ("Refuse the wider promise before the review, then answer", "Check whether to refuse the wider promise before the review, then answer"),
     ("Refuse the wider promise", "Check whether to refuse the wider promise"), ("Answer the letter, reject the claim", "Answer the letter, check whether to reject the claim"),
-    ("Answer in writing and accept nothing.", "Answer in writing and accept nothing yet."), ("Answer and refuse the claim", "Answer and check whether to refuse the claim"), *((x, None) for x in ("Decide whether to accept, reject or negotiate the claim", "Ask why they delay and refuse the repair", "Refuse or accept the claim", "Accept nothing before the review", "Accept nothing yet", "Confirm no gas test is needed", "Pay no later than 5 January", "Ask why they refuse the repair", "Do not reject the claim", "Check the rejected valve", "Refuse", None)),
+    ("Answer in writing and accept nothing.", "Answer in writing and accept nothing yet."), ("Answer the contractor's letter, refuse the claim", "Answer the contractor's letter, check whether to refuse the claim"), ("Answer the contractor and refuse the claim", "Answer the contractor and check whether to refuse the claim"),
+    ("Do not pay, reject the claim", "Do not pay, check whether to reject the claim"), ("Answer and refuse the claim", "Answer and check whether to refuse the claim"), *((x, None) for x in ("Decide whether to accept, reject or negotiate the claim", "Ask why they delay and refuse the repair", "Ask why they delay and pay nothing.", "Do not accept and reject the claim", "Refuse or accept the claim", "Accept nothing before the review", "Accept nothing yet", "Confirm no gas test is needed", "Pay no later than 5 January", "Ask why they refuse the repair", "Do not reject the claim", "Check the rejected valve", "Refuse", None)),
 ])  # fmt: skip
 def test_c4_a_title_keeps_its_condition(said, shown):
     assert card_letters.careful(said) == (shown or said)
