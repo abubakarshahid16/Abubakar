@@ -227,17 +227,25 @@ _FOR_US = re.compile(r"\b(?:complete[ds]?|completion|fill(?:ed)?|sign(?:ed)?|tic
 _VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?:dis)?agreed|no objection|refused)\b", re.IGNORECASE)
 
 
+def ours(text: str) -> bool:
+    """A line or cell that may be the title of a part COMPANY fills in."""
+    if "?" in text or not _MAY_BE_OURS.search(text):
+        return False
+    return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text) or _FOR_US.search(text)) or names_box(text)
+
+
+def may_be_company(line: str) -> bool:
+    """A line that may be COMPANY's or lead to its words: a title of its boxes, a verdict, "please find below the COMPANY response"."""
+    answer = re.search(r"\bcompany\b", line, re.IGNORECASE) and re.search(r"\b(?:response|reply|answer|decision|comments?|evaluation|resolution)\b", line, re.IGNORECASE)
+    return ("?" not in line and bool(answer or _VERDICT.search(line))) or any(ours(cell) for cell in line.split("|"))
+
+
 def _unmarked(pages: list[str]) -> list[str]:
     """The pages of a Word file without its marks (ticked boxes, crossed-out choices) from the first short title that may be COMPANY's on, up to the contractor's own title, and of
     every ticked verdict: the words stay, as they always did. A ticked "Accepted" is a decision, and neither a list of titles nor one of layouts covers every form's box."""
 
     from .docx_signs import MARK, STRUCK
     from .docx_signs import unmarked as bare
-
-    def ours(text: str) -> bool:
-        if "?" in text or not _MAY_BE_OURS.search(text):
-            return False
-        return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text) or _FOR_US.search(text)) or names_box(text)
 
     paged, inside, near, choices, told = [page.splitlines() for page in pages], False, False, [], False
     for lines in paged:
