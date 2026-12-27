@@ -91,8 +91,9 @@ def enqueue(
     with connect() as conn:
         create_table(conn)
         active = conn.execute(
-            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND (state='queued' OR (state='running' AND ?=0)) ORDER BY created_at LIMIT 1",
-            (query_id, int(follow_up)),
+            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND (state='queued' OR (state='running' AND ?=0)) "
+            "ORDER BY (? AND (json_extract(caller_json,'$.user_id') IS NOT ? OR json_extract(caller_json,'$.rulings_viewer') IS NOT NULL)), created_at LIMIT 1",  # for a new e-mail: this person's own waiting one first
+            (query_id, int(follow_up), int(follow_up), user_id),
         ).fetchone()
         if active:
             waiting = json.loads(active["caller_json"]) if active["state"] == "queued" else {}
@@ -102,8 +103,7 @@ def enqueue(
                     waiting["follow_up"] = True
                 kept = conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"])).rowcount
                 follow_up = follow_up and not kept  # it began this moment, without the new e-mail: another one follows it
-            else:
-                follow_up = False
+            # for a new e-mail, another person's waiting preparation stays theirs, with their rights: this one follows it (28 Dec 2026: no new reply was made)
             if not follow_up:
                 return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()

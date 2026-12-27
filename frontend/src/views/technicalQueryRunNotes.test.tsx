@@ -32,4 +32,14 @@ describe("what the app found about its own run", () => {
     fireEvent.click(screen.getByText(SHOW_CHECKS));
     expect(screen.getByTestId("letter-number").textContent).toBe(" (777: found on no page, check)");
   });
+
+  it("says beside a sentence that it was read from a picture, once the checks are shown", () => {
+    const letter: ReplyLetter = { header: null, text: "The lid is green.", flagged: 0,
+      lines: [[{ t: "The lid is green.", n: 1, flag: false, picture: true }]],
+      evidence: [{ n: 1, sentence: "The lid is green.", class: "x", class_words: "x", flag: false, in_letter: true, checks: [], sources: [] }] };
+    render(<LetterWithEvidence letter={letter} />);
+    expect(screen.queryByTestId("letter-picture")).toBeNull();
+    fireEvent.click(screen.getByText(SHOW_CHECKS));
+    expect(screen.getByTestId("letter-picture").textContent).toBe(" (read from a picture, compare it)");
+  });
 });
