@@ -1294,3 +1294,46 @@ def test_a_right_that_the_second_writing_takes_out_and_a_leave_that_it_gives_are
     assert any("took this out of the letter: COMPANY keeps its right to suspend the work." in f and "visit" not in f for f in text["faults"])
     assert any("newly allows or promises this: CONTRACTOR may order the valves first." in f for f in text["faults"])
     assert "- COMPANY welcomes the visit." in text["first_letter"]
+
+
+def _status(document_id, status):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status=? WHERE id=?", (status, document_id))
+
+
+def test_an_unrelated_letter_that_is_read_again_does_not_take_a_persons_words_from_the_next_writing(ai):
+    _paper("d77", f"{MINE}00077.pdf", _in("00077", dated="October 1st, 2031", subject="PAINT FOR THE GATE HOUSE"))
+    letters.read_files()
+    _write()
+    letter_reply.edit(_row_now(), letter_reply.shown(_row_now())["text"]["version"], "S", [], "A person's own words. [S1]", None, [])
+    _status("d77", "processing")
+    text = _write(remark="Shorter.")["text"]
+    assert "A person's own words." in ai[0][-1][1] and letter_reply.OLD_NOT_GIVEN not in text["faults"]
+
+
+def test_a_text_whose_own_paper_cannot_be_read_now_is_not_given_and_that_is_said(ai):
+    _paper("other", "Invented Schedule C.pdf", "Invented words of another paper.")
+    ai[1][:] = [lambda reader, _stop: reader.call("read_pages", {"document_id": "other", "first_page": 1}) and _said()]
+    _write()
+    _status("other", "processing")
+    ai[1][:] = [_said()]
+    text = _write(remark="Shorter.")["text"]
+    assert "THE TEXT THAT STANDS NOW" not in ai[0][-1][1] and letter_reply.OLD_NOT_GIVEN in text["faults"]
+
+
+def test_a_letter_that_is_held_but_cannot_be_read_is_named_to_the_person_and_counted_for_the_ai(ai):
+    _paper("d12", f"{MINE}00012.pdf", _in("00012", dated="October 1st, 2031", subject="AN EARLIER REQUEST"))
+    _paper("d20", f"{MINE}00020.pdf", _in("00020", body=f"We remind of our letter {MINE}00012."))
+    letters.read_files()
+    _status("d12", "processing")
+    text = _write(f"{MINE}20")["text"]
+    assert any("held, but the AI could not read them" in f and "00012" in f for f in text["faults"]) and "1 letter(s) that this one names" in ai[0][-1][1]
+
+
+def test_a_tick_stands_only_for_the_points_that_were_shown(ai):
+    ai[1][:] = [_said(decide=["Send it? If yes: so."])]
+    text = _write()["text"]
+    with pytest.raises(letter_reply.NotNow, match="Something new"):
+        letter_reply.approve(_row_now(), text["version"], True, None, points=2)
+    letter_reply.approve(_row_now(), text["version"], True, None, points=1)
+    assert letter_reply.shown(_row_now())["text"]["approved_at"]

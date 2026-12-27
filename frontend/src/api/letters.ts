@@ -74,7 +74,7 @@ export const lettersApi = {
   write: (letter: string, remark?: string) => send("POST", letter, "", { remark: remark || null }),
   stopDraft: (letter: string) => send("POST", letter, "/stop"),
   edit: (letter: string, version: number, subject: string, references: string[], text: string) => send("PUT", letter, "", { version, subject, references, letter: text }),
-  approve: (letter: string, version: number, settled: boolean) => send("POST", letter, "/approve", { version, settled }),
+  approve: (letter: string, version: number, settled: boolean, points: number) => send("POST", letter, "/approve", { version, settled, points }),
   /** To the one stored address of our own engineer. `again`: the person saw that this text was sent before. */
   sendForCheck: (letter: string, version: number, again: boolean) => send("POST", letter, "/check-mail", { version, again }),
   writeAll: (which: "open" | "ours") => told(request<Letters>("/letters/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which }) }, isLetters)),

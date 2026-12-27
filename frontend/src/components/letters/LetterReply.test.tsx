@@ -77,7 +77,7 @@ it("open points hold the approval until a person says they are settled; a blank 
   fireEvent.click(screen.getByLabelText("I have settled the 2 points above"));
   fireEvent.click(button("Approve the words"));
   expect(await screen.findByText(/Words approved by AB/)).toBeTruthy();
-  expect(api.approve).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, true);
+  expect(api.approve).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, true, expect.any(Number));
   unmount();
   api.draft.mockImplementation(() => ok(draft({}, { decide: ["Accept the date?"], blanks: ["[COMPANY to fill in: the name]"] })));
   render(<LetterReplyPart letter={letter()} />);

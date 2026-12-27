@@ -237,6 +237,8 @@ class ApproveIn(BaseModel):
     version: int
     #: The person says that every point to decide or to check is settled.
     settled: bool = False
+    #: How many points to decide or to check the page showed: a tick stands for these only.
+    points: int | None = None
 
 
 class CheckSendIn(BaseModel):
@@ -532,7 +534,7 @@ def approve_draft(letter: str, body: ApproveIn, scope: access.AccessScope = Depe
     """A person approves the words. Nothing is sent: COMPANY's Representative signs the letter outside the app."""
     _administrator(scope)
     row = _one(_rows(scope), letter)
-    _said(letter_reply.approve, row, body.version, body.settled, scope.user_id)
+    _said(letter_reply.approve, row, body.version, body.settled, scope.user_id, body.points)
     return _shown(row, scope)
 
 
