@@ -1639,8 +1639,9 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
-#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number).
-DRAWN_AS = 3
+#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number; 4: a label
+#: of the header stays off the reply).
+DRAWN_AS = 4
 
 
 def view(result: dict[str, Any]) -> dict[str, Any]:

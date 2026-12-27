@@ -2,7 +2,11 @@
 
 A floating picture in an otherwise empty, middle-aligned cell of a Word header, taller than half its row: Word keeps it inside the cell, LibreOffice counts
 its place from the middle of the cell and draws it over the row below (the contractor's own forms: the logo over the query's number). For the
-converter's copy ONLY, such a cell is aligned to its top and a picture taller than the row is made to fit it. The file a person downloads, mails or
+converter's copy ONLY, such a cell is aligned to its top and a picture taller than the row is made to fit it.
+
+A floating label (a sensitivity mark) that is placed on the PAGE but hangs in a cell of the header's table: LibreOffice draws it below that table, over
+whatever stands there, on 20 of the contractor's forms over the reply (27 Dec 2026). In the converter's copy it hangs in the header's own paragraph, so
+it stands at the place on the page it names. The file a person downloads, mails or
 sends is never touched; a header this cannot read is drawn as it is."""
 
 from __future__ import annotations
@@ -84,11 +88,12 @@ def _header(xml: bytes) -> bytes | None:
     """The header part put right, or None when nothing in it needs it."""
     from defusedxml.minidom import parseString
 
-    if b"anchor" not in xml or b"vAlign" not in xml:
+    if b"anchor" not in xml:
         return None
-    page, hit = parseString(xml, forbid_dtd=True), False
+    page = parseString(xml, forbid_dtd=True)
     if _deep(page):
         return None
+    hit = _labels_out(page)
     for row in page.getElementsByTagNameNS("*", "tr"):
         height = next((_number(h.getAttribute("w:val")) for p in _kids(row, "trPr") for h in _kids(p, "trHeight")), None)
         for cell in _kids(row, "tc") if height and height > 0 else ():
@@ -99,6 +104,31 @@ def _header(xml: bytes) -> bytes | None:
                 for parent, align in aligned:
                     parent.removeChild(align)
     return page.toxml("utf-8") if hit else None
+
+
+def _labels_out(page) -> bool:
+    """Whether a floating box placed on the page was taken out of a table of this header, into the header's own last paragraph."""
+    own = _kids(page.documentElement, "p")
+    if not own:
+        return False
+    hit = False
+    for run in [r for t in _kids(page.documentElement, "tbl") for r in t.getElementsByTagNameNS("*", "r")]:
+        if getattr(run.parentNode, "localName", None) != "p" or _own_text(run):
+            continue
+        anchors = list(run.getElementsByTagNameNS("*", "anchor"))
+        inside = any(getattr(a, "localName", None) in ("txbxContent", "drawing", "pict") for a in _above(run))
+        if inside or not anchors or _first(run, "txbxContent") is None or not all((v := _first(a, "positionV")) is not None and v.getAttribute("relativeFrom") == "page" for a in anchors):
+            continue
+        own[-1].appendChild(run)  # taken out of its cell by this; the last one, so that nothing of the header moves down
+        hit = True
+    return hit
+
+
+def _above(node) -> list:
+    out = []
+    while (node := node.parentNode) is not None:
+        out.append(node)
+    return out
 
 
 def _fit(cell, row: int) -> bool:
