@@ -8,7 +8,7 @@ import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
 import { LetterReplyPart } from "./LetterReply";
-import { calmTitle, daysLate, dueDay, initials, KIND_ORDER, KINDS, textAway } from "./letterWords";
+import { calmTitle, daysLate, dueDay, initials, KIND_ORDER, KINDS, overtaken, textAway } from "./letterWords";
 
 const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
 const record = (id: string) => `/documents?open=${encodeURIComponent(id)}`;
@@ -37,6 +37,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
         actions={<>{x.document_id ? <ButtonLink size="sm" variant={wide ? undefined : "primary"} href={itself(x.document_id)}>{x.unread ? "Open the file" : "Open the letter"}</ButtonLink> : null}{x.document_id ? <ButtonLink size="sm" href={record(x.document_id)}>In Documents</ButtonLink> : null}<Button size="sm" onClick={onClose}>{wide ? "Back to the list" : "Close"}</Button></>} />
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {wide ? null : asks}
+      {overtaken([x]) ? <Notice tone="warn" title="The written reply may be out of date">{overtaken([x])}</Notice> : null}
       {replies /* a reply that is there comes before the one the app could write */}
       {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
       {wide ? asks : null}

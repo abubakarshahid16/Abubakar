@@ -834,3 +834,23 @@ def test_an_attachment_with_the_replys_number_is_not_its_text():
     scope = access.AccessScope("u1", frozenset({"d1"}), unrestricted=True, query_attachment_ids=frozenset({"d2"}))  # fmt: skip
     (reply,) = _row(A + "15", scope)["replies"]
     assert (reply["unread"], reply["with_question"]) == (True, False)
+
+
+def test_a_newer_letter_on_the_matter_is_named_beside_a_reply_that_is_not_sent():
+    """Live, 27 Dec 2026: a written reply can be older than the contractor's newest letter."""
+    for n, day, more in (
+        ("15", "November 04th, 2031", {}),
+        ("16", "December 11th, 2031", {"subject": "REMINDER", "body": f"We remind COMPANY of our letter {MINE}00015."}),
+        ("17", "December 12th, 2031", {}),  # the same subject
+        ("18", "December 12th, 2031", {"subject": "SOMETHING ELSE"}),
+        ("19", "December 1st, 2031", {}),  # before the reply was written
+    ):  # fmt: skip
+        _paper(f"d{n}", f"{MINE}000{n}.pdf", _in(f"000{n}", dated=day, **more))
+    letters.read_files()
+    line = (B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None)
+    letters.load_log(letter_log.read(_log((*line, "Under sign")))[0], "u1")
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == A + "15")
+    assert {x["letter"] for x in api.LetterOut.model_validate(row).model_dump()["newer"]} == {A + "16", A + "17"}
+    assert _row(A + "16")["newer"] == []  # no reply is written for it
+    letters.load_log(letter_log.read(_log((*line, "Closed")))[0], "u1")
+    assert _row(A + "15")["newer"] == []  # sent: nothing to hold back

@@ -50,6 +50,14 @@ export function unsentReplies(written: Letter[]): number | null {
   return new Set(waits.flat().map((r) => r.letter)).size;
 }
 
+/** Written replies that a later letter of the contractor may have overtaken, one sentence each; the rest is counted. Empty: none found. */
+export function overtaken(written: Letter[], most = 3): string {
+  const old = written.filter((x) => x.newer?.length), left = old.length - most;
+  if (old.length === 0) return "";
+  const lines = old.slice(0, most).map((x) => { const y = x.newer!.map((n) => shortNumber(n.reference)); return `${y.slice(0, 3).join(", ")}${y.length > 3 ? ` and ${y.length - 3} more` : ""} came after the reply to ${shortNumber(x.reference)}.`; });
+  return `${lines.join(" ")}${left > 0 ? ` The same holds for ${plural(left, "more letter")}.` : ""} The number or the subject is the same: read the newer letter before the reply goes.`;
+}
+
 /** Capitals read slowly: "REQUEST FOR ACCESS TO SAP" becomes "Request for Access to SAP". A subject already in small letters stays as it is. */
 export function calmTitle(subject: string | null): string {
   if (!subject) return "The subject could not be read";

@@ -77,7 +77,7 @@ it("a thing to do first opens exactly the letters it counts", async () => {
   const task = (await screen.findByRole("heading", { name: "Answer 1 letter on contract, money or claims" })).closest("li")!;
   fireEvent.click(within(task).getByRole("button", { name: "Show this letter" }));
   expect(subjects()).toEqual(["Matter 16"]);
-  const send = screen.getByRole("heading", { name: "Get 1 written reply signed and sent" }).closest("li")!;
+  const send = screen.getByRole("heading", { name: "Check, then send, 1 written reply" }).closest("li")!;
   expect(screen.getAllByRole("listitem").indexOf(send)).toBeLessThan(screen.getAllByRole("listitem").indexOf(task));
   fireEvent.click(within(send).getByRole("button", { name: "Show this letter" }));
   expect(subjects()).toEqual(["Matter 20"]);
@@ -144,14 +144,14 @@ it("written replies alone keep their card, and the one letter is not told as two
   render(<LettersList />);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("1 contractor letter past its date still waits for an answer");
   expect(screen.getByTestId("letters-written-line").textContent).toMatch(/^1 has a written reply/);
-  expect(screen.getByRole("heading", { name: "Get 1 written reply signed and sent" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Check, then send, 1 written reply" })).toBeTruthy();
 });
 
 it("a reply that is there comes before the one the app could write, and a text the app does not hold is said", async () => {
   const away = { letter: "XYZ-AB-PKG9-L-7-31", reference: "XYZ-AB-PKG9-L-0007-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null };
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), letter(20, { state: "Reply written, not sent", days_late: 9, replies: [away] })] }));
   render(<LettersList />);
-  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  const card = (await screen.findByRole("heading", { name: "Check, then send, 1 written reply" })).closest("li")!;
   expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
   expect(card.textContent).toContain('Our advice: Load the missing file first, at the end of this page under "Load letters or a newer log". Then check');
   fireEvent.click(within(card).getByRole("button", { name: "L-20" }));
@@ -178,7 +178,7 @@ it("a file with the reply's number in which no letter was read is not taken for 
   const scan = { letter: "XYZ-AB-PKG9-L-9-31", reference: "XYZ-AB-PKG9-L-0009-31", link: "confirmed" as const, step: "Reply written, not sent", document_id: null, with_question: false, unread: true };
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(21, { state: "Reply written, not sent", replies: [scan] })] }));
   render(<LettersList />);
-  const card = (await screen.findByRole("heading", { name: "Get 1 written reply signed and sent" })).closest("li")!;
+  const card = (await screen.findByRole("heading", { name: "Check, then send, 1 written reply" })).closest("li")!;
   expect(card.textContent).toContain("Its text can't be read in the app: load the file first.");
   fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
   expect(screen.getByText(/A file with this number is in the app, but no letter could be read in it yet\./)).toBeTruthy();
@@ -293,7 +293,7 @@ it("says how many replies of ours the letters with a written reply wait for", as
   api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15), waits(20, "R-1"), waits(21, "R-1", "R-2"), waits(22, "R-2")] }));
   render(<LettersList />);
   expect((await screen.findByTestId("letters-written-line")).textContent).toBe("3 more wait only for 2 replies of ours, which are written but not signed and sent. The contractor still has no answer.");
-  expect(screen.getByRole("heading", { name: "Get 2 written replies signed and sent" }).closest("li")!.textContent).toContain("3 letters get their answer");
+  expect(screen.getByRole("heading", { name: "Check, then send, 2 written replies" }).closest("li")!.textContent).toContain("3 letters get their answer");
   expect(unsentReplies([waits(20, "R-1"), letter(23, { state: "Reply written, not sent" })])).toBeNull();
 });
 
@@ -387,4 +387,17 @@ it("a letter with a text by the app is read in the list's place, and Back brings
   expect(container.querySelector(".kit-desk--wide")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   expect(container.querySelector(".kit-desk--wide")).toBeNull();
+});
+
+it("names the written replies that a newer letter of the contractor may have overtaken, before they are sent", async () => {
+  const waits = (n: number, more: Partial<Letter> = {}) => letter(n, { state: "Reply written, not sent", ...more });
+  const old = waits(21, { newer: [{ letter: "99001-ABCDE-XYZ-L-24", reference: "99001-ABCDE-XYZ-L-00024" }] });
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [waits(20, { days_late: 9, due: "2031-12-11" }), old, letter(24)] }));
+  render(<LettersList />);
+  const card = (await screen.findByRole("heading", { name: "Check, then send, 2 written replies" })).closest("li")!;
+  expect(card.textContent).toContain("L-24 came after the reply to L-21.");
+  expect(card.textContent).toContain("First check that each reply still fits");
+  expect(within(card).getAllByRole("button")[0].textContent).toBe("L-21"); // what may be out of date is read first
+  fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
+  expect(await screen.findByText("The written reply may be out of date")).toBeTruthy();
 });

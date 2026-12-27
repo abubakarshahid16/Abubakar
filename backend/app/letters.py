@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 4
+READER = 5
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
@@ -124,6 +124,7 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
         "dated": found.dated.isoformat() if found.dated else None,
         "date_doubt": found.date_doubt,
         "answers": list(found.answers),
+        "mentions": list(found.mentions),
         "wanted": found.reply_wanted,
         "reply_by": found.reply_by.isoformat() if found.reply_by else None,
         "reply_by_said": found.reply_by_said,
@@ -402,6 +403,28 @@ def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
         x: {r: how for r, how in found.items() if _parts(r)[0] != _parts(x)[0]}
         for x, found in out.items()
     }
+
+
+def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]]) -> None:
+    """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
+    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
+    names = {
+        r["letter"]: {key(n) for n in (*(files.get(r["letter"]) or {}).get("answers", ()), *(files.get(r["letter"]) or {}).get("mentions", ()), *(log.get(r["letter"]) or {}).get("answers", ()))}
+        for r in rows
+    }  # fmt: skip
+    for x in rows:
+        x["newer"] = []
+        if x["side"] == OUT or x["state"] != WRITTEN:
+            continue
+        waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
+        dates = [d for r in waits if (d := (files.get(r) or {}).get("dated") or (log.get(r) or {}).get("dated"))]
+        since, subject = max(dates, default=x["dated"]), _same(x["subject"])
+        x["newer"] = [
+            {"letter": y["letter"], "reference": y["reference"]}
+            for y in rows
+            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and y["dated"] > since
+            and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (len(subject) > 7 and subject == _same(y["subject"])))
+        ]  # fmt: skip
 
 
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
@@ -686,6 +709,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             }
         )
     rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)
+    _came_after(rows, files, log, linked)
     came = [r for r in rows if r["side"] != OUT]
     counts: dict[str, int] = defaultdict(int)
     for r in came:
