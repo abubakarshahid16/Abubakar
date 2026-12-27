@@ -90,7 +90,7 @@ _REPLY_WANTED = re.compile(
 )
 # a letter's own fields: a subject or a reference list written over several lines ends at the next one
 _NEXT = re.compile(
-    r"^[ \t]*(?:dear\b|(?:our|your)\s+ref|references?[ \t]*:|subject[ \t]*:|attention|with\s+(?:further\s+)?reference|reference\s+is\s+made|"
+    r"^[ \t]*(?:dear\b|letter\s+(?:no|ref)|(?:our|your)\s+ref|references?[ \t]*:|subject[ \t]*:|attention|with\s+(?:further\s+)?reference|reference\s+is\s+made|"
     r"further\s+to|in\s+response|pursuant|project[ \t]*:|date[ \t]*:|[ \t]*$)",
     re.IGNORECASE | re.MULTILINE,
 )
