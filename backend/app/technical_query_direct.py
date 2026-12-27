@@ -97,12 +97,14 @@ FORM = "The query is below: its e-mails and attachments, with what was read from
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
 #: COMPANY's answers to bidders beside the task, and how much of each.
-BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. Where two answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
+BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
 {answers}"""
+#: Said beside the bid answers while the whole clauses are laid out (`technical_query_whole_clauses_enabled`): measured with them only.
+LATER_ANSWER = "Where two of COMPANY's answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand."
 BID_CHARS = 1200
 #: Beside the second engineer's points: the record looked through again in HIS words. The query's words did not lead to the answer on a subject it never names
 #: (count of 27 Dec 2026: of the 42 questions of ten CFCs the new letters left nine out with a loss; one answer stood second for his question and nowhere for the query's words).
-BID_ANSWERS_AGAIN = """MORE OF COMPANY'S WRITTEN BID ANSWERS, found with the second engineer's questions (not handed over before). Read each one to its answer. One that answers a point for this same item is COMPANY's decision for that point, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest the point on it. Where two answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand. One about another item, size, service or condition decides nothing here: leave it out.
+BID_ANSWERS_AGAIN = """MORE OF COMPANY'S WRITTEN BID ANSWERS, found with the second engineer's questions (not handed over before). Read each one to its answer. One that answers a point for this same item is COMPANY's decision for that point, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest the point on it. One about another item, size, service or condition decides nothing here: leave it out.
 {answers}"""
 BID_MORE = 20
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
@@ -416,7 +418,8 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
             text = " ".join(e["text"].split())
             shown.append(f"- document_id {e['document_id']}, page {e['page_start']}: {text if len(text) <= BID_CHARS else text[:BID_CHARS].rsplit(' ', 1)[0] + ' [goes on: open the page]'}")
     shown = [x for x in shown if x not in had.splitlines()]
-    return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join(shown)) if shown else ""
+    rule = [LATER_ANSWER] if settings.technical_query_whole_clauses_enabled else []
+    return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join([*rule, *shown])) if shown else ""
 
 
 def _progress(query_id: str, stop: threading.Event, began: float):
@@ -623,7 +626,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     reads = [R.objections(x.text, proven) if x.ended == claude_session.FINISHED else None for x in looked]
     read = R.join(reads) if len(reads) > 1 else reads[0]
     points, cut = read or ([], 0)
-    R.duties(points, _pages_cited(letter.text))
+    if settings.technical_query_whole_clauses_enabled:  # measured together with it
+        R.duties(points, _pages_cited(letter.text))
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
     told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
