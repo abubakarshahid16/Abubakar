@@ -6,6 +6,7 @@ export interface CompanyLesson {
   /** The app's text before a person changed it; null: it was not kept. */ ours: string | null;
   theirs: string; reason: string | null; at: string;
   state: "waits" | "checking" | "in use" | "to check" | "not used"; why: string | null;
+  /** In use, but not given now, and why. */ idle?: string | null;
   /** An administrator read the clause and decided. */ settled: boolean;
   clauses: Array<{ document_id: string; page: number; paper: string; quote: string }>;
   own_case: string | null;
@@ -13,7 +14,7 @@ export interface CompanyLesson {
 export interface CompanyLessons {
   on: boolean; /** Why nothing is listed. */ missing: string | null;
   /** Approved as the app wrote them. */ unchanged: number;
-  /** They rest on a paper this reader may not open. */ hidden: number;
+  /** They rest on a paper this reader may not open, or their papers are not all known. */ hidden: number;
   lessons: CompanyLesson[];
 }
 export type LessonWish = "use" | "settle" | "leave";

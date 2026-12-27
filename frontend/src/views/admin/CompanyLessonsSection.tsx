@@ -23,11 +23,12 @@ function One({ of: l, busy, onWish }: { of: CompanyLesson; busy: boolean; onWish
         <Stack gap={3}>
           {check ? <Notice tone="warn" title="The clause may not support this answer">{l.why ?? "Read the clause before you decide."} It teaches nothing until you decide. The approval stays as it is.</Notice>
             : l.why && <Small>{l.why}</Small>}
+          {l.idle && <Notice tone="warn">{l.idle}</Notice>}
           {l.settled && l.state === "in use" && <Small>An administrator read the clause and decided to use it.</Small>}
           {l.own_case && <Small>{l.own_case}</Small>}
           {l.reason && <div><strong>What the person wrote</strong><Lines text={l.reason} /></div>}
           <div><strong>The approved answer</strong><Lines text={l.theirs} /></div>
-          {l.clauses.length > 0 && <div><strong>The clause behind it</strong>{l.clauses.map((c, n) => <p key={n}>{c.paper}: &ldquo;{c.quote}&rdquo;</p>)}</div>}
+          {l.clauses.length > 0 && <div><strong>{l.settled || check ? "What the AI pointed to" : "The clause behind it"}</strong>{l.clauses.map((c, n) => <p key={n}>{c.paper}: &ldquo;{c.quote}&rdquo;</p>)}</div>}
           {l.ours ? <Fold title="What the app had written"><Lines text={l.ours} /></Fold> : <Small>The app&apos;s own text before the change was not kept.</Small>}
           <Fold title="The question"><Lines text={l.asks} /></Fold>
           <Small>Approved {formatWhen(l.at)}.</Small>
@@ -73,7 +74,7 @@ export function CompanyLessonsSection() {
         {now.lessons.length > 0 ? <ul>{now.lessons.map((l) => <One key={`${l.source}-${l.source_id}-${l.version}`} of={l} busy={busy} onWish={(wish) => void decide(l, wish)} />)}</ul>
           : !now.missing && <p>No corrected reply is approved yet. A short remark on a wrong reply helps most.</p>}
         {now.unchanged > 0 && <Small>{now.unchanged} approved {now.unchanged === 1 ? "reply was" : "replies were"} not changed in {now.unchanged === 1 ? "its" : "their"} decision, so there is nothing to learn from {now.unchanged === 1 ? "it" : "them"}.</Small>}
-        {now.hidden > 0 && <Small>{now.hidden} more {now.hidden === 1 ? "rests" : "rest"} on a paper you may not open.</Small>}
+        {now.hidden > 0 && <Small>{now.hidden} more corrected {now.hidden === 1 ? "reply is" : "replies are"} left out: the app does not know all their papers, or you may not open one of them.</Small>}
       </Stack>
     </Card>
   );

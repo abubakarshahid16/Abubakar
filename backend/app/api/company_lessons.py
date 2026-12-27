@@ -41,6 +41,8 @@ class CompanyLesson(BaseModel):
     at: str
     state: Literal["waits", "checking", "in use", "to check", "not used"]
     why: str | None = None
+    #: In use, but not given now: a paper behind it was replaced, blocked or is gone.
+    idle: str | None = None
     #: An administrator read the clause and decided.
     settled: bool
     clauses: list[ClauseOut]
@@ -54,7 +56,7 @@ class CompanyLessonsOut(BaseModel):
     missing: str | None = None
     #: Replies approved as the app wrote them: counted, never an example.
     unchanged: int
-    #: Replies that rest on a paper this administrator may not open: counted, never named.
+    #: Replies that rest on a paper this administrator may not open, or whose papers are not all known: counted, never named.
     hidden: int
     lessons: list[CompanyLesson]
 

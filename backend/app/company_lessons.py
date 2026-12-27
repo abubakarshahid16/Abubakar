@@ -5,10 +5,12 @@ wrong as well ... always" check it). One list for TQs, CFCs and letters.
      copied: the texts are read where they stand, so a reply that is changed or taken back later leaves the list by itself. A reply approved as the app
      wrote it is only counted: the app does not learn from itself. A typing correction is no change (`_differs`).
   2. AN APPROVED ANSWER CAN BE WRONG. "Use as example" starts one AI session that opens the papers itself (`BRIEF`). Only when it finds that they carry
-     the decision, and code finds the words it names on their page, does the reply teach. Everything else stands as "engineer's answer to check" and
+     the decision, and code finds the words it names on a page of the contract or of a standard (never of a letter or a paper of the contractor, who
+     could write them for this), does the reply teach. Everything else stands as "engineer's answer to check" and
      teaches nothing until an administrator settles it. This never blocks, changes or withdraws an approval.
   3. AN EXAMPLE IS NO SOURCE: it goes to the writer the way the earlier decisions do (`company_way_of_deciding`), with its clause and page, to an
-     administrator's writer only, and only while every paper behind it may go out, none of them was replaced by a later one and the approval stands.
+     administrator's writer only, and only while every paper behind it may go out, none it cites was replaced by a later one and the approval stands.
+     The papers behind it are those of every version, for words of an earlier one can stand in the last; a reply whose papers are not all known is only counted.
   4. NEVER THE EXAM. The questions kept for a fair test are named in `<data_dir>/company_exam.json` ({"queries": ["CFC-7"], "letters": [8]}; never in
      git). Without a readable list nothing is listed and nothing teaches.
 Taken back with one press; nothing is deleted. No text in a log. Way back: COMPANY_LESSONS_ENABLED=false."""
@@ -23,7 +25,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import claude_session, technical_query_records
+from . import claude_host, claude_session, technical_query_records
 from .config import settings
 from .db import connect
 
@@ -35,8 +37,11 @@ WAITS, CHECKING, IN_USE, TO_CHECK, NOT_USED = "waits", "checking", "in use", "to
 STEP, SECONDS = "company-lesson-check", 10 * 60.0
 #: From this number on a query is a test under another number.
 TESTS_FROM = 90_000
-#: Two texts with at least this share of common words, and the same figures and yes or no, differ in their wording only.
-SAME = 0.9
+#: Two words this much alike, with the same first letter, are one word typed right.
+SAME = 0.8
+#: The longest letter given to the check.
+PAGES, LONGEST = 20, 40_000
+_SMALL = frozenset(["the", "a", "an", "of"])
 _MARK = re.compile(r"[ \t]*\[S\d+\]")
 _DECIDES = re.compile(r"\d+(?:[.,]\d+)*|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
 _OWN_CASE = re.compile(r"\b(?:costs?|claims?|waive\w*|extension of time|additional time|delay\w*|nominat\w*|curriculum|cv)\b", re.IGNORECASE)
@@ -51,9 +56,11 @@ Your last message is only one JSON object, nothing before or after it:
 
 NO_LIST = "The list of the test questions is missing on this computer or cannot be read. Until it is there, no reply is used as an example."
 UNKNOWN = "The app does not know every paper this answer rests on, so it cannot be used as an example."
-HELD = "A paper behind this answer may not be given to the AI, so it cannot be used as an example."
+HELD = "A paper behind this answer may not be given to the AI, or a newer one replaced it, so it cannot be used as an example."
 NOT_DONE = "The check did not finish. Press the button again later."
-NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named on their page. Read the clause yourself."
+NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named in the contract or a standard. Read the clause yourself."
+OFF = "The AI is switched off for this on this computer, so the answer cannot be checked now."
+IDLE = "Not given to the AI at the moment: a paper behind it was replaced by a newer one, was blocked or is gone."
 OWN_CASE = "This reply speaks of cost, time, a claim or a person. Such an answer often fits only its own case."
 
 _SCHEMA = """CREATE TABLE IF NOT EXISTS company_lessons (
@@ -95,11 +102,17 @@ def _plain(text: str) -> str:
 
 
 def _differs(ours: str, theirs: str) -> bool:
-    """More than a typing correction: other figures, another yes or no, or many other words."""
+    """More than a typing correction: any other word, figure, yes or no ("before" for "after", CONTRACTOR for COMPANY)."""
     a, b = _plain(ours).casefold(), _plain(theirs).casefold()
     if sorted(_DECIDES.findall(a)) != sorted(_DECIDES.findall(b)):
         return True
-    return difflib.SequenceMatcher(None, a.split(), b.split(), autojunk=False).ratio() < SAME
+    x, y = (re.findall(r"[\w']+", t) for t in (a, b))
+    for how, i, j, m, n in difflib.SequenceMatcher(None, x, y, autojunk=False).get_opcodes():
+        if how == "equal" or _SMALL.issuperset([*x[i:j], *y[m:n]]):
+            continue
+        if j - i != n - m or any(p[0] != q[0] or difflib.SequenceMatcher(None, p, q).ratio() < SAME for p, q in zip(x[i:j], y[m:n], strict=True)):
+            return True
+    return False
 
 
 def _tables(conn, *names: str) -> bool:
@@ -118,6 +131,7 @@ def _reply(answer: str) -> str:
 def _of_queries(conn, away: frozenset[str], only: frozenset[str] | None) -> tuple[list[dict[str, Any]], int]:
     from . import technical_query_remark as remarks
     from .company_way_of_deciding import numbers_in
+    from .technical_query_auto import working
     from .technical_query_docx import APPROVED_STATES
     from .technical_query_return import is_approved_version
     from .technical_query_word_import import is_import
@@ -140,29 +154,59 @@ def _of_queries(conn, away: frozenset[str], only: frozenset[str] | None) -> tupl
         said = [str(r["detail"]) for r in conn.execute("SELECT detail FROM query_events WHERE query_id=? AND event=? ORDER BY id", (q["id"], remarks.EVENT))]
         remarked = [(d, s.split("; ", 1)[1]) for s in said for d in before if s.startswith(f"draft={d['id']}; ")]
         sent_back = [(d, x["comment"]) for x in q["decisions"] if x["decision"] == "request_changes" and (x["comment"] or "").strip() for d in before if d["id"] == x["draft_id"]]
-        by_ai = [d for d in before if "claude" in str(d["model"] or "").lower() and not is_import(d)]
+        by_ai = [d for d in before if d["model"] and not is_import(d)]
         ours, reasons = by_ai[-1] if by_ai else None, [*remarked, *sent_back]
         if reasons:
             ours = reasons[0][0] if reasons[0][0] in by_ai else ours
-        typed = is_import(last) or "claude" not in str(last["model"] or "").lower()
+        typed = is_import(last) or not last["model"]
         theirs = _reply(last["answer"])
         if not reasons and not (typed and (ours is None or _differs(_reply(ours["answer"]), theirs))):
             unchanged += 1
             continue
-        rests = remarks.rests_on(last)
-        out.append({"source": QUERY, "source_id": q["id"], "version": last["version"], "name": next(iter(number)), "asks": f"{q['subject'] or ''}\n{q['extracted_question'] or ''}".strip(),
+        forms = frozenset(d for (d,) in conn.execute("SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=? AND a.document_id IS NOT NULL", (q["id"],)))
+        out.append({"source": QUERY, "source_id": q["id"], "version": last["version"], "name": next(iter(number)), "asks": f"{q['subject'] or ''}\n{working(q)[0] or q['extracted_question'] or ''}".strip(),
                     "ours": _reply(ours["answer"]) if ours else None, "theirs": theirs, "reason": "\n".join(dict.fromkeys(w.strip() for _d, w in reasons)) or None,
-                    "rests": rests[0] if rests else None, "at": q["decisions"][-1]["created_at"]})  # fmt: skip
+                    "rests": _behind(q["drafts"]), "cites": _cited(last), "forms": forms, "at": q["decisions"][-1]["created_at"]})  # fmt: skip
     return out, unchanged
 
 
+def _cited(draft: dict[str, Any]) -> frozenset[str]:
+    try:
+        return frozenset(str(c["document_id"]) for c in json.loads(draft["citations_json"] or "[]"))
+    except (TypeError, ValueError, KeyError):
+        return frozenset()
+
+
+def _behind(drafts: list[dict[str, Any]]) -> frozenset[str] | None:
+    """Every paper the reply rests on, its earlier versions included. None: not fully known. A typed or loaded version records only what it cites, so
+    what stood behind it is known from the versions the AI wrote before it; a Word file without one says nothing of its papers."""
+    from .technical_query_remark import rests_on
+    from .technical_query_word_import import is_import
+
+    papers: set[str] = set()
+    written = False
+    for d in drafts:
+        if d["model"] and not is_import(d):
+            if (known := rests_on(d)) is None:
+                return None
+            papers |= known[0]
+            written = True
+        elif is_import(d) and not written:
+            return None
+        else:
+            papers |= _cited(d)
+    return frozenset(papers) or None
+
+
 def _of_letters(conn, away: frozenset[int], only: frozenset[str] | None) -> tuple[list[dict[str, Any]], int]:
+    from .letters import _parts
+
     if not _tables(conn, "letter_replies", "letter_files"):
         return [], 0
     out, unchanged = [], 0
     for (letter,) in conn.execute("SELECT DISTINCT letter FROM letter_replies WHERE kind='reply' AND approved_at IS NOT NULL").fetchall():
-        number = re.search(r"(\d+)\D*$", letter)
-        if (only is not None and letter not in only) or number is None or int(number[1]) in away:
+        number = _parts(letter)[1]
+        if (only is not None and letter not in only) or not number or number in away:
             continue
         rows = [{**dict(r), "made": json.loads(r["made"])} for r in conn.execute("SELECT * FROM letter_replies WHERE letter=? ORDER BY version", (letter,))]
         last, before = rows[-1], rows[:-1]
@@ -176,10 +220,11 @@ def _of_letters(conn, away: frozenset[int], only: frozenset[str] | None) -> tupl
             continue
         found = conn.execute("SELECT facts FROM letter_files WHERE document_id=?", (last["document_id"],)).fetchone()
         facts = json.loads(found["facts"] or "{}") if found else {}
-        rests = frozenset(last["made"].get("rests") or ())
-        out.append({"source": LETTER, "source_id": letter, "version": last["version"], "name": letter, "asks": f"{facts.get('subject') or last['made']['subject']}\n{_first_page(conn, last['document_id'])}".strip(),
+        rests = [frozenset(r["made"].get("rests") or ()) for r in rows]
+        out.append({"source": LETTER, "source_id": letter, "version": last["version"], "name": letter, "asks": f"{facts.get('subject') or last['made']['subject']}\n{_pages(conn, last['document_id'])}".strip(),
                     "ours": _plain_letter(ours["made"]["letter"]) if ours else None, "theirs": _plain_letter(last["made"]["letter"]),
-                    "reason": "\n".join(dict.fromkeys(w for _r, w in remarked)) or None, "rests": rests | {last["document_id"]} if rests else None, "at": last["approved_at"]})  # fmt: skip
+                    "reason": "\n".join(dict.fromkeys(w for _r, w in remarked)) or None, "rests": frozenset(r["document_id"] for r in rows).union(*rests) if all(rests) else None,
+                    "cites": frozenset(s["document_id"] for s in last["made"].get("sources") or [] if s.get("document_id")), "forms": frozenset(), "at": last["approved_at"]})  # fmt: skip
     return out, unchanged
 
 
@@ -187,10 +232,11 @@ def _plain_letter(text: str) -> str:
     return _MARK.sub("", text or "").strip()
 
 
-def _first_page(conn, document_id: str) -> str:
+def _pages(conn, document_id: str) -> str:
     from .technical_query_direct import _page_text
 
-    return _page_text(conn, document_id, 1, 1)
+    text = _page_text(conn, document_id, 1, PAGES).strip()
+    return text if len(text) <= LONGEST else f"{text[:LONGEST].rsplit(' ', 1)[0]} [cut here]"
 
 
 def candidates(conn, only: dict[str, frozenset[str]] | None = None) -> tuple[list[dict[str, Any]], int]:
@@ -210,13 +256,24 @@ def _key(c: dict[str, Any]) -> tuple[str, str, int]:
 # ------------------------------------------------------------------------------------------------------------ the writer's examples
 
 
-def _replaced(conn, ids: frozenset[str]) -> bool:
-    """One of the papers is gone, or a later one replaced it."""
+def _idle(conn, c: dict[str, Any], clauses: list[dict[str, Any]]) -> bool:
+    """A paper behind it is gone or blocked by the owner, or a later one replaced a paper it cites. (A letter names every paper it was given: a newer one
+    among those changes nothing.)"""
+    from . import claude_app_lane, claude_approved
     from .technical_query_revisions import _older
 
     held = conn.execute("SELECT d.id, k.superseded_by FROM documents d LEFT JOIN document_classification k ON k.document_id=d.id WHERE d.status='ready'").fetchall()
     ready = {r["id"]: r["superseded_by"] for r in held}
-    return any(d not in ready or ready[d] for d in ids) or bool(ids & _older(conn, frozenset(ready)))
+    rests, cited = c["rests"] or frozenset(), c["cites"] | {x["document_id"] for x in clauses}
+    if not rests | cited <= ready.keys() or any(ready[d] for d in cited) or cited & _older(conn, frozenset(ready)):
+        return True
+    behind = sorted(rests | cited | c["forms"])
+    marks = ",".join("?" * len(behind))
+    try:
+        with claude_app_lane.app_request():
+            return bool(claude_approved._blocked_ids({r["id"]: r["sha256"] for r in conn.execute(f"SELECT id, sha256 FROM documents WHERE id IN ({marks})", behind)}))
+    except claude_approved.BlockListUnreadable:
+        return True
 
 
 def in_use() -> dict[str, dict[str, Any]]:
@@ -237,10 +294,11 @@ def in_use() -> dict[str, dict[str, Any]]:
                 if row is None or c["rests"] is None:
                     continue
                 clauses = json.loads(row["clauses"])
-                papers = c["rests"] | {x["document_id"] for x in clauses}
-                if _replaced(conn, papers):
+                papers = c["rests"] | c["cites"] | {x["document_id"] for x in clauses}
+                if _idle(conn, c, clauses):
                     continue
-                behind = "\n".join(f"{x['paper']}: {x['quote']}" for x in clauses)
+                # settled by a person: the page the check named may say otherwise, so it is not given as the ground
+                behind = "" if row["settled"] else "\n".join(f"{x['paper']}: {x['quote']}" for x in clauses)
                 out[c["name"]] = {"asks": c["asks"], "evaluation": c["theirs"], "resolution": f"The clause behind it, as found on its page:\n{behind}" if behind else "", "rests": papers}
             return out
     except Exception as exc:  # noqa: BLE001 - logged by type; the reply is written without these examples
@@ -267,8 +325,8 @@ def _keep(conn, key: tuple[str, str, int], state: str, actor: str | None, why: s
 
 
 def _open_to(c: dict[str, Any], scope, clauses: list[dict[str, Any]] | None = None) -> bool:
-    """This person may open every paper the reply and its check are known to rest on."""
-    return all(scope.may_read(d) for d in (c["rests"] or frozenset()) | {x["document_id"] for x in clauses or []})
+    """This person may open every paper the reply and its check rest on; where these are not all known, nobody is shown its words here."""
+    return c["rests"] is not None and all(scope.may_read(d) for d in c["rests"] | c["cites"] | {x["document_id"] for x in clauses or []})
 
 
 def shown(scope) -> dict[str, Any]:
@@ -278,6 +336,7 @@ def shown(scope) -> dict[str, Any]:
     with connect() as conn:
         found, unchanged = candidates(conn)
         kept = {(r["source"], r["source_id"], r["version"]): dict(r) for r in conn.execute("SELECT * FROM company_lessons")} if _tables(conn, "company_lessons") else {}
+        idle = {_key(c) for c in found if (row := kept.get(_key(c))) and row["state"] == IN_USE and _idle(conn, c, json.loads(row["clauses"]))}
     out, hidden = [], 0
     for c in found:
         row = kept.get(_key(c)) or {"state": WAITS, "why": None, "clauses": "[]", "settled": 0}
@@ -287,7 +346,7 @@ def shown(scope) -> dict[str, Any]:
         state, why = row["state"], row["why"]
         if state == CHECKING and _key(c) not in _running:  # the app was closed while it was checked
             state, why = WAITS, NOT_DONE
-        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"][:1500], "state": state, "why": why,
+        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"], "state": state, "why": why, "idle": IDLE if _key(c) in idle else None,
                     "settled": bool(row["settled"]), "clauses": json.loads(row["clauses"]), "own_case": OWN_CASE if _OWN_CASE.search(c["theirs"]) else None})  # fmt: skip
     return {"on": True, "missing": NO_LIST if exam() is None else None, "unchanged": unchanged, "hidden": hidden, "lessons": out}
 
@@ -300,6 +359,8 @@ def change(source: str, source_id: str, version: int, wish: str, scope) -> None:
     with connect() as conn:
         found, _n = candidates(conn, {source: frozenset([source_id])})
         c = next((c for c in found if _key(c) == (source, source_id, version)), None)
+        if c is not None and c["rests"] is None:
+            raise Refused(UNKNOWN)
         if c is None or not _open_to(c, scope):
             raise Refused("This reply was changed or taken back meanwhile. Open the list again.")
         conn.execute(_SCHEMA)
@@ -308,13 +369,13 @@ def change(source: str, source_id: str, version: int, wish: str, scope) -> None:
         if wish == "leave":
             _keep(conn, _key(c), NOT_USED, actor, why, clauses)
             return
-        if c["rests"] is None:
-            raise Refused(UNKNOWN)
         if wish == "settle":
             if row is None or row["state"] != TO_CHECK:
                 raise Refused("The answer is checked against its clause first.")
             _keep(conn, _key(c), IN_USE, actor, why, clauses, settled=True)
             return
+        if not claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+            raise Refused(OFF)
         with _lock:
             if _running:
                 raise Refused("Another answer is being checked just now. Try again in a few minutes.")
@@ -345,18 +406,21 @@ def _check(c: dict[str, Any], actor: str | None) -> None:
 
 
 def _checked(c: dict[str, Any], actor: str | None) -> tuple[str, str | None, list[dict[str, Any]]]:
-    from . import access, chat_agentic, claude_host, letter_reply, library_reader, technical_query_direct
+    from . import access, chat_agentic, letter_reply, library_reader, technical_query_direct
 
     scope = access.scope_for_user(actor) if actor else access.unrestricted_scope()
-    if not scope.is_admin or letter_reply._gone(actor):
+    if not scope.is_admin or letter_reply._gone(actor) or not claude_host.lane_on(claude_host.TECHNICAL_QUERY):
         return WAITS, NOT_DONE, []
     with connect() as conn:
         letter_reply.ensure(conn)
         allowed = frozenset(d for (d,) in conn.execute("SELECT id FROM documents WHERE status='ready'") if scope.may_read(d))
         readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
     gate = letter_reply.Gate(f"example {c['name']}", actor)
-    if not c["rests"] <= readable or gate(c["rests"]) != c["rests"]:
-        return TO_CHECK, HELD, []
+    papers = c["rests"] | c["cites"]
+    with connect() as conn:
+        idle = _idle(conn, c, [])
+    if idle or not papers <= readable or gate(papers) != papers:
+        return WAITS, HELD, []
     reader = library_reader.Reader(readable, hand_over=gate)
     task = f"THE CONTRACTOR'S QUESTION OR LETTER:\n{c['asks']}\n\nTHE APPROVED ANSWER:\n{c['theirs']}"
     got = claude_session.run(BRIEF, task, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS)
@@ -367,19 +431,21 @@ def _checked(c: dict[str, Any], actor: str | None) -> tuple[str, str | None, lis
 
 def verdict(text: str, reader) -> tuple[str, str | None, list[dict[str, Any]]]:
     """(the state, why, the clauses whose words code found on their page). Anything that is not a clear yes with found words is for a person."""
+    from . import evidence_authority
     from .technical_query_direct import _name, checked_source
 
     try:
         said = json.loads(re.sub(r"^\s*```[a-z]*\s*|\s*```\s*$", "", text))
         carried, why, listed = str(said["carried"]).strip().lower(), " ".join(str(said.get("why") or "").split())[:600], said.get("clauses") or []
-        listed = [x for x in listed if isinstance(x, dict) and isinstance(x.get("quote"), str) and type(x.get("page")) is int and 1 <= x["page"] < 100_000][:3]
+        fit = [x for x in listed if isinstance(x, dict) and isinstance(x.get("quote"), str) and type(x.get("page")) is int and 1 <= x["page"] < 100_000][:3]
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return WAITS, NOT_DONE, []
     clauses = []
     with connect() as conn:
-        for x in listed:
+        kinds = evidence_authority.classes_of(conn, [str(x.get("document_id") or "") for x in fit])
+        for x in fit:
             s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": str(x.get("clause") or ""), "quote": x["quote"], "picture": False}, reader)
-            if s["words"]:
+            if s["words"] and kinds.get(s["document_id"]) in (evidence_authority.CONTRACT, evidence_authority.STANDARD):
                 clauses.append({"document_id": s["document_id"], "page": s["page"], "paper": _name(conn, s), "quote": s["words"]})
     if carried == "yes":
         return (IN_USE, why, clauses) if clauses and len(clauses) == len(listed) else (TO_CHECK, NO_WORDS, clauses)

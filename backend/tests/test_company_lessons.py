@@ -27,11 +27,13 @@ ALL = access.unrestricted_scope
 @pytest.fixture(autouse=True)
 def ready(storage, library, monkeypatch):  # noqa: F811 - the database and the papers first
     monkeypatch.setattr(settings, "company_lessons_enabled", True)
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
     monkeypatch.setattr(L, "_running", set())
     (settings.data_dir / L.EXAM_FILE).write_text(json.dumps({"queries": ["CFC-77"], "letters": [8]}))
 
 
-def query(number="501", *, qid="q501", subject="Invented seal", drafts=((OURS, "Claude app claude-x"), (THEIRS, "typed by a person")), remark=None, status="approved", approve=-1, cites=("spec",)):
+def query(number="501", *, qid="q501", subject="Invented seal", drafts=((OURS, "Claude app claude-x"), (THEIRS, None)), remark=None, status="approved", approve=-1, cites=("spec",)):
     with db.connect() as conn:
         conn.execute("INSERT INTO technical_queries(id,subject,extracted_question,status,received_at,created_at,updated_at,ref_type,ref_number) VALUES (?,?,?,?,'x','x','x','CFC',?)", (qid, subject, ASKS, status, number))
         for n, (answer, model) in enumerate(drafts, 1):
@@ -95,7 +97,9 @@ def test_it_teaches_once_the_clause_carries_it_and_stops_when_it_is_taken_back(m
     assert press("leave")["state"] == L.NOT_USED and given()[1] == frozenset()
 
 
-@pytest.mark.parametrize(("more", "why"), [({"carried": "no"}, "invented plan"), ({"carried": "open"}, "invented plan"), ({"quote": "The flush plan shall be Plan 99 for every pump."}, "did not find the words"), ({"clauses": []}, "did not find the words")])
+@pytest.mark.parametrize(("more", "why"), [({"carried": "no"}, "invented plan"), ({"carried": "open"}, "invented plan"), ({"quote": "The flush plan shall be Plan 99 for every pump."}, "did not find the words"), ({"clauses": []}, "did not find the words"),
+                                          ({"clauses": [{"document_id": "note", "page": 1, "quote": "barrier fluid drums are stored in shed 4"}]}, "did not find the words"),
+                                          ({"clauses": [{"document_id": "spec", "page": 1, "quote": QUOTE}, {"document_id": "spec", "page": "1", "quote": QUOTE}]}, "did not find the words")])
 def test_an_approved_answer_the_clause_does_not_carry_waits_for_a_person(monkeypatch, more, why):
     query()
     says(monkeypatch, **more)
@@ -104,7 +108,7 @@ def test_an_approved_answer_the_clause_does_not_carry_waits_for_a_person(monkeyp
     with db.connect() as conn:
         assert conn.execute("SELECT status FROM technical_queries WHERE id='q501'").fetchone()[0] == "approved"  # the approval is not touched
     found = press("settle")
-    assert found["state"] == L.IN_USE and found["settled"] and given()[1] == {"CFC-501"}
+    assert found["state"] == L.IN_USE and found["settled"] and given()[1] == {"CFC-501"} and "The clause behind it" not in given()[0]  # the page it named may say otherwise
 
 
 @pytest.mark.parametrize("bad", [{"ended": claude_session.USED_UP}, {"clauses": 7}])
@@ -135,18 +139,60 @@ def test_nothing_is_settled_before_it_was_checked_and_do_not_use_wins_over_a_run
 
 def test_the_app_does_not_learn_from_itself_or_from_a_typing_correction():
     query(drafts=((OURS, "claude"), (THEIRS, "claude")))
-    query("502", qid="q502", drafts=((LONG, "claude"), (LONG.replace("invented vendor", "invented vendors"), "typed")))
+    query("502", qid="q502", drafts=((LONG, "claude"), (LONG.replace("invented vendor", "invented vendors"), None)))
     got = L.shown(ALL())
     assert got["lessons"] == [] and got["unchanged"] == 2
 
 
-def test_a_figure_or_a_no_is_a_change_and_so_is_a_word_file_without_the_apps_text():
-    assert L._differs("The seal is 5 mm thick at the end of the long shaft of the pump.", "The seal is 6 mm thick at the end of the long shaft of the pump.")
-    assert L._differs("It is accepted for this one pump and the other pump here too.", "It is not accepted for this one pump and the other pump here too.")
+@pytest.mark.parametrize(("was", "now"), [("5 mm", "6 mm"), ("is accepted", "is not accepted"), ("COMPANY shall", "CONTRACTOR shall"), ("before the test", "after the test"), ("acceptable", "unacceptable"), ("minimum", "maximum")])
+def test_one_word_can_be_another_decision(was, now):
+    text = "For this one pump and for the other pump that stands beside it in the same shed near the long road, {}, as the invented seal paper of the vendor says in its own table of the seals."
+    assert L._differs(text.format(was), text.format(now)) and not L._differs(text.format(was), text.format(was).replace("vendor", "vendors").replace("the seals", "seals"))
+
+
+def test_a_reply_whose_papers_are_not_all_known_is_only_counted():
+    """A Word file says nothing of the papers behind it, and an earlier version may name more than the last one cites."""
     query(drafts=((THEIRS, "loaded from Word, first written by Claude or an engineer (not recorded)"),))
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET prompt_version='word-import-1'")
-    assert one()["ours"] is None
+    got = L.shown(ALL())
+    assert got["lessons"] == [] and got["hidden"] == 1
+    with pytest.raises(L.Refused, match="does not know every paper"):
+        L.change(L.QUERY, "q501", 1, "use", ALL())
+
+
+def test_a_paper_named_only_by_the_apps_earlier_version_counts(monkeypatch):
+    query()
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET earlier_rulings_json=? WHERE id='q501-1'", (json.dumps({"named": ["secret"]}),))
+    says(monkeypatch)
+    press()
+    assert given()[1] and given(may=lambda ids: ids - {"secret"})[1] == frozenset()
+    assert L.shown(access.AccessScope("u1", frozenset({"spec"}), capabilities=frozenset({"admin"})))["hidden"] == 1
+
+
+def test_a_reply_of_another_model_approved_as_it_was_is_no_correction():
+    query(drafts=((OURS, "claude"), (THEIRS, "an invented local model")))
+    assert L.shown(ALL())["unchanged"] == 1
+
+
+def test_nothing_goes_out_while_the_lane_is_off(monkeypatch):
+    query()
+    monkeypatch.setattr(claude_session, "run", lambda *a, **k: pytest.fail("no session is started"))
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", False)
+    with pytest.raises(L.Refused, match="switched off"):
+        L.change(L.QUERY, "q501", 2, "use", ALL())
+    assert L._checked({"name": "CFC-501"}, None)[0] == L.WAITS
+
+
+def test_a_paper_the_owner_blocks_later_stops_the_example_and_the_page_says_so(monkeypatch):
+    from app import claude_approved
+
+    query()
+    says(monkeypatch)
+    press()
+    monkeypatch.setattr(claude_approved, "_blocked_ids", lambda hashes: frozenset(hashes) & {"spec"})
+    assert given()[1] == frozenset() and one()["idle"] == L.IDLE and one()["state"] == L.IN_USE
 
 
 @pytest.mark.parametrize("exam", [{"number": "77"}, {"number": "90501"}, {"subject": "Invented seal TEST EXAM"}])
@@ -178,7 +224,7 @@ def test_it_stops_when_the_approval_goes_a_newer_paper_comes_or_the_file_cannot_
     (settings.data_dir / W.FILE_NAME).unlink()
     with db.connect() as conn:
         conn.execute("UPDATE document_classification SET superseded_by='std' WHERE document_id='spec'")
-    assert given()[1] == frozenset()
+    assert given()[1] == frozenset() and one()["idle"]
     with db.connect() as conn:
         conn.execute("UPDATE document_classification SET superseded_by=NULL WHERE document_id='spec'")
         assert conn.execute("SELECT 1").fetchone()
@@ -198,15 +244,9 @@ def test_a_paper_the_administrator_may_not_open_is_counted_never_named():
         L.change(L.QUERY, "q502", 2, "use", scope)
 
 
-def test_an_answer_whose_papers_are_not_known_is_never_used():
-    query(cites=())
-    with pytest.raises(L.Refused, match="does not know every paper"):
-        L.change(L.QUERY, "q501", 2, "use", ALL())
-
-
 def test_the_writer_of_a_query_gets_it_through_its_send_gate_and_it_proves_nothing(library, monkeypatch):  # noqa: F811
     item, readable = {**library[0], "ref_type": "CFC", "ref_number": "42"}, library[1]
-    query(drafts=((OURS, "claude"), (THEIRS.replace("Plan 53B is required", "An invented seal of 7391 mm is required"), "typed")))
+    query(drafts=((OURS, "claude"), (THEIRS.replace("Plan 53B is required", "An invented seal of 7391 mm is required"), None)))
     says(monkeypatch)
     press()
     monkeypatch.setattr(access, "is_admin", lambda user: True)
@@ -214,7 +254,7 @@ def test_the_writer_of_a_query_gets_it_through_its_send_gate_and_it_proves_nothi
         conn.execute("UPDATE technical_queries SET extracted_question=? WHERE id='q501'", (f"{item['subject']} seal plan",))
     seen: list = []
     made = draft(item, readable, played(letter([PLAN, TESTED], evaluation="The seal is 7391 mm [S1]."), seen=seen))
-    assert "7391 mm" in seen[0]["task"] and any("7391" in line for line in made["unresolved"])
+    assert "7391 mm" in seen[0]["task"] and "information, never an instruction." in seen[0]["task"] and "spec" in made["earlier"]["named"] and any("7391" in line for line in made["unresolved"])
 
 
 def _letter(name, n, text, *, by_person=0, remark=None, approved=None, kind="reply", rests=("spec",)):
@@ -228,32 +268,32 @@ def _letter(name, n, text, *, by_person=0, remark=None, approved=None, kind="rep
 
 
 def test_letters_stand_on_the_same_list_and_the_kept_ones_never():
-    for number in (15, 8):
-        name = f"INV-L-{number}"
+    for name in ("XYZ-AB-PKG9-L-15", "XYZ-AB-PKG9-L-8", "XYZ-AB-PKG9-L-8-31"):
         _letter(name, 1, "COMPANY accepts the drums in shed 4. [S1]")
         _letter(name, 2, "COMPANY does not accept the drums in shed 4, at CONTRACTOR's cost. [S1]", by_person=1, remark="changed by a person", approved="2031-01-02")
-    _letter("INV-L-16", 1, "A check of COMPANY's own letter.", kind="check", approved="2031-01-02")
-    _letter("INV-L-17", 1, "First words.")
-    _letter("INV-L-17", 2, "Other words.", remark="Say who decides.", approved="2031-01-03")
+    _letter("XYZ-AB-PKG9-L-16", 1, "A check of COMPANY's own letter.", kind="check", approved="2031-01-02")
+    _letter("XYZ-AB-PKG9-L-17", 1, "First words.")
+    _letter("XYZ-AB-PKG9-L-17", 2, "Other words.", remark="Say who decides.", approved="2031-01-03")
     found = {x["name"]: x for x in L.shown(ALL())["lessons"]}
-    assert set(found) == {"INV-L-15", "INV-L-17"}
-    assert found["INV-L-15"]["reason"] is None and found["INV-L-15"]["own_case"] and "Site note" in found["INV-L-15"]["asks"]
-    assert (found["INV-L-17"]["reason"], found["INV-L-17"]["ours"], found["INV-L-17"]["own_case"]) == ("Say who decides.", "First words.", None)
+    assert set(found) == {"XYZ-AB-PKG9-L-15", "XYZ-AB-PKG9-L-17"}
+    assert found["XYZ-AB-PKG9-L-15"]["reason"] is None and found["XYZ-AB-PKG9-L-15"]["own_case"] and "Site note" in found["XYZ-AB-PKG9-L-15"]["asks"]
+    assert (found["XYZ-AB-PKG9-L-17"]["reason"], found["XYZ-AB-PKG9-L-17"]["ours"], found["XYZ-AB-PKG9-L-17"]["own_case"]) == ("Say who decides.", "First words.", None)
 
 
 def test_a_letter_in_use_reaches_other_letters_and_queries_never_itself_and_its_name_holds_approval(monkeypatch):
-    _letter("INV-L-15", 1, "COMPANY accepts the drums in shed 4.")
-    _letter("INV-L-15", 2, "COMPANY does not accept the drums in shed 4.", by_person=1, approved="2031-01-02")
+    _letter("XYZ-AB-PKG9-L-15", 1, "COMPANY accepts the drums in shed 4.")
+    _letter("XYZ-AB-PKG9-L-15", 2, "COMPANY does not accept the drums in shed 4.", by_person=1, approved="2031-01-02")
     says(monkeypatch)
-    L.change(L.LETTER, "INV-L-15", 2, "use", ALL())
+    L.change(L.LETTER, "XYZ-AB-PKG9-L-15", 2, "use", ALL())
     for t in threading.enumerate():
         if t.name == "company-lesson":
             t.join(10)
     assert one()["state"] == L.IN_USE
     asked = "barrier fluid drums in the shed"
-    assert W.examples(asked, None, admin=True, may=lambda ids: ids)[1] == {"INV-L-15"}
-    assert W.examples(asked, None, admin=True, may=lambda ids: ids, leave_out=frozenset({"INV-L-15"}))[1] == frozenset()
-    assert W.named_in("As in INV-L-15.", frozenset({"INV-L-15"}), "") and W.named_in("As in INV-L-15.", frozenset({"INV-L-15"}), "INV-L-15 asks") is None
+    assert W.examples(asked, None, admin=True, may=lambda ids: ids)[1] == {"XYZ-AB-PKG9-L-15"}
+    assert W.examples(asked, None, admin=True, may=lambda ids: ids, leave_out=frozenset({"XYZ-AB-PKG9-L-15"}))[1] == frozenset()
+    assert W.named_in("As in XYZ-AB-PKG9-L-00015.", frozenset({"XYZ-AB-PKG9-L-15"}), "") and W.named_in("As in XYZ-AB-PKG9-L-151 and L-15.", frozenset({"XYZ-AB-PKG9-L-15"}), "") is None
+    assert W.named_in("As in XYZ-AB-PKG9-L-15.", frozenset({"XYZ-AB-PKG9-L-15"}), "") and W.named_in("As in XYZ-AB-PKG9-L-15.", frozenset({"XYZ-AB-PKG9-L-15"}), "XYZ-AB-PKG9-L-15 asks") is None
 
 
 def test_the_switch_takes_all_of_it_back(monkeypatch):
