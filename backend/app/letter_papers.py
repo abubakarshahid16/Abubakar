@@ -20,8 +20,10 @@ _DASH = re.compile(r"[ \t]*(?:[-\u2022\u25cf*]|\(?[a-z][.)])[ \t]+", re.IGNORECA
 _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
 _YES = re.compile(r"[ \t]*yes\b[ \t.,;:]*", re.IGNORECASE)
 _NONE = re.compile(r"\W*(?:no|none|nil|not\s+applicable|n\s*[/.]?\s*a)?\W*", re.IGNORECASE)
-_SENT = re.compile(r"\b(?:attached|enclosed|herewith)\b", re.IGNORECASE)
+_SENT = re.compile(r"\b(?:attach(?:ed|es|ing)?|enclos(?:ed|es|ing)|herewith)\b", re.IGNORECASE)
 _MOST = 60
+#: The list says "Yes" and no more.
+UNNAMED = "a paper that the list does not name"
 
 
 class Papers(NamedTuple):
@@ -61,14 +63,18 @@ def listed(text: str) -> list[str] | None:
     if lines is None:
         return None
     first = next((k for k, x in enumerate(lines) if x), None)
-    if first is None or _NONE.fullmatch(lines[first]):
+    if first is None:
+        return None  # a label without an answer (some scans print all labels first): the letter's own words decide
+    if _NONE.fullmatch(lines[first]):
         return []
+    if _YES.fullmatch(lines[first]) and not any(lines[first + 1 :]):
+        return [UNNAMED]
     lines = [_YES.sub("", lines[first], count=1) if _YES.match(lines[first]) else lines[first], *lines[first + 1 :]]
     joined: list[str] = []
     for line in lines:  # a number that stands alone goes with the words below it
         words = next((k for k in range(len(joined) - 1, -1, -1) if joined[k]), None)
-        if line and words is not None and (m := _ALONE.fullmatch(joined[words])):
-            joined[words:] = [f"{m[1]}. {line}" if not _NUMBER.match(line) else line]
+        if line and not _ALONE.fullmatch(line) and words is not None and (m := _ALONE.fullmatch(joined[words])):
+            joined[words:] = [f"{m[1]}. {line}"]  # also where the name begins with a number of its own
         else:
             joined.append(line)
     signs = [s for x in joined if x for s in (_NUMBER, _NAMED, _DASH) if s.match(x)]
@@ -94,7 +100,7 @@ def listed(text: str) -> list[str] | None:
 def _on_one_line(item: str) -> list[str]:
     """Two entries printed on one line: only the very next number in the same writing begins one."""
     m = _NUMBER.match(item)
-    if m and (nxt := re.search(rf"\s(?={re.escape(m[0].strip().replace(m[1], str(int(m[1]) + 1), 1))}\s*[A-Z])", item[m.end() :])):
+    if m and (nxt := re.search(rf"\s(?={re.escape(m[0].strip().replace(m[1], str(int(m[1]) + 1), 1))}(?:\s+\S|[A-Z]))", item[m.end() :])):
         at = m.end() + nxt.start()
         return [item[:at].strip(), *_on_one_line(item[at:].strip())]
     return [item]

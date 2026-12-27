@@ -1036,7 +1036,7 @@ def test_all_attachments_held_or_none_listed_raises_nothing(ai):
 
 
 @pytest.mark.parametrize(("foot", "said"), [
-    ("Attachment(s):    No\nReply required:   Yes", []), ("Attachments: N/A", []), ("Attachments:\nReply required: Yes", []), ("Kind words only", None),
+    ("Attachment(s):    No\nReply required:   Yes", []), ("Attachments: N/A", []), ("Attachments:\nReply required: Yes", None), ("Attachment(s):\nReply required:\nReply date:\nYes\nYes\nN/A", None), ("Attachment(s):\nYes\nReply required: No", [letter_reply.letter_papers.UNNAMED]), ("Kind words only", None),
     ("Attachment(s): Vendor list\nReply required: No", ["Vendor list"]),
     ("Attachments:\n\n1. One\n2) Two\nand more\n\nPage 1 of 1", ["1. One", "2) Two and more"]),
     ("Enclosures (s)\nAttachment 1: Plan\nAttachment 2: List\ncc: file", ["Attachment 1: Plan", "Attachment 2: List"]),
@@ -1048,6 +1048,7 @@ def test_all_attachments_held_or_none_listed_raises_nothing(ai):
     ("Attachments:\n1. One\na) part\n- part\n1. inner\n2. Two\nReply required: No", ["1. One a) part - part 1. inner", "2. Two"]),
     ("Attachments:\n(1) One\n(2) Two\nReply required: No", ["(1) One", "(2) Two"]),
     ("Attachments:\nATT1 Plan\nATT2_List\nReply required: No", ["ATT1 Plan", "ATT2_List"]),
+    ("Attachments:\n1\n01-One\n2\n01-Two\nReply required: No", ["1. 01-One", "2. 01-Two"]), ("Attachments: 1. 7-One 2. 7-Two", ["1. 7-One", "2. 7-Two"]),
     ("Attachments: 1. One 2. Two of 5\nReply required: No", ["1. One", "2. Two of 5"]),
     ("Attachments: as listed below:\n1. One\n2. Two", ["1. One", "2. Two"]),
 ])  # fmt: skip
