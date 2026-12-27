@@ -71,6 +71,7 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
                 <span key={j} data-testid={piece.flag ? "letter-flagged" : "letter-sentence"} data-n={piece.n ?? undefined}>
                   {j ? " " : bullet !== null ? "• " : ""}
                   {checking && piece.flag ? <mark className={on}>{words}</mark> : <span className={on}>{words}</span>}
+                  {checking && piece.numbers?.length ? <span data-testid="letter-number" className="text-xs font-semibold text-warn-500">{` (${piece.numbers.join(", ")}: found on no page, check)`}</span> : null}
                   {checking && piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
                       data-testid="evidence-number"

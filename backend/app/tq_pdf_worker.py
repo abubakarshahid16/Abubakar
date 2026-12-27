@@ -50,7 +50,8 @@ def main() -> int:
                     theirs = tq_form_overlap.known(own, R.MAX_VIEW_PAGES)  # one that cannot be read takes nothing off
             with pdf_guard.open_pdf(stream=data[first:], filetype="pdf") as filled:
                 found = tq_form_overlap.pages(filled, theirs or set(), R.MAX_VIEW_PAGES)
-            reply = {"ok": True, "overlap": found}
+                cut = bool(job.get("reply")) and tq_form_overlap.cut_off(filled, [str(x) for x in job["reply"]], R.MAX_PDF_PAGES)
+            reply = {"ok": True, "overlap": found, "cut": cut}
         elif job.get("op") == "word":
             from app import tq_word_copy
 
