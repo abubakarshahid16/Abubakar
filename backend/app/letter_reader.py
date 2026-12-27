@@ -28,7 +28,7 @@ KINDS = (
 # "<project>-<contractor>-<company>-L-<number>", with a two-figure year at the end on some letters ("-L-0014-26"). "IQ-L-0001"
 # is an interface query, never a letter. Who writes to whom takes three parts before the L: with fewer it is a standard's or a
 # drawing's number ("ABCD-L-105").
-_LETTER_NO = re.compile(
+LETTER_NO = re.compile(
     r"(?<![A-Za-z0-9-])(?P<series>(?:[A-Za-z0-9]+-){3,6})(?<![IT]Q-)(?<!CFC-)L(?:TR|ET)?-(?P<num>\d{3,6})(?:-(?P<year>\d{2}))?(?![\dA-Za-z])",
     re.IGNORECASE,
 )
@@ -94,6 +94,9 @@ _NEXT = re.compile(
     r"further\s+to|in\s+response|pursuant|project[ \t]*:|date[ \t]*:|[ \t]*$)",
     re.IGNORECASE | re.MULTILINE,
 )
+#: The letter's own number on a line of its own (the one in the file's name) ends a block that has something in it; below a bare
+#: "Reference:" or in a list of such lines it is a reference.
+_LETTER_LINE = re.compile(r"[ \t]*letter\s+(?:no|ref)", re.IGNORECASE)
 _END = re.compile(
     r"^[ \t]*(?:yours\s+(?:faithfully|sincerely|truly)|(?:best|kind)\s+regards|thank\s+you\s*,)",
     re.IGNORECASE | re.MULTILINE,
@@ -257,7 +260,7 @@ def _joined(text: str) -> str:
 def _unstacked(found: re.Match[str]) -> str:
     """The reference begins at the first line that names a letter; what stands before it is the subject. Without one: left as printed."""
     lines = found["words"].splitlines(keepends=True)
-    at = next((i for i, line in enumerate(lines) if _LETTER_NO.search(line)), 0)
+    at = next((i for i, line in enumerate(lines) if LETTER_NO.search(line)), 0)
     if not at:
         return found[0]
     return f"{found['subject']} {''.join(lines[:at])}{found['reference']} {''.join(lines[at:])}"
@@ -272,7 +275,7 @@ def numbers(text: str | None) -> tuple[str, ...]:
     """Every letter number in the text, once, in order. A short "L-00033" takes the series of the full number before it."""
     found: list[str] = []
     series = ""
-    spots = [(m.start(), m, True) for m in _LETTER_NO.finditer(text or "")] + [
+    spots = [(m.start(), m, True) for m in LETTER_NO.finditer(text or "")] + [
         (m.start(), m, False) for m in _SHORT.finditer(text or "")
     ]
     for _, m, full in sorted(spots, key=lambda s: s[0]):
@@ -300,12 +303,16 @@ def day(text: str | None) -> date | None:
     return None
 
 
-def _block(text: str, start: int, most: int = 6) -> str:
-    """The field's lines from `start` to the next field, a blank line or `most` lines."""
+def _block(text: str, start: int, most: int = 6, named: tuple[str, ...] = ()) -> str:
+    """The field's lines from `start` to the next field, a blank line or `most` lines. A list of letters goes on as long as each line names one.
+    `named`: the letter's own number by its file name (`_file_says`)."""
     first, _, rest = text[start:].partition("\n")
     lines = [first]
-    for line in rest.split("\n")[: most - 1]:
-        if _NEXT.match(line):
+    for n, line in enumerate(rest.split("\n"), 2):
+        if n > most and (most < 6 or not numbers(line)):
+            break
+        if _NEXT.match(line) or (
+            _LETTER_LINE.match(line) and any(x.strip() for x in lines) and not any(re.search(r"letter\s+(?:no|ref)", x, re.IGNORECASE) for x in lines) and set(numbers(line)) & set(named)):
             break
         lines.append(line)
     return "\n".join(lines)
@@ -348,6 +355,12 @@ def kind_of(subject: str | None, body: str | None) -> tuple[str, tuple[str, ...]
     return ("contract" if signs else "unsure"), signs
 
 
+def _file_says(filename: str | None, named: tuple[str, ...]) -> tuple[str, ...]:
+    """The letter's own number when the file is called just that. "Reply to ...", a second number or words before it name another letter too."""
+    own = len(named) == 1 and LETTER_NO.match((filename or "").strip().replace("_", " ")) and not re.search(r"\b(?:reply|response|answer|re)\b", filename or "", re.IGNORECASE)
+    return named if own else ()
+
+
 def read(text: str | None, filename: str | None = None) -> Letter:
     """Read one letter from its text. What is not found is None: nothing is guessed."""
     text = _letter_only(_joined(text or ""))
@@ -356,18 +369,20 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     )
     subject_at = _SUBJECT.search(text)
     head = text[: subject_at.start()] if subject_at else text[:1500]
+    said, own_line = _file_says(filename, named), numbers(_value(_OWN, head))
     reference_lines = [
-        text[m.start() : m.end()] + _block(text, m.end())
+        text[m.start() : m.end()] + _block(text, m.end(), named=() if own_line else said)
         for m in _REFERENCE.finditer(text)
     ]
-    own_line = numbers(_value(_OWN, head))
     if own_line:  # a reminder may print the older letter's number beside its own: the file's name then says which is which
         own = next((n for n in own_line if n in named), own_line[0])
     else:
         bare = head
         for block in reference_lines:
             bare = bare.replace(block, " ")
-        own = next(iter(numbers(bare) or named), None)
+        # "Ref" above "Letter No": the one on the letter's own line, when the file's name says the same
+        printed = numbers("\n".join(x for x in bare.split("\n") if _LETTER_LINE.match(x)))
+        own = next((n for n in said if n in printed), None) or next(iter(numbers(bare) or named), None)
     answers = tuple(n for n in numbers("\n".join(reference_lines)) if n != own)
     answers += tuple(n for n in own_line if n != own and n not in answers)
     mentions = tuple(n for n in numbers(text) if n != own and n not in answers)
@@ -375,7 +390,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
     dated = day(_value(_DATE_LINE, head)) or day(head)
-    parts = _LETTER_NO.search(own) if own else None
+    parts = LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
     # "Yes [] : No [x]" prints both words and loses the tick: only a field with one word is an answer
     wanted = _value(_REPLY_WANTED, text).strip(" .:").lower()

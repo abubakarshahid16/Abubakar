@@ -1,0 +1,82 @@
+"""What code sees in the sentences of a letter (invented letters)."""
+
+import pytest
+
+from app import letter_sentences as S
+
+
+@pytest.mark.parametrize("sentence", [
+    "CONTRACTOR has no right to more time and bears the whole cost.", "COMPANY pays the invoice in full within 7 days.",
+    "COMPANY orders no change, but CONTRACTOR may begin with the pump.", "COMPANY has no objection to the vendor.",
+    "Any further user needs COMPANY's prior approval.", "It may bid."])  # fmt: skip
+def test_a_firm_sentence_without_a_source_is_found(sentence):
+    assert S.alone(f"The list was read. [S1]\n\n{sentence}") == [sentence]
+
+
+@pytest.mark.parametrize("sentence", [
+    "COMPANY pays the invoice in full within 7 days. [S1]", "COMPANY orders no change and accepts no request for more cost or time.",
+    "COMPANY keeps its rights.", "[COMPANY to decide: approved or not approved]", "CONTRACTOR sends the data sheets.", "The work remains as it is.",
+    "This letter approves nothing.", "COMPANY decides it at its sole discretion.", "The vendor stands in the Approved Vendors List.", "The vendor stands in the COMPANY Approved Vendors List.", "COMPANY refuses the visit. Clause 7.1 rules it. [S1]"])  # fmt: skip
+def test_a_sentence_with_a_source_or_that_gives_nothing_away_is_not_named(sentence):
+    assert S.alone(sentence) == []
+
+
+def test_the_first_sentence_that_sums_up_a_marked_one_is_not_named_but_its_opposite_is():
+    marked = "\n\n1. COMPANY does not approve the pump vendor before the audit report under 7.1. [S1]"
+    assert S.alone(f"COMPANY does not approve the pump vendor.{marked}") == []
+    assert S.alone(f"COMPANY approves the pump vendor.{marked}") == ["COMPANY approves the pump vendor."]
+
+
+def test_what_went_and_what_came_is_said_and_the_same_in_other_words_is_not():
+    first = "COMPANY agrees when CONTRACTOR sends the bond by 5 November 2031. COMPANY keeps its right to suspend under Clause 9.2. [S1]"
+    second = "COMPANY agrees when the bond is sent by CONTRACTOR by 5 November 2031. [S1]\n\nCONTRACTOR may order the pump first. [S2]"
+    went, came = S.compared(first, second)
+    assert went == ["COMPANY keeps its right to suspend under Clause 9.2."] and came == ["CONTRACTOR may order the pump first."]
+    assert S.weighty(went, came) == (went, came) and S.weighty(["COMPANY thanks for the visit."], ["COMPANY does not approve it."]) == ([], [])
+
+
+def test_a_number_with_its_abbreviation_and_a_mark_behind_the_stop_stay_in_one_sentence():
+    assert S.split("See No. 12 of the list. [S1] It stays.\nNext.") == ["See No. 12 of the list. [S1]", "It stays.", "Next."]
+
+
+def test_a_permission_is_not_covered_by_the_source_of_the_next_sentence():
+    assert S.alone("CONTRACTOR may deal with the vendor directly. Formal notices go to COMPANY. [S1]") == ["CONTRACTOR may deal with the vendor directly."]
+
+
+def test_a_semicolon_inside_brackets_ends_no_sentence():
+    assert S.alone("COMPANY approves the pump (type A; in steel). [S1]") == []
+
+
+def test_an_initial_ends_no_sentence():
+    assert S.split("Mr. G. Invented and Sr. Engineer B. Other may bid. It stays.") == ["Mr. G. Invented and Sr. Engineer B. Other may bid.", "It stays."]
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("COMPANY keeps its right to suspend the work and to deduct the cost.", "COMPANY keeps its right to suspend. The work and the cost: COMPANY keeps its right to deduct."),
+    ("Nothing.", "The work permit is asked for at the gate office."), ("Nothing.", "COMPANY may inspect the shop."),
+    ("The firm may bid for pipes (not US made).", "The firm may bid for pipes."), ("CONTRACTOR shall hand in before the visit:", "Nothing.")])  # fmt: skip
+def test_what_is_no_loss_and_no_new_permission(first, second):
+    assert S.weighty(*S.compared(first, second)) == ([], [])
+
+
+def test_a_lowest_level_that_goes_is_a_loss():
+    assert S.weighty(["No inspection level may be lower than the one of the attachment."], [])[0]
+
+
+@pytest.mark.parametrize("sentence", [
+    "CONTRACTOR may work from 7 a.m. to 4 p.m. on Friday. [S1]", "COMPANY approves Pumps Co. Ltd. for the valves. [S1]", "COMPANY pays items 1 to 4 etc. and the rest. [S1]",
+    "COMPANY pays per Sect. 7.1 in Jan. and Feb. 2031. [S1]", "COMPANY approves the pump; the bond is due then. [S1]", "COMPANY approves\nthe pump. [S1]",
+    "COMPANY received the price list.", "The letter dated 5 May 2031 speaks of delay.", "In May 2031 the visit takes place.", "CONTRACTOR sends the approved drawing."])  # fmt: skip
+def test_no_untrue_word_about_a_sentence(sentence):
+    assert S.alone(sentence) == []
+
+
+@pytest.mark.parametrize(("one", "other"), [
+    ("CONTRACTOR sends the bond by 5 November 2031.", "CONTRACTOR sends the bond by 9 December 2031."), ("CONTRACTOR sends it within 14 days.", "CONTRACTOR sends it within 28 days."),
+    ("COMPANY pays 10% of the test.", "COMPANY pays 90% of the test."), ("CONTRACTOR pays the cost of the test.", "COMPANY pays the cost of the test.")])  # fmt: skip
+def test_another_date_quantity_or_payer_is_said(one, other):
+    assert S.facts(one, other) == ([one], [other]) and S.facts(one, f"{one} [S1]") == ([], [])
+
+
+def test_the_same_quantity_in_other_writing_is_no_change():
+    assert S.facts("Within 14 (fourteen) days. At 10 % and USD 1,000.", "Within fourteen (14) days. At 10% and USD 1000.") == ([], [])

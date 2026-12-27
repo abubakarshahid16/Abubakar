@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from . import letter_reply_checks
+from . import letter_reader, letter_reply_checks
 
 _LABEL = re.compile(r"^[ \t]*(?:list\s+of\s+)?(?:attachments?|enclosures?|encl(?:osed)?\.?)[ \t]*(?:\([ \t]*s[ \t]*\))?[ \t]*(?::[ \t]*(?P<same>.*)|(?=\n))$", re.IGNORECASE | re.MULTILINE)
 #: The next field of the letter's foot, or the page's end.
@@ -137,11 +137,33 @@ def _on_one_line(item: str) -> list[str]:
     return [item]
 
 
+_COMMON = frozenset(["attachment", "attached", "letter", "document", "copy", "with", "from", "page", "pages", "contractor", "company", "role", "submittal"])
+
+
 def names_one(text: str) -> bool:
     """Something came with the letter: by its own list, or by the words the app always looked for. The list only adds to those words. One
     that says "none" takes away no more than the parts of the contract that the letter names, so a list read wrongly never silences them."""
     said = listed(text)
     return bool(said) or letter_reply_checks.names_attachment(text if said is None else _CONTRACT.sub(" ", " ".join(text.split())))
+
+
+def _unmatched(said: list[str], held: list[str]) -> list[str]:
+    """The listed papers that no held file fits: neither a number nor two words (or the only one) of the entry stand in a file's line. Two wrong
+    files were counted as the two listed ones (audit of 28 Dec 2026). An entry with no word to compare is left out."""
+    def signs(x: str) -> tuple[set[str], set[str]]:
+        x = letter_reader.LETTER_NO.sub(" ", x)  # the number of the letter itself tells no paper
+        bare = re.sub(r"^\W*\d{1,2}\s*[.)\-:]\s*", "", re.sub(r"\.(?:pdf|docx?|xlsx?|pptx?|zip)\b", " ", x.casefold())).replace("_", " ")
+        return {re.sub(r"\W", "", n) for n in re.findall(r"[a-z0-9]*\d[\w\-/.]{3,}", bare)}, {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _COMMON}
+
+    files = [signs(" ".join(x.split(" | ")[1:3])) for x in held]  # its name and title, not the id and the pages
+    if not all(n or w for n, w in files):
+        return []  # a file called "Attachment 1" fits any entry: nothing is said
+    out = []
+    for x in said:
+        numbers_, words = signs(x)
+        if x != UNNAMED and (numbers_ or words) and not any(numbers_ & n or len(words & w) >= min(2, len(words) or 9) for n, w in files):
+            out.append(x)
+    return out
 
 
 def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = (), bundle: bool = False) -> Papers:
@@ -160,8 +182,10 @@ def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = ()
         told += ("\nCompare the two lists one by one. A listed paper that is not among those held may stand in the library under another name or another letter, or behind the letter in its own file: "
                  "look there first. When you do not find it, it is not held: name it under \"not_held\", and an answer that could turn on it is \"open\".")  # fmt: skip
     told += "\nOpen each held paper that an answer turns on."
+    unlike = [] if short or not said else _unmatched(said, held)
     faults = [
         f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. {'They may stand behind the letter in its own file, or in a longer file of this letter.' if bundle else 'Look what is missing before you approve.'} Listed: {' / '.join(said)}" if short else "",
+        f"As many files are held as the letter lists, but the app cannot tell that these are among them: {' / '.join(unlike)}. Compare the names." if unlike else "",
         f"{more} Read before you approve." if shut else "",
     ]
     return Papers(said, told, " ".join(x for x in faults if x))

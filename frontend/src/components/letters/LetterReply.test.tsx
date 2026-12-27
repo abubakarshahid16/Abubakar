@@ -77,7 +77,7 @@ it("open points hold the approval until a person says they are settled; a blank 
   fireEvent.click(screen.getByLabelText("I have settled the 2 points above"));
   fireEvent.click(button("Approve the words"));
   expect(await screen.findByText(/Words approved by AB/)).toBeTruthy();
-  expect(api.approve).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, true);
+  expect(api.approve).toHaveBeenCalledWith("99001-ABCDE-XYZ-L-15", 2, true, undefined);
   unmount();
   api.draft.mockImplementation(() => ok(draft({}, { decide: ["Accept the date?"], blanks: ["[COMPANY to fill in: the name]"] })));
   render(<LetterReplyPart letter={letter()} />);
@@ -326,4 +326,16 @@ it("points the AI worked on stand apart and ask for no tick", async () => {
   expect(fold.textContent).toContain("Matter: the visit.");
   expect(screen.queryByText("Check before you use it")).toBeNull();
   expect(screen.queryByRole("checkbox", { name: /I have settled/ })).toBeNull();
+});
+
+it("a tick given for other points is gone when a new one comes in", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { blanks: [], faults: ["One."], points_key: "a" })));
+  api.approve.mockImplementation(() => { api.draft.mockImplementation(() => ok(draft({}, { blanks: [], faults: ["Two."], points_key: "b" }))); return ok(draft({}, { blanks: [], faults: ["Two."], points_key: "b" })); });
+  render(<LetterReplyPart letter={letter()} />);
+  const box = (await screen.findByRole("checkbox", { name: /I have settled/ })) as HTMLInputElement;
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Approve the words" }));
+  await screen.findByText("Two.");
+  expect((screen.getByRole("checkbox", { name: /I have settled/ }) as HTMLInputElement).checked).toBe(false);
 });
