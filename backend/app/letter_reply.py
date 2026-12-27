@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections import deque
 from dataclasses import dataclass, field
@@ -369,7 +370,8 @@ def _write(job: Job) -> dict[str, Any]:
     got = ask(BRIEF[job.kind], whole, reader, step=STEP, seconds=SECONDS)
     if got.ended != claude_session.FINISHED:
         raise technical_query_direct.NotWritten(got.ended)
-    held, sent = "\n".join([*told, remark]).replace(job.document_id, ""), letter_reply_checks.shown_as_sent(row)
+    # an id is no word of a paper: its digits prove no number
+    held, sent = re.sub(r"[\w-]*\d[\w-]*", lambda m: "" if m[0] in readable else m[0], "\n".join([*told, remark])), letter_reply_checks.shown_as_sent(row)
 
     def checked(answer: claude_session.Answer) -> dict[str, Any]:  # no text the app wrote itself proves a number
         return letter_reply_checks.made(answer.text, job.kind == CHECK, reader, held, rows, sent)

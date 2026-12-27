@@ -17,12 +17,14 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 #: One bracket that holds source numbers and nothing else, a page beside them left out: "[S1, S2]", "[S1-S3]", "[S1, p. 12]".
 _MARKS = re.compile(r"[\[\u3010]\s*(S\s?\d{1,3}(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}\b)*)(?:\s*[,;]?\s*(?:pages?|pp?\.)\s*\d[\d ,\u2013-]*)?\s*[\]\u3011]", re.IGNORECASE)
 _SPAN = re.compile(r"(\d{1,3})\s*(?:-|\u2013|to)\s*S?\s?(\d{1,3})", re.IGNORECASE)
-#: A source number with a letter behind it: "S6a" in a text, "6a" or "S6a" in the list.
-_S_LETTERED, _LETTERED = re.compile(r"\bS\s?(\d{1,3})([a-z])\b", re.IGNORECASE), re.compile(r"(?:S\s?)?(\d{1,3})([a-z])", re.IGNORECASE)
-_SQUARE = re.compile(r"[\[\u3010]\s*S\s?\d[^\[\]\u3010\u3011]{0,80}[\]\u3011]", re.IGNORECASE)
-#: One sentence with the marks that stand behind its full stop, and the clauses it names.
-_SENTENCE = re.compile(r"[^\n]+?(?:[.!?;](?:[ \t]*\[S\d{1,3}\])*(?=\s|$)|(?=\n|$))")
-_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|(?:sub-?)?articles?|(?:sub-?)?sections?|paragraphs?|para\.?)\s+|\()(\d{1,3}(?:\.\d{1,3})+)", re.IGNORECASE)
+#: A source number with a letter behind it ("6a", "S6a"), and a bracket that holds marks alone, some of them so written.
+_LETTERED = re.compile(r"(?:\bS\s?|\b)(\d{1,3})([a-z])\b", re.IGNORECASE)
+_LETTERED_MARKS = re.compile(r"([\[(\u3010])\s*(S\s?\d{1,3}[a-z]?(?:\s*(?:,|;|&|and|to|-|\u2013)\s*S?\s?\d{1,3}[a-z]?\b)*)\s*[\])\u3011]", re.IGNORECASE)
+_SPAN_WORD = re.compile(r"-|\u2013|\bto\b", re.IGNORECASE)
+#: One sentence with the marks that stand behind its full stop ("Art. 7.1" does not end one), and the clauses it names. In round brackets only a
+#: number of three parts is a clause: "(1.5 m)" and "(27.12.2031)" are none.
+_SENTENCE = re.compile(r"[^\n]+?(?:(?<!\bart)(?<!\bpara)(?<!\bcl)(?<!\bsec)(?<!\bno)[.!?;](?:[ \t]*\[S\d{1,3}\])*(?=\s|$)|(?=\n|$))", re.IGNORECASE)
+_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|cl\.|(?:sub-?)?articles?|art\.|(?:sub-?)?sections?|sec\.|paragraphs?|para\.?)\s+(?:no\.\s*)?(\d{1,3}(?:\.\d{1,3})+)|\((\d{1,3}(?:\.\d{1,3}){2,}))(?!\.?\d)", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
 _BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|decide\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
@@ -110,30 +112,33 @@ def _marks(text: str) -> str:
 
 
 def _plain_numbers(form: dict[str, Any]) -> dict[str, Any]:
-    """Sources numbered "6" and "6a" are two papers: each letter behind a number gets a number of its own, in the list and in every mark. A mark
-    that the list does not know keeps a number nobody has, so that `again` says it was not found."""
-    listed = [s for s in form["sources"] if isinstance(s, dict)] if isinstance(form["sources"], list) else []
-    whole = json.dumps({k: v for k, v in form.items() if k != "sources"}, ensure_ascii=False)
-    labels = [m[1].lower() + m[2].lower() for s in listed if (m := _LETTERED.fullmatch(str(s.get("n")).strip(" []")))]
-    marked = [m[1].lower() + m[2].lower() for b in _SQUARE.findall(whole) for m in _S_LETTERED.finditer(b)]
-    if not labels and not marked:
+    """Sources numbered "6" and "6a" are two papers: each one with a letter behind its number gets a number of its own, in the list and in every
+    mark. Only a bracket that holds marks alone is touched, and only for sources the list has: any other stays as it stands, a place to look at."""
+    listed = form["sources"] if isinstance(form["sources"], list) else []
+    labels = [_label(m) if isinstance(s, dict) and (m := _LETTERED.fullmatch(str(s.get("n")).strip(" []"))) else None for s in listed]
+    if not any(labels):
         return form
-    top = max([0, *(int(n) for n in re.findall(r"(?<!\d)\d{1,3}(?!\d)", " ".join([*(str(s.get("n")) for s in listed), *_SQUARE.findall(whole)])))])
-    new = {x: top + i for i, x in enumerate(dict.fromkeys([*labels, *marked]), 1)}
+    taken = {int(n) for n in re.findall(r"\d+", " ".join(re.findall(r"[\[(\u3010][^\[\]()\u3010\u3011]{0,200}|\bS\s?\d{1,3}", json.dumps(form, ensure_ascii=False)))) if len(n) < 4}
+    taken |= {int(n[0]) for s in listed if isinstance(s, dict) and (n := re.search(r"\d{1,3}", str(s.get("n"))))}
+    free = (n for n in range(1, 1000) if n not in taken)
+    new = dict(zip(dict.fromkeys(filter(None, labels)), free, strict=False))
 
-    def mark(m: re.Match) -> str:
-        return f"S{new[label]}" if (label := m[1].lower() + m[2].lower()) in new else m[0]
+    def marks(m: re.Match) -> str:
+        inside = list(_LETTERED.finditer(m[2]))
+        if not inside or any(_label(x) not in new for x in inside) or _SPAN_WORD.search(m[2]):
+            return m[0]
+        return f"[{_LETTERED.sub(lambda x: f'S{new[_label(x)]}', m[2])}]"
 
     def walk(x: Any) -> Any:
         if isinstance(x, dict):
             return {k: walk(v) for k, v in x.items()}
-        return [walk(y) for y in x] if isinstance(x, list) else _S_LETTERED.sub(mark, x) if isinstance(x, str) else x
+        return [walk(y) for y in x] if isinstance(x, list) else _LETTERED_MARKS.sub(marks, x) if isinstance(x, str) else x
 
-    def number(s: Any) -> Any:
-        m = _LETTERED.fullmatch(str(s.get("n")).strip(" []")) if isinstance(s, dict) else None
-        return {**s, "n": new[m[1].lower() + m[2].lower()]} if m else s
+    return {**{k: walk(v) for k, v in form.items() if k != "sources"}, "sources": [{**s, "n": new[x]} if x in new else s for s, x in zip(listed, labels, strict=True)]}
 
-    return {**{k: walk(v) for k, v in form.items() if k != "sources"}, "sources": [number(s) for s in form["sources"]] if isinstance(form["sources"], list) else form["sources"]}
+
+def _label(m: re.Match) -> str:
+    return f"{int(m[1])}{m[2].lower()}"
 
 
 def _sources(found: list) -> dict[int, dict]:
@@ -229,11 +234,11 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
 
 
 def _other_source(letter: str, listed: dict[int, dict], pages: dict[int, str]) -> list[dict[str, Any]]:
-    """The sentences that name a clause while every source behind them is about something else: neither its clause, its words nor its page has the
-    number (letter of 27 Dec 2026: the right clause, and behind it the page of another paper). A source that was not opened is said elsewhere."""
+    """The sentences that name clauses while every source behind them is about something else: neither its clause, its words nor its page has any of
+    the numbers (letter of 27 Dec 2026: the right clause, and behind it the page of another paper). A source that was not opened is said elsewhere."""
     out = []
     for m in _SENTENCE.finditer(letter):
-        clauses, marks = list(dict.fromkeys(_NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]
+        clauses, marks = list(dict.fromkeys(a or b for a, b in _NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]
         if not clauses or not marks or any(n not in pages for n in marks):
             continue
         there = "\n".join(f"{listed[n]['clause']}\n{listed[n]['quote']}\n{pages[n]}" for n in marks)

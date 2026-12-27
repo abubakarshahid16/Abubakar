@@ -894,7 +894,7 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
     assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
-@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "given", 2), ("the approved vendor list", "yes", 2), ("to have the engineer approved", "yes", 3)])
+@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "given", 2), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
 def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
     monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
@@ -907,14 +907,31 @@ def test_a_source_number_with_a_letter_behind_it_is_a_source_of_its_own(ai):
     both = [_source(6), {**_source(6, doc="other", quote="gate opens for persons on the list only", clause="4.2"), "n": "6a"}]
     ai[1][:] = [lambda reader, _stop: (reader.call("read_pages", {"document_id": "other", "first_page": 1}), _said("CONTRACTOR sends the data sheets first [S6].\n\nOnly persons on the list enter [S6, S6a].", sources=both, notes=["See [S6a]."]))[1]]
     text = _write()["text"]
-    assert text["blanks"] == [] and "S6a" not in json.dumps(text) and "[S6][S7]" in text["letter"] and "[S7]" in text["notes"][0]
-    assert [(s["n"], s["document_id"], s["found"]) for s in text["sources"]] == [(6, "contract", "yes"), (7, "other", "yes")]
+    assert text["blanks"] == [] and "[S6][S2]" in text["letter"] and "[S2]" in text["notes"][0]
+    assert [(s["n"], s["document_id"], s["found"]) for s in text["sources"]] == [(2, "other", "yes"), (6, "contract", "yes")]
 
 
-def test_a_lettered_mark_that_the_list_does_not_know_is_said_as_not_found(ai):
-    ai[1][:] = [_said("CONTRACTOR sends the data sheets first [S1a]. The pipe is of steel S355J.")]
-    text = _write()["text"]
-    assert text["blanks"] == [] and any("source S2 were not found" in f for f in text["faults"]) and "S355J" in text["letter"]
+@pytest.mark.parametrize(("words", "shown", "blanks"), [
+    ("First [S6a]. Then (S7).", "First [S8]. Then (S7).", []),  # a number that stands anywhere is never given away: "(S7)" is still named
+    ("First (S6a).", "First [S7].", []),
+    ("First [S6, 6a].", "First [S6][S7].", []),
+    ("All [S5-S6a].", "All [S5-S6a].", ["[S5-S6a]"]),  # which numbers stand between is not known
+    ("All [S1a].", "All [S1a].", ["[S1a]"]),  # the list has no such source
+    ("Form S6a of steel grade S355N [S6]. [S355N or S355M: COMPANY to confirm]", "Form S6a of steel grade S355N [S6]. [S355N or S355M: COMPANY to confirm]", ["[S355N or S355M: COMPANY to confirm]"]),
+])  # fmt: skip
+def test_only_a_mark_of_a_source_in_the_list_is_renamed(words, shown, blanks):
+    from app import letter_reply_checks as checks
+
+    form = checks._plain_numbers({"subject": "x", "letter": words, "references": [], "decide": [], "notes": [], "sources": [{"n": x} for x in (1, 2, 3, 4, 5, 6, "6a")]})
+    said = checks.again({"subject": "x", "references": [], "letter": form["letter"], "findings": [], "decide": [], "sources": []}, [])
+    assert (said["letter"], said["blanks"]) == (shown, blanks) and form["sources"][-1]["n"] == (8 if "S7)" in words else 7)
+
+
+def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
+    _paper("a1-30-b", f"{MINE}00017.pdf", _in("00017", "ACCESS", "Please open the gate."))
+    letters.read_files()
+    ai[1][:] = [_said("Reply within 30 days [S1].")]
+    assert any("Numbers in the letter" in f and "30" in f for f in _write(f"{MINE}17")["text"]["faults"])
 
 
 @pytest.mark.parametrize(("sentence", "clause", "told"), [
@@ -926,6 +943,9 @@ def test_a_lettered_mark_that_the_list_does_not_know_is_said_as_not_found(ai):
     ("Clause 9.4.2 does not carry this; Clause 7.1.9 governs [S1].", "", False),
     ("Permits follow Clause 9.4.2.", "7.1.9", False),  # no source behind it
     ("The pipe is 1.5 m deep [S1].", "7.1.9", False),
+    ("The pipe is deep (1.5 m) and was laid on (27.12.2031) [S1].", "7.1.9", False),
+    ("Permits follow Art. 9.4.2 [S1].", "7.1.9", True),
+    ("Permits follow Clause No. 9.4.2 [S1].", "7.1.9", True),
 ])  # fmt: skip
 def test_a_clause_whose_source_is_about_something_else_is_said(ai, sentence, clause, told):
     ai[1][:] = [_said(f"COMPANY answers.\n\n1. {sentence}\n\n2. The rest stands [S1].", sources=[_source(clause=clause)])]
