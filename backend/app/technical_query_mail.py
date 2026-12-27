@@ -356,10 +356,8 @@ _IDLE = re.compile(
     r"|we are (?:still )?(?:awaiting|waiting for|looking forward to)(?: your| the)(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON|(?:still )?(?:awaiting|waiting for|looking forward to) your(?: (?:early|urgent|prompt|kind))? ANSWERTHISSOON"
     r"|your (?:(?:early|urgent|prompt|kind) ){0,2}ANSWERTHIS (?:is|will be|would be) (?:(?:still|highly|much|very) )?(?:awaited|appreciated|requested|required|pending))"
     .replace("ANSWER", _ANSWER).replace("THIS", _THIS).replace("SOON", _SOON))  # fmt: skip
-#: Only these sign-offs are followed by a name; under "Thank you." the message itself may go on.
+#: Only these sign-offs are followed by a signature; under "Thank you." the message itself may go on.
 _REGARDS = re.compile(r"^(?!.*\d)[\w ,&]{0,20}\b(?:regards|sincerely|faithfully|cheers|wishes)\s*[,.!]?$", re.IGNORECASE)
-_NAMED = re.compile(r"^(?=.*[A-Z][a-z])(?:(?:[A-Z][a-z]+|[A-Z]{1,4})(?![A-Za-z])[.,&|]?[ -]*){1,6}$")  # not a line in capitals: "LID IS GREEN"
-_CONTACT = re.compile(r"^(?:(?:tel|phone|mobile|mob|fax|cell|e-?mail|web|t|m|e)\b\s*[.:]?\s*)?(?:\+?[\d ()./-]{7,24}|[\w.+-]+@[\w.-]+|www\.[\w./-]+)$", re.IGNORECASE)
 _HELLO = re.compile(r"^(?:dear|hi|hello)(?: [^\W\d_]+\.?){1,4}\s*[,:]$", re.IGNORECASE)
 _WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
 #: The head of a mail as Outlook quotes it: from, a day, a subject, one below the other.
@@ -379,9 +377,26 @@ def _only_thanks_or_reminds(line: str, numbers: frozenset[str]) -> bool:
     return not re.search(r"[^\W\d_a-zA-Z]", line)
 
 
+def _as_it_stands(line: str) -> str:
+    return " ".join(line.split()).casefold()
+
+
+def _signature(body: str | None) -> set[str]:
+    """The lines under the sign-off of an earlier mail, with their signs: "-5 C" is not "+5 C", and "316 is acceptable?" is no "acceptable."."""
+    out: set[str] = set()
+    signed = False
+    for line in str(body or "").replace("\r", "").splitlines():
+        if signed and line.strip().startswith(">"):
+            break
+        if signed:
+            out.add(_as_it_stands(line))
+        signed = signed or bool(_REGARDS.match(line.strip()))
+    return out
+
+
 def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str | None, str | None]]) -> bool:
     """A thank-you or a reminder. Every line of it is looked at and none is dropped unsaid: its own words only thank or ask for the answer; under a
-    sign-off stand a name and how to reach it; what it quotes stands in a mail `before` it (subject, body): marked with ">", or a whole mail under its
+    sign-off stands, line for line, what stood under one before (name, telephone, legal notice); what it quotes stands in a mail `before` it (subject, body): marked with ">", or a whole mail under its
     head. Anything else, also a line below a quotation, says that it may bring something: a needless new reply costs AI time, a correction taken for a
     thank-you would be lost."""
     text = "\n".join(x.strip() for x in str(body or "").replace("\r", "").splitlines())
@@ -391,18 +406,16 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
     if not all(w in named or w in _SUBJECT_WORDS for w in _words(_COUNTED.sub(" ", subject or ""))):
         return False
     earlier = [_words_of(b or "") for _s, b in before]
-    stood = {_words_of(line) for _s, b in before for line in str(b or "").splitlines()}
+    stood = {x for _s, b in before for x in _signature(b)}
     if head := _QUOTED_HEAD.search(text):
         if _words_of(text[head.end():]) not in [x for x in earlier if x]:
             return False
         text = text[: head.start()]
-    quoted = signed = first = False
+    quoted = signed = False
     for line in text.splitlines():
         if not _words(line):
             continue
-        # a signature and its legal notice stand in every mail of the sender; only the name right under the sign-off may be new
-        if signed and _words_of(line) in stood:
-            first = False
+        if signed and not quoted and _as_it_stands(line) in stood:
             continue
         if line.startswith(">"):
             quoted = True
@@ -411,11 +424,10 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
                 return False
         elif quoted:
             return False
-        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (first and _NAMED.match(line)) or (signed and _CONTACT.match(line))):
+        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line)):
             if not _REGARDS.match(line) or not all(w in _SIGNED for w in _words(line)):
                 return False
-        first = bool(_REGARDS.match(line))
-        signed = signed or first
+        signed = signed or bool(_REGARDS.match(line))
     return True
 
 
