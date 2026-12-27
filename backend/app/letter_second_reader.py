@@ -22,6 +22,7 @@ from typing import Any
 from . import letter_reply_checks, letter_sentences
 from . import technical_query_second_reader as Q
 
+FIRST_STEPS = "To be done before the letter goes, by the first writing, and not in these words in the second:"
 STEP_GONE = "The first writing had this to be done before the letter goes, the second does not name it: "
 STEP = "letter-second-reader"
 SECONDS = Q.SECONDS
@@ -143,15 +144,17 @@ def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
 
 def steps_gone(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What the one writing held to be done before the letter goes, and the other neither holds nor leaves to a person: no step goes in silence."""
-    asked = [f"{x.replace('?', '.')}?" for x in letter_reply_checks.steps(before)]
+    asked = [f"{x.replace('?', '.')}?" for x in dict.fromkeys([*before.get("owed", []), *letter_reply_checks.steps(before)])]
     return [x[:-1] for x in _no_longer_asked(asked, [*letter_reply_checks.steps(after), *after["decide"]])]
 
 
 def first_writing(before: dict[str, Any], after: dict[str, Any]) -> str:
     """The first letter to read beside the second: before it every sentence that is not the same in both, behind it the choices it left to a person."""
+    now = letter_reply_checks.steps(after)
+    steps = [x for x in letter_reply_checks.steps(before) if x not in now]  # every one: no guess which of them is the same step in other words
     went, came = letter_sentences.differs(*("\n".join([x["subject"], *x["references"], x["letter"]]) for x in (before, after)))
     parts = [f"{head}\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("Only in the first writing, gone or in other words now:", went), ("Only in the second writing, new or in other words:", came)) if lines]
-    return "\n\n".join([*parts, *(["The first letter:"] if parts else []), before["letter"], *([LEFT, *before["decide"]] if before["decide"] else [])])
+    return "\n\n".join([*parts, *(["The first letter:"] if parts else []), before["letter"], *([FIRST_STEPS, *steps] if steps else []), *([LEFT, *before["decide"]] if before["decide"] else [])])
 
 
 def same_words(before: dict[str, Any], after: dict[str, Any]) -> bool:

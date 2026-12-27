@@ -1380,6 +1380,31 @@ def test_a_step_that_the_second_writing_or_the_next_version_drops_is_said(ai, se
     assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in _write(remark="Shorter.")["text"]["faults"]) is said
 
 
+def test_a_step_that_was_dropped_is_said_again_by_the_versions_after_until_one_is_approved(ai):
+    ai[1][:] = [_said(notes=[STEP])]
+    _write()
+    ai[1][:] = [_said(notes=[])]
+    for _version in (2, 3):
+        ai[0].clear()
+        text = _write(remark="Shorter.")["text"]
+        assert any(f.startswith(letter_reply.STEP_LOST) and "the bank has answered" in f for f in text["faults"])
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    ai[0].clear()
+    assert not any(f.startswith(letter_reply.STEP_LOST) for f in _write(remark="Again.")["text"]["faults"])
+
+
+def test_a_step_replaced_by_one_much_like_it_is_listed_with_the_first_writing(ai, second):
+    ai[1][:] = [_said(notes=["Before this letter goes: The fee in paragraph 3 is a guess."]), json.dumps([_point()]), _said("COMPANY keeps the gate. [S1]", notes=["Before this letter goes: The date in paragraph 3 is a guess."])]
+    listed = _write()["text"]["first_letter"]
+    assert f"{letter_reply.letter_second_reader.FIRST_STEPS}\n\nThe fee in paragraph 3 is a guess." in listed
+
+
+def test_a_lost_step_is_said_also_when_the_answers_cannot_be_compared():
+    before = {"answers": [], "decide": [], "letter": "", "notes": ["Hold it."], "first": ["Hold it."]}
+    said = letter_reply.letter_second_reader.changed(before, {**before, "notes": [], "first": []})
+    assert said == [f"{letter_reply.letter_second_reader.STEP_GONE}Hold it.", letter_reply.letter_second_reader.NOT_COMPARED]
+
+
 def test_the_first_writing_lists_every_change_also_of_the_subject_and_the_references(ai, second):
     ai[1][:] = [_said("COMPANY agrees to the plan. [S1] The crane stays."), json.dumps([_point()]), _said("COMPANY agrees to the visit. [S1] The crane stays.", subject="Pump curves", references=["Invented letter 7"])]
     listed = _write()["text"]["first_letter"].split("The first letter:")[0]

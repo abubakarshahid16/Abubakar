@@ -391,8 +391,11 @@ def _lost(before: dict[str, Any] | None, made: dict[str, Any], rows: list[dict[s
 
 
 def _step_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
-    """What the version before held to be done before the letter goes and the new one does not name."""
-    gone = letter_second_reader.steps_gone(before["made"], made) if before and before["kind"] == REPLY else []
+    """What the version before held to be done before the letter goes and the new one does not name. It is kept with the new text ("owed"), so that
+    the version after it says it too, until a person approves one."""
+    gone = letter_second_reader.steps_gone(before["made"], made) if before and before["kind"] == REPLY and not before["approved_at"] else []
+    if gone:
+        made["owed"] = list(dict.fromkeys([*made.get("owed", []), *gone]))
     return f"{STEP_LOST}{' / '.join(gone)}" if gone else ""
 
 
@@ -557,7 +560,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             return kept, seconds, 0  # the first letter stands, with every point open
         same = R.same_words(made, after)
         doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back if same or o.get("code"))]
-        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
+        return {**after, "owed": R.steps_gone(made, after), "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, (kept or {**made, "second": [R.NOT_READ]}, seconds, 0))
 
