@@ -3,6 +3,24 @@
 Read before every review and before every push. The owner's standing order (17 Nov 2026): every repeated mistake becomes one line
 in "Rules learned" below. Older called-out mistakes: `docs/claude-md-detail.md`, section "Mistakes not to repeat".
 
+## Mistakes that keep coming back (27 Dec 2026)
+
+Look for the sign first. Same cause as a line here: add to that line, not a new one.
+
+| Sign | Cause | Do this |
+|---|---|---|
+| "All known questions are right now" | repaired and measured on the same questions | skill `prove-better`: unseen questions, counted apart |
+| "One more rule will fix it" | the way of deciding is wrong, not the rule | after two such repairs that did not help, change the way |
+| An answer misses what the paper says | the AI got a cut clause, half a table row, or one of two files | read the exact stored input before touching the prompt |
+| "Not found", "not held", "not answered" | nobody looked everywhere: other file name, scan, other thread | open the paper or the record, then say it |
+| "Done", "live", "tests pass" | taken from a report, or from another commit | check the pushed or live commit yourself |
+| A later check turned a right answer wrong | a check was allowed to rewrite | a check notes a doubt; only a proven page changes a decision |
+
+Before a change to how answers are found, decided or checked goes live: a fresh `answer-path-reviewer` reads it. It counts as the
+one reviewer, or as one of the two for a risky change, never as an extra one.
+
+**Form of a new lesson**, two or three lines: the sign to notice, the cause (not the event), what to do next time, the date.
+
 ## Rules learned
 
 - A word list run on the AI's own wording cannot prove that a comment states ONLY a pass: every list of pass, contrast and
