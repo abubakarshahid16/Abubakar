@@ -31,7 +31,7 @@ def _source(n=1, doc="contract", page=1, quote="shall send the pump data sheets 
 
 
 def _said(letter="COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]", **more):
-    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "decide": [], "notes": ["Keep a copy."], "sources": [_source()]}
+    form = {"subject": "Pump data sheets", "references": [f"{MINE}00015, dated 4 November 2031"], "letter": letter, "answers": [{"asked": "the data sheets", "answer": "no", "not_held": ""}], "decide": [], "notes": ["Keep a copy."], "sources": [_source()]}
     return json.dumps({**form, **more})
 
 
@@ -745,11 +745,25 @@ def test_a_firm_answer_beside_a_paper_that_was_not_held_is_said(ai):
     assert not any("beside its answer" in f for f in text["faults"])
 
 
-@pytest.mark.parametrize("answers", ["yes", None, [None, "no", {"answer": "yes"}], {"asked": "x"}])
-def test_a_list_of_answers_in_another_shape_loses_no_letter(ai, answers):
+@pytest.mark.parametrize("answers", ["yes", None, [], [None, "no", {"answer": "yes"}], {"asked": "x"}, [{"asked": "x", "answer": "approved"}], [{"asked": "", "answer": "yes"}]])
+def test_a_list_of_answers_in_another_shape_loses_no_letter_and_holds_it(ai, answers):
     ai[1][:] = [_said(answers=answers)]
     text = _write()["text"]
-    assert text["letter"] and not any("could change it" in f for f in text["faults"])
+    assert text["letter"] and any("did not list its answers in the form" in f for f in text["faults"])
+
+
+def test_a_paper_that_the_second_writing_no_longer_calls_missing_is_said(ai, second):
+    one = {"asked": "the engineer", "answer": "open", "not_held": "the CV"}
+    ai[1][:] = [_said(answers=[one]), json.dumps([_point()]), _said(answers=[{**one, "not_held": ""}])]
+    assert any("the first said that this was not held: the CV" in f for f in _write()["text"]["faults"])
+
+
+def test_in_a_long_file_the_attachment_may_stand_behind_the_letter(ai, second, monkeypatch):
+    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    monkeypatch.setattr(letter_reply, "_pages_of", lambda _d: 30)
+    ai[1][:] = [_said(answers=[{"asked": "approval of the coordinator", "answer": "yes"}]), "[]"]
+    text = _write()["text"]
+    assert len(ai[0]) == 2 and not any("attachment" in f for f in text["faults"]) and "has 30 page(s)" in ai[0][0][1]
 
 
 def test_the_letter_answers_what_was_asked_and_leaves_few_choices():
@@ -821,7 +835,7 @@ def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second)
 
 
 def test_a_second_writing_without_its_list_of_answers_is_said(ai, second):
-    ai[1][:] = [_said(answers=[{"asked": "x", "answer": "no", "not_held": ""}]), json.dumps([_point()]), _said()]
+    ai[1][:] = [_said(answers=[{"asked": "x", "answer": "no", "not_held": ""}]), json.dumps([_point()]), _said(answers=None)]
     assert any("could not compare its answers" in f for f in _write()["text"]["faults"])
 
 

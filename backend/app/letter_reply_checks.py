@@ -132,6 +132,12 @@ def answers(found: Any) -> list[dict[str, str]]:
     return [{k: " ".join(" ".join(_entries(x.get(k))).split()) for k in ("asked", "answer", "decided_by", "not_held")} for x in (found if isinstance(found, list) else []) if isinstance(x, dict)]
 
 
+def _whole(found: Any, listed: list[dict[str, str]]) -> bool:
+    """Each thing asked has one of the six words; else the checks that rest on this list see nothing."""
+    return isinstance(found, list) and bool(listed) and len(listed) == len(found) and all(x["asked"] and x["answer"].lower().strip(" .") in _WORDS for x in listed)
+
+
+_WORDS = ("yes", "conditional", "no", "given", "elsewhere", "open")
 _FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
 _ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
 _NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b", re.IGNORECASE)
@@ -151,7 +157,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
     """The AI's answer as it is stored and shown. `held`: the words it was given beside the opened pages, without an earlier text of its own.
     Raises `NotWritten` when it is not the form asked for."""
     form, round_it = _form(text)
-    known = {*_FIELDS, *(("result", "why", "findings") if check else ("answers",))}
+    known = {*_FIELDS, "answers", *(("result", "why", "findings") if check else ())}
     round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
@@ -178,7 +184,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
-        "answers": (listed_answers := [] if check else answers(form.get("answers"))), "too_firm": _too_firm(listed_answers),
+        "answers": (listed_answers := [] if check else answers(form.get("answers"))), "too_firm": _too_firm(listed_answers), "no_list": not check and not _whole(form.get("answers"), listed_answers),
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
         "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks("\n".join([letter, *_lines(form["decide"])]))), f"{opened} {held}"),  # a text a person may put in from "decide" too: `again` says those that stand in the letter
     }  # fmt: skip
@@ -234,6 +240,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The letter names no source.")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
+    if said.get("no_list"):
+        faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
     if said.get("too_firm"):
         faults.append(f"The letter gives a firm answer, but a paper that could change it was not held. Read that paper first: {'; '.join(said['too_firm'])}")
     if said.get("alone") and (firm := [x["asked"] for x in said.get("answers", []) if _FIRM.match(x["answer"]) and x["asked"]]):

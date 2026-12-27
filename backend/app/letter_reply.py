@@ -350,13 +350,14 @@ def _write(job: Job) -> dict[str, Any]:
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
     earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
     pages = _pages_of(job.document_id)
-    alone = not beside and job.kind == REPLY and letter_reply_checks.names_attachment(own[0]["text"])
+    names_one = not beside and job.kind == REPLY and letter_reply_checks.names_attachment(own[0]["text"])
+    alone = names_one and pages <= SHORT  # in a longer file it can stand behind the letter: then only the session is told to look
     whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
         technical_query_direct.FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
-        around, ALONE.format(pages=pages) if alone else "", f"{whose} ({row['reference']}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
+        around, ALONE.format(pages=pages) if names_one else "", f"{whose} ({row['reference']}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
 
     def heard(_requests: int, _calls: int) -> None:
         global _pages
@@ -378,7 +379,7 @@ def _write(job: Job) -> dict[str, Any]:
         other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=alone)
         kept_back += more
-    made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone and pages <= SHORT else 0}, rows)
+    made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if examples:
