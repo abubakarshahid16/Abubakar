@@ -32,6 +32,11 @@ _NOTE = re.compile(r"^\s{0,12}(DN-\d{3,5})\b")
 _NOTE_SHEET = re.compile(r"attachments?\s+to\s+design\s+note(?:\s+(?:number|no\.?))?[\s:]*(DN-\d{3,5})", re.IGNORECASE)
 _NOTES: dict[tuple[str, str], tuple[tuple, list[dict[str, Any]]]] = {}
 
+#: Words of a note that takes something out, and the part of its row's rare words an order must share to be about the same thing.
+_DELETES = re.compile(r"\b(?:delet\w*|remov(?:ed|al)|omit(?:ted)?|omission|cancel\w*|withdrawn|no longer (?:required|needed|in scope)|(?:not|out of) (?:in |the )?scope)\b", re.IGNORECASE)
+SAME_ITEM = 0.5
+DELETED = "a design note of COMPANY takes something out of the work, and the letter orders something in like words. Open the note before you approve. Note: {name}, page {page}. Order: {order}"
+
 _HEADING = re.compile(r"^\s{0,12}(\d{1,2}(?:\.\d{1,3}){1,6})\.?(?=\s+\S|\s*$)")
 _CHAPTER = re.compile(r"^\s{0,12}(\d{1,2})\.?\s{1,8}[A-Z][A-Za-z ,/&()-]{2,70}$")
 #: A date in a page's frame has the shape of a clause number, but two digits in each part.
@@ -249,6 +254,24 @@ def nearest(notes: list[dict[str, Any]], answers: list[dict[str, Any]], question
             part = e["own"][e["own"].rfind("\n", 0, max(0, at - NOTE_SHOWN // 5)) + 1 : at + NOTE_SHOWN]  # some lines before it, from a line's beginning
             out.append(e | {"text": e["row"] + (f" [from its own pages, behind page {e['own_page']}:] {part}" if part else "")})
     return [*out, *(Record(answers).found_for(asked, EACH, NEAREST - len(out)) if answers else [])]
+
+
+def deleted_items(notes: list[dict[str, Any]], orders: list[str], letter: str) -> list[tuple[dict[str, Any], str]]:
+    """(a design note that takes something out of the work, the order of the letter that asks for the same thing), found by the rare words of the note's own
+    row. A note the letter names is known to it, and an order that says itself that the thing is out needs no warning."""
+    from .technical_query_bid_answers import Record, _words
+
+    record, out = Record([{**n, "text": n["row"]} for n in notes]), []
+    for n in notes:
+        if not _DELETES.search(n["row"]) or n["name"] in letter.upper():
+            continue
+        about = {w: record.weight(w) for w in set(_words(_DELETES.sub(" ", _NOTE.sub(" ", n["row"], count=1))))}
+        for order in orders:
+            shared = [w for w in set(_words(order)) & set(about) if about[w] > 0]
+            if len(shared) >= 2 and sum(about[w] for w in shared) >= SAME_ITEM * sum(about.values()) and not _DELETES.search(order):
+                out.append((n, order))
+                break
+    return out
 
 
 def first_those_of(points: list[dict[str, Any]], sources: list[dict[str, Any]]) -> list[dict[str, Any]]:

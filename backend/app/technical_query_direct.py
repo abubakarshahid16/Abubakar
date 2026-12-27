@@ -572,6 +572,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
     away = len(reader.unread | reader.withheld | gate.refused)
+    first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids)), *first]
     first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *([OUT_OF_REACH.format(n=away)] if away and _not_found(answer.text) else [])]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if second and technical_query_sheet.enabled() and not sheet:
@@ -855,6 +856,24 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
         return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut, W.WRITER_CHARS if points else W.ALL_CHARS, [e for e in near if e["document_id"] in given])
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before
         return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
+
+
+def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> list[str]:
+    """A warning for each order that a design note seems to have taken out of the work (a stored letter ordered a deleted system, 28 Dec 2026). A help: [] when it fails."""
+    from . import errors
+    from .technical_query_contracts import contracts_in_use
+    from .technical_query_unsupported import sentences
+
+    W = technical_query_whole_clause
+    try:
+        text = plain_marks(_BRACKET.sub(" ", "\n".join(parts_of(letter)["resolution"])))
+        orders = [" ".join(text[a:b].split()) for a, b in sentences(text)]
+        with connect() as conn:
+            found = W.deleted_items(W.design_notes(conn, sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))), orders, letter)
+        given = gate(frozenset(n["document_id"] for n, _order in found)) if found else frozenset()
+        return [W.DELETED.format(name=n["name"], page=n["page_start"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
+    except Exception as exc:  # noqa: BLE001 - logged by type; the letter stands without this look, as before
+        return errors.fell_back("technical_query_direct: the design notes were not compared with the orders", exc, [])
 
 
 def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: frozenset[str]) -> list[str]:
