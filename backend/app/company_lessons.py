@@ -55,8 +55,7 @@ Your last message is only one JSON object, nothing before or after it:
 "carried" is "yes" only when an opened page carries every decision of the answer; "no" when a page decides otherwise; "open" when no page settles it, or when it is COMPANY's free choice in this one case. "clauses" names the pages your verdict rests on, the governing one first, at most three."""
 
 NO_LIST = "The list of the test questions is missing on this computer or cannot be read. Until it is there, no reply is used as an example."
-UNKNOWN = "The app knows no paper this answer rests on, so it cannot be used as an example."
-NOT_ALL = "Other papers may stand behind this answer that the app did not record. It is used only for an administrator who may open every paper, and only while no paper is blocked."
+UNKNOWN = "The app does not know every paper this answer rests on, so it cannot be used as an example."
 HELD = "The app may not give the AI every paper behind this answer, or a newer one replaced it, so it cannot be used as an example."
 NOT_DONE = "The check did not finish. Press the button again later."
 NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named, or the clause number, in the contract or a standard. Read the clause yourself."
@@ -173,14 +172,10 @@ def _of_queries(conn, away: frozenset[str], only: frozenset[str] | None) -> tupl
         if not reasons and not (typed and (ours is None or _differs(_reply(ours["answer"]), theirs))):
             unchanged += 1
             continue
-        papers, whole, behind = _behind(q["drafts"])
-        from_queries = _names(conn, behind)
-        if from_queries & away:  # its words can come from the reply to a question kept for a test
-            continue
         forms = frozenset(d for (d,) in conn.execute("SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=? AND a.document_id IS NOT NULL", (q["id"],)))
         out.append({"source": QUERY, "source_id": q["id"], "version": last["version"], "name": next(iter(number)), "asks": f"{q['subject'] or ''}\n{working(q)[0] or q['extracted_question'] or ''}".strip(),
                     "ours": _reply(ours["answer"]) if ours else None, "theirs": theirs, "reason": "\n".join(dict.fromkeys(w.strip() for _d, w in reasons)) or None,
-                    "rests": papers or None, "whole": whole, "from": from_queries, "cites": _cited(last), "forms": forms, "at": q["decisions"][-1]["created_at"]})  # fmt: skip
+                    "rests": _behind(q["drafts"]), "cites": _cited(last), "forms": forms, "at": q["decisions"][-1]["created_at"]})  # fmt: skip
     return out, unchanged
 
 
@@ -191,57 +186,25 @@ def _cited(draft: dict[str, Any]) -> frozenset[str]:
         return frozenset()
 
 
-def _behind(drafts: list[dict[str, Any]]) -> tuple[frozenset[str], bool, frozenset[str]]:
-    """(the papers the reply is known to rest on, its earlier versions included; whether these are all; the earlier queries whose replies the AI used). A
-    typed or loaded version records only what it cites, so what stood behind it is known from the versions the AI wrote before it; a Word file without one
-    says nothing of its papers. Where they are not all known, the reply is used only while no paper at all could be a wrong one (`sees_all`, `_blocked`)."""
+def _behind(drafts: list[dict[str, Any]]) -> frozenset[str] | None:
+    """Every paper the reply rests on, its earlier versions included. None: not fully known. A typed or loaded version records only what it cites, so
+    what stood behind it is known from the versions the AI wrote before it; a Word file without one says nothing of its papers."""
     from .technical_query_remark import rests_on
     from .technical_query_word_import import is_import
 
     papers: set[str] = set()
-    queries: set[str] = set()
-    whole, written = True, False
+    written = False
     for d in drafts:
-        papers |= _cited(d)
         if d["model"] and not is_import(d):
-            known = rests_on(d)
-            whole, written = whole and known is not None, True
-            papers |= known[0] if known else _kept(d, "documents") | _kept(d, "named")
-            queries |= _kept(d, "queries")
+            if (known := rests_on(d)) is None:
+                return None
+            papers |= known[0]
+            written = True
         elif is_import(d) and not written:
-            whole = False
-    return frozenset(papers), whole, frozenset(queries)
-
-
-def _kept(draft: dict[str, Any], what: str) -> set[str]:
-    """What the version recorded beside its citations: papers it named, earlier replies as papers, or the queries whose replies it used."""
-    try:
-        return {str(q) for q in json.loads(draft["earlier_rulings_json"] or "{}").get(what) or []}
-    except (TypeError, ValueError, KeyError, AttributeError):
-        return set()
-
-
-def _names(conn, queries: frozenset[str]) -> frozenset[str]:
-    """The numbers of these queries and of those behind them in turn."""
-    from .company_way_of_deciding import numbers_in
-
-    every, new = set(queries), set(queries)
-    while new:  # a reply made from a reply that was made from another one
-        drafts = conn.execute("SELECT earlier_rulings_json FROM query_drafts WHERE query_id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(new)),)).fetchall()
-        new = set().union(*(_kept(d, "queries") for d in drafts)) - every
-        every |= new
-    rows = conn.execute("SELECT ref_type, ref_number FROM technical_queries WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(every)),)).fetchall()
-    return frozenset().union(*(numbers_in(f"{r['ref_type']}-{r['ref_number']}") for r in rows))
-
-
-def sees_all(scope) -> bool:
-    """This person may open every paper the app holds (those an administrator held out of the search aside). Then a paper nobody recorded cannot be one that
-    is closed to this person."""
-    from . import access
-
-    with connect() as conn:
-        every = frozenset(json.loads(conn.execute("SELECT json_group_array(id) FROM documents").fetchone()[0]))
-    return scope.is_admin and every <= scope.readable_with_attachments | access.held_out_ids()
+            return None
+        else:
+            papers |= _cited(d)
+    return frozenset(papers) or None
 
 
 def _of_letters(conn, away: frozenset[int], only: frozenset[str] | None) -> tuple[list[dict[str, Any]], int]:
@@ -266,10 +229,10 @@ def _of_letters(conn, away: frozenset[int], only: frozenset[str] | None) -> tupl
             continue
         found = conn.execute("SELECT facts FROM letter_files WHERE document_id=?", (last["document_id"],)).fetchone()
         facts = json.loads(found["facts"] or "{}") if found else {}
-        rests = [frozenset(r["made"].get("rests") or ()) for r in rows]  # each letter keeps them; without them it is only counted
+        rests = [frozenset(r["made"].get("rests") or ()) for r in rows]
         out.append({"source": LETTER, "source_id": letter, "version": last["version"], "name": letter, "asks": f"{facts.get('subject') or last['made']['subject']}\n{_pages(conn, last['document_id'])}".strip(),
                     "ours": _plain_letter(ours["made"]["letter"]) if ours else None, "theirs": _plain_letter(last["made"]["letter"]),
-                    "reason": "\n".join(dict.fromkeys(w for _r, w in remarked)) or None, "rests": frozenset(r["document_id"] for r in rows).union(*rests) if all(rests) else None, "whole": True, "from": frozenset(),
+                    "reason": "\n".join(dict.fromkeys(w for _r, w in remarked)) or None, "rests": frozenset(r["document_id"] for r in rows).union(*rests) if all(rests) else None,
                     "cites": frozenset(s["document_id"] for s in last["made"].get("sources") or [] if s.get("document_id")), "forms": frozenset(), "at": last["approved_at"]})  # fmt: skip
     return out, unchanged
 
@@ -321,12 +284,11 @@ def _idle(conn, c: dict[str, Any], clauses: list[dict[str, Any]]) -> bool:
     rests, cited = c["rests"] or frozenset(), c["cites"] | {x["document_id"] for x in clauses}
     if not rests | cited <= ready.keys() or any(ready[d] for d in cited) or cited & _older(conn, frozenset(ready)):
         return True
-    behind = json.dumps(sorted(rests | cited | c["forms"]))
-    # papers not all known: then no paper of the app may be blocked
-    which = "SELECT id, sha256 FROM documents WHERE id IN (SELECT value FROM json_each(?))" if c["whole"] else "SELECT id, sha256 FROM documents WHERE ? IS NOT NULL"
+    behind = sorted(rests | cited | c["forms"])
+    marks = ",".join("?" * len(behind))
     try:
         with claude_app_lane.app_request():
-            return bool(claude_approved._blocked_ids({r["id"]: r["sha256"] for r in conn.execute(which, (behind,))}))
+            return bool(claude_approved._blocked_ids({r["id"]: r["sha256"] for r in conn.execute(f"SELECT id, sha256 FROM documents WHERE id IN ({marks})", behind)}))
     except claude_approved.BlockListUnreadable:
         return True
 
@@ -376,7 +338,7 @@ def in_use() -> dict[str, dict[str, Any]]:
                 papers = c["rests"] | c["cites"] | {x["document_id"] for x in clauses}
                 # settled by a person: the page the check named may say otherwise, so it is not given as the ground
                 behind = "" if row["settled"] else "\n".join(f"{x['paper']}: {x['quote']}" for x in clauses)
-                out[c["name"]] = {"asks": c["asks"], "evaluation": c["theirs"], "resolution": f"The clause behind it, as found on its page:\n{behind}" if behind else "", "rests": papers, "whole": c["whole"], "from": c["from"]}
+                out[c["name"]] = {"asks": c["asks"], "evaluation": c["theirs"], "resolution": f"The clause behind it, as found on its page:\n{behind}" if behind else "", "rests": papers}
             return out
     except Exception as exc:  # noqa: BLE001 - logged by type; the reply is written without these examples
         log.warning("the corrected replies could not be read as examples (%s)", type(exc).__name__)
@@ -401,9 +363,9 @@ def _keep(conn, key: tuple[str, str, int], state: str, actor: str | None, why: s
     )
 
 
-def _open_to(c: dict[str, Any], scope, every: bool, clauses: list[dict[str, Any]] | None = None) -> bool:
-    """This person may open every paper the reply and its check rest on; where these are not all known, every paper there is."""
-    return c["rests"] is not None and (c["whole"] or every) and all(scope.may_read(d) for d in c["rests"] | c["cites"] | {x["document_id"] for x in clauses or []})
+def _open_to(c: dict[str, Any], scope, clauses: list[dict[str, Any]] | None = None) -> bool:
+    """This person may open every paper the reply and its check rest on; where these are not all known, nobody is shown its words here."""
+    return c["rests"] is not None and all(scope.may_read(d) for d in c["rests"] | c["cites"] | {x["document_id"] for x in clauses or []})
 
 
 def shown(scope) -> dict[str, Any]:
@@ -414,16 +376,16 @@ def shown(scope) -> dict[str, Any]:
         found, unchanged = candidates(conn)
         kept = {(r["source"], r["source_id"], r["version"]): dict(r) for r in conn.execute("SELECT * FROM company_lessons")} if _tables(conn, "company_lessons") else {}
         idle = _not_given(conn, found, kept)
-    out, hidden, every = [], 0, sees_all(scope)
+    out, hidden = [], 0
     for c in found:
         row = kept.get(_key(c)) or {"state": WAITS, "why": None, "clauses": "[]", "settled": 0}
-        if not _open_to(c, scope, every, json.loads(row["clauses"])):
+        if not _open_to(c, scope, json.loads(row["clauses"])):
             hidden += 1
             continue
         state, why = row["state"], row["why"]
         if state == CHECKING and _key(c) not in _running:  # the app was closed while it was checked
             state, why = WAITS, NOT_DONE
-        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"], "state": state, "why": why, "idle": idle.get(_key(c)), "not_all": None if c["whole"] else NOT_ALL,
+        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"], "state": state, "why": why, "idle": idle.get(_key(c)),
                     "settled": bool(row["settled"]), "clauses": json.loads(row["clauses"]), "own_case": OWN_CASE if _OWN_CASE.search(c["theirs"]) else None})  # fmt: skip
     away = exam()
     return {"on": True, "missing": NO_LIST if away is None else None, "kept_out": sum(map(len, away or ())), "unchanged": unchanged, "hidden": hidden, "lessons": out}
@@ -439,7 +401,7 @@ def change(source: str, source_id: str, version: int, wish: str, scope) -> None:
         c = next((c for c in found if _key(c) == (source, source_id, version)), None)
         if c is not None and c["rests"] is None:
             raise Refused(UNKNOWN)
-        if c is None or not _open_to(c, scope, sees_all(scope)):
+        if c is None or not _open_to(c, scope):
             raise Refused("This reply was changed or taken back meanwhile. Open the list again.")
         conn.execute(_SCHEMA)
         row = conn.execute("SELECT * FROM company_lessons WHERE source=? AND source_id=? AND version=?", _key(c)).fetchone()
@@ -497,7 +459,7 @@ def _checked(c: dict[str, Any], actor: str | None) -> tuple[str, str | None, lis
     papers = c["rests"] | c["cites"]
     with connect() as conn:
         idle = _idle(conn, c, [])
-    if idle or not (c["whole"] or sees_all(scope)) or not papers <= readable or gate(papers) != papers:
+    if idle or not papers <= readable or gate(papers) != papers:
         return WAITS, HELD, []
     reader = library_reader.Reader(readable, hand_over=gate)
     task = f"THE CONTRACTOR'S QUESTION OR LETTER:\n{c['asks']}\n\nTHE APPROVED ANSWER:\n{c['theirs']}"

@@ -25,7 +25,6 @@ function One({ of: l, busy, onWish }: { of: CompanyLesson; busy: boolean; onWish
             : l.why && <Small>{l.why}</Small>}
           {l.idle && <Notice tone="warn">{l.idle}</Notice>}
           {l.settled && l.state === "in use" && <Small>An administrator read the clause and decided to use it.</Small>}
-          {l.not_all && <Small>{l.not_all}</Small>}
           {l.own_case && <Small>{l.own_case}</Small>}
           {l.reason && <div><strong>What the person wrote</strong><Lines text={l.reason} /></div>}
           <div><strong>The approved answer</strong><Lines text={l.theirs} /></div>

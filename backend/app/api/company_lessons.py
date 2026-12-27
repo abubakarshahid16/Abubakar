@@ -43,8 +43,6 @@ class CompanyLesson(BaseModel):
     why: str | None = None
     #: In use, but not given now: a paper behind it was replaced, blocked or is gone.
     idle: str | None = None
-    #: A warning: the papers behind it are not all recorded.
-    not_all: str | None = None
     #: An administrator read the clause and decided.
     settled: bool
     clauses: list[ClauseOut]
@@ -60,7 +58,7 @@ class CompanyLessonsOut(BaseModel):
     #: Questions on the list for a fair test: none of them is ever an example.
     kept_out: int
     unchanged: int
-    #: Replies that rest on a paper this administrator may not open, or whose papers are not known: counted, never named.
+    #: Replies that rest on a paper this administrator may not open, or whose papers are not all known: counted, never named.
     hidden: int
     lessons: list[CompanyLesson]
 
