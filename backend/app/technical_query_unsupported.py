@@ -19,6 +19,7 @@ only; nothing is sent.
 
 from __future__ import annotations
 
+import itertools
 import re
 
 from .sentence_guard import NOT_INSIDE_A_REVISION
@@ -64,6 +65,12 @@ _REQUEST = re.compile(r"\b(?i:company)\s+(?:hereby\s+)?requires\s+(?:the\s+)?(?i
 #: A sentence that only points at the source of the one before ("See [S1].", "Refer to [S2].", "[S1]").
 _SOURCE_LEAD = re.compile(r"^[ \t*(]{0,4}(?:(?:see|refer(?:\s+to)?|ref\.?|reference|source|as\s+per|per|cf\.?)\b[^.\n]{0,40}?)?\[S\d{1,4}",
                           re.IGNORECASE)  # fmt: skip
+#: COMPANY refuses: the one kind of position that may take its source from the sentence that gives the reason right after it. An acceptance or a
+#: requirement never does: it needs the source behind itself.
+_REFUSES = re.compile(r"\b(?i:company)\s+(?:hereby\s+)?(?:rejects|does\s+not\s+(?:accept|agree|approve)|cannot\s+accept|is\s+not\s+in\s+agreement)\b")
+_ANSWERS_BACK = re.compile(r"^[ \t*]{0,4}(?:however|but|nevertheless|still|yet|if|unless|where|otherwise|except|instead|for|on|in)\b", re.IGNORECASE)
+_AND_MORE = re.compile(r"\b(?:accepts|agrees|approves|confirms|requires|allows|permits|may|shall|must|is\s+to|but|except|unless|only|instead)\b", re.IGNORECASE)
+REASON_NEXT = "Refused by COMPANY, with the source only in the next sentence. See that the page gives this reason: {said}"
 #: Short connecting words of a meaning ("Fire and Gas") that carry no initial.
 _SMALL = frozenset({"and", "of", "the", "for", "in", "to", "on", "or", "a", "an", "&"})
 
@@ -151,6 +158,16 @@ def positions_without_source(answer: str, backed: list[str] | tuple[str, ...] = 
     return out
 
 
+def refusals_with_reason(answer: str) -> list[tuple[int, int]]:
+    """The spans of the sentences that refuse and name no source, where the very next sentence of the same line names one and does not turn it
+    round ("COMPANY does not accept 40 mm. The standard asks for 50 mm [S1]."). For a letter whose sources code found on their pages (the
+    direct way): such a refusal is said beside the reply, not labelled inside it (15 of 99 replies, 24 to 27 Dec 2026)."""
+    spans = sentences(answer)
+    return [(s, e) for (s, e), (a, b) in itertools.pairwise(spans)
+            if "\n" not in answer[e:a] and _is_position(answer[s:e]) and len(_POSITION.findall(answer[s:e])) == 1 and _REFUSES.search(answer[s:e]) and not _AND_MORE.search(answer[s:e])
+            and _TAG.search(answer[a:b]) and not _ANSWERS_BACK.match(answer[a:b]) and not _POSITION.search(answer[a:b])]  # fmt: skip
+
+
 def _initials_fit(abbr: str, meaning: str) -> bool:
     words = [w for w in re.split(r"[ \t-]+", meaning) if w and w.casefold() not in _SMALL]
     return len(words) >= 2 and words[0][:1].upper() == abbr[:1].upper()
@@ -192,11 +209,11 @@ def _sentence_end_of(spans: list[tuple[int, int]], at: int) -> int | None:
     return None
 
 
-def label(answer: str, unsupported: list[str], known: list[str], backed: list[str] | tuple[str, ...] = ()) -> tuple[str, list[str]]:
+def label(answer: str, unsupported: list[str], known: list[str], backed: list[str] | tuple[str, ...] = (), found: bool = False) -> tuple[str, list[str]]:
     """(the reply with every unsupported sentence, unsourced COMPANY position and AI expansion of an abbreviation labelled right after
     its sentence, the marks beside it). Everything is found on the reply AS GIVEN; the labels go in in one pass. Never a word of the
-    AI's taken out or changed."""
-    text = answer or ""
+    AI's taken out or changed. `found`: every source number of the reply stands for words that code found on their page (`refusals_with_reason`)."""
+    text = answer = answer or ""
     spans = sentences(text)
     adds: dict[int, list[str]] = {}
 
@@ -222,7 +239,8 @@ def label(answer: str, unsupported: list[str], known: list[str], backed: list[st
         add(end, UNSUPPORTED_LABEL)
         n_unsupported += 1
     # a position already labelled unsupported by its source needs no second label
-    positions = [(s, e) for s, e in positions_without_source(text, backed) if UNSUPPORTED_LABEL not in adds.get(e, [])]
+    reasoned = set(refusals_with_reason(text)) if found else set()
+    positions = [(s, e) for s, e in positions_without_source(text, backed) if UNSUPPORTED_LABEL not in adds.get(e, []) and (s, e) not in reasoned]
     for _s, end in positions:
         add(end, POSITION_LABEL)
     n_meanings = 0
@@ -246,7 +264,7 @@ def label(answer: str, unsupported: list[str], known: list[str], backed: list[st
     if n_meanings:
         parts.append(f"{n_meanings} abbreviation meaning{'s' if n_meanings != 1 else ''} written by the AI, not in the sources")
     marks = [MARK_START + "; ".join(parts) + ". Each is labelled in the reply: confirm it, remove it or edit it before approval."] if parts else []
-    return text, marks
+    return text, [*marks, *(REASON_NEXT.format(said=named(answer[s:e])) for s, e in sorted(reasoned))]
 
 
 # ---------------------------------------------------------------- the holds: one per labelled sentence, named by its words, with its reasons

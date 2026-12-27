@@ -886,7 +886,7 @@ def drafted(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         raise NotWritten("its answer could not be checked against its sources")
     result, citations, advice, _fault = checked
     # a COMPANY position with no source, and an abbreviation's meaning no page gives, are labelled and hold approval, as in every reply
-    text, unsourced = technical_query_unsupported.label(result["answer"], [], [*T.known_texts(item, question, result), made["texts"]])
+    text, unsourced = technical_query_unsupported.label(result["answer"], [], [*T.known_texts(item, question, result), made["texts"]], found=True)
     result = {**{k: v for k, v in result.items() if k != "page_texts"}, "answer": technical_query_clause_exists.proven_absent(text, made["clauses"])}
     with connect() as conn:
         replies = frozenset(C.approved_reply_ids(made["opened"], conn)) | technical_query_rulings.numbered_reply_ids(made["opened"], conn)
