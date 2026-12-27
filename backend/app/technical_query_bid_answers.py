@@ -99,7 +99,7 @@ def entries(conn, contracts: list[str]) -> list[dict]:
     return list(known.values())
 
 
-class _Record:
+class Record:
     """The entries of one query's contract, with the two ways to rank them: by words and by the reranker."""
 
     def __init__(self, found: list[dict]) -> None:
@@ -135,6 +135,11 @@ class _Record:
         known.update({int(at): score for at, score in reranker.rerank(asked, [(str(at), self.found[at]["text"][:READ_CHARS]) for at in new])})
         return sorted((at for at in pool if at in known), key=lambda at: (-known[at], at))
 
+    def found_for(self, questions: list[str], each: int, most: int) -> list[dict]:
+        """The `each` nearest entries of each question by its words, in turn, each once and at most `most`."""
+        ranked = [self.by_words(q)[:each] for q in questions if q.strip()]
+        return [self.found[at] for at in list(dict.fromkeys(r[n] for n in range(each) for r in ranked if n < len(r)))[:most]]
+
     def rare(self, text: str) -> str:
         """The request's few rarest words the record knows, as they were written: its subject without its sentence."""
         from .technical_query_match import WORD, stem
@@ -167,7 +172,7 @@ def nearest(conn, contracts: list[str], title: str, lead: str, requests: list[st
     found = entries(conn, contracts)
     if not found:
         return []
-    record = _Record(found)
+    record = Record(found)
     asked = [r for r in requests[:MOST_REQUESTS] if r.strip()]
     subject = " ".join((title or record.rare(" ".join(asked))).split())
     wordings = [dict.fromkeys((" ".join(f"{title} {lead} {r}".split()), subject)) for r in asked] or [[subject]]

@@ -33,7 +33,7 @@ FIRST_SOURCE = 900
 #: Brackets that begin no list, tried before the look for lists ends (a letter has a few dozen source marks).
 TRIES = 500
 #: The most objections kept, and the longest text of one field shown.
-MOST, CHARS = 6, 400
+MOST, CHARS = 10, 1200
 
 ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write your decisions, in exactly this form, above "Company evaluation":
 
@@ -280,7 +280,7 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
         out.append({**words, "effect": _plain(o.get("effect")).lower(), "asks": _plain(o.get("asks")).lower(), "about": _plain(o.get("about")).lower(),
                     "decision": _plain(o.get("decision")), "removed": _plain(o.get("later_paper")).lower() == "removed", "document_id": document_id, "page": page, "quote": quote,
                     "scoped": _scoped(o, document_id, page, proven), "proven": type(page) is int and 1 <= page < 100_000 and bool(proven(document_id, page, quote))})  # fmt: skip
-    out.sort(key=advice_only)
+    out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"]))  # what falls out at the limit weighs least
     return out[:MOST], len(listed) - len(out[:MOST])
 
 

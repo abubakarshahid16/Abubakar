@@ -6,6 +6,7 @@ Invented papers only; no model.
   W3 a bid answer that names a drawing the letter uses is found by the number, also broken over a line; a number many answers name is left out;
   W4 a value the second letter adds is named when its page does not have it, figure and unit or thing;
   W5 the second readers and the second writing get both, only from papers the person may open; no further session runs;
+  W7 a design note is cut out with the beginning of its own pages and found by its rare words;
   W6 with the way-back switch off nothing changes."""
 
 # ruff: noqa: F811 - `library` is the shared fixture
@@ -185,6 +186,30 @@ def test_w5_a_drawing_that_only_a_point_names_is_looked_for(library, whole, monk
 def test_w2_a_place_that_could_not_be_cut_is_said():
     clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
     assert "NOT GIVEN HERE" in W.laid([clause], [], "", [("c", 9)]) and "document_id c, page 9" in W.laid([clause], [], "", [("c", 9)])
+
+
+NOTES = [(1, "Table of notes\n" + "\n".join(f"DN-000{n} Invented note {n} about {w}.\nIt says a little more." for n, w in enumerate(("doors", "roads", "fans", "pumps", "gates", "lamps"), 1))),
+         (2, "Attachments to Design Note Number\nDN-0003"), (3, "Frame line\nThe foam extinguishing unit of the hall is deleted."), (4, "Frame line\nMore text."), (5, "Frame line\nThe end."),
+         (6, "Attachments to Design Note Number\nDN-0005"), (7, "The gate opens to the outside.")]  # fmt: skip
+
+
+def test_w7_a_design_note_is_kept_with_its_own_pages_and_found_by_its_subject():
+    notes = W.split_notes(NOTES)
+    assert len(notes) == 6 and notes[2]["row"].startswith("DN-0003") and "deleted" in notes[2]["own"] and "Frame line" not in notes[2]["own"]
+    assert "gate opens" in notes[4]["own"] and notes[0]["own"] == "" and "DN-0002" not in notes[0]["row"]
+    first = W.nearest([{"document_id": "b", **n} for n in notes], [], ["Order a new calculation for the foam extinguishing unit"])[0]
+    assert "is deleted" in first["text"] and "behind page 2" in first["text"]
+    assert W.split_notes(BOOK) == [] and W.nearest([], [], ["foam"]) == []
+    text = W.laid([], [], near=[first])
+    assert "DESIGN NOTES AND BID ANSWERS" in text and W.laid([], [], text, near=[first]) == ""
+
+
+def test_w7_the_sessions_get_the_note_only_from_a_paper_the_person_may_open(library, whole, monkeypatch):
+    rows = [{**n, "document_id": d} for d, n in zip(("spec", "secret"), W.split_notes(NOTES)[2:4], strict=True)]
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: rows)
+    run = sessions(full(choice()), json.dumps([point(better="the foam extinguishing unit and the pumps are deleted")]), full(choice()))
+    draft(*library, run)
+    assert "extinguishing unit of the hall is deleted" in run.seen[2]["task"] and "about pumps" not in run.seen[2]["task"]
 
 
 def test_w6_the_way_back(library, on):
