@@ -16,10 +16,11 @@
 import { formatWhen } from "../format/when";
 import { useState } from "react";
 
-import { EmptyState, Spinner } from "../components/states";
+import { EmptyState } from "../components/states";
 import type { ReportRecord, ReportVerification } from "../types/api";
 import { NEW_LOOK } from "../look";
 import { Button, Notice, Tag } from "../components/kit/Kit";
+import { Waiting } from "../components/kit/KitWaiting";
 import { OpenReport } from "../components/viewer/ReportViewer";
 
 const nf = new Intl.NumberFormat("en-GB");
@@ -81,7 +82,7 @@ export function ReportsView({
           Report list
         </h2>
 
-        {reports === null && <Spinner label="Loading reports" />}
+        {reports === null && <Waiting label="Loading reports" rows={3} />}
 
         {reports !== null && reports.length === 0 && (
           <EmptyState

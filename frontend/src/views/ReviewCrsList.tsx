@@ -20,6 +20,7 @@ import { OpenSheet } from "../components/viewer/SheetViewer";
 import { runStatusLabel } from "../components/review/reviewFormat";
 import type { ReviewRunSummary } from "../types/api";
 import { Button, Fold, MoreMenu, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table, TextField } from "../components/kit/Kit";
+import { Waiting } from "../components/kit/KitWaiting";
 
 /** Runs fetched per page (#1131). */
 export const RUNS_PAGE = 50;
@@ -401,7 +402,7 @@ export function ReviewCrsList({ isAdmin }: {
         <TextField id="register-find" label="Find a review" hint="Type part of a document's name, file name or number" type="search"
           value={query} onChange={(e) => setQuery(e.target.value)} />
         {error !== null && <p role="alert" className="kit-small">{noStop(error)}. <Button size="sm" onClick={() => void load(query, shownCount)}>Try again</Button></p>}
-        {runs === null && error === null && <Small>Loading your reviews…</Small>}
+        {runs === null && error === null && <Waiting label="Loading your reviews" />}
         {runs !== null && runs.length === 0 && <Notice tone="quiet">{searching ? "No review matches those words." : "No reviews on documents you can read yet."}</Notice>}
         {groups.length > 0 && narrow && (
           <ul className="crs-cards" aria-label="Reviews, newest first, with their CRS files">
