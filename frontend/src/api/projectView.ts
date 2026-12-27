@@ -24,3 +24,6 @@ export async function projectViewPage(): Promise<Result<string>> {
     return { ok: false, disconnected: true, error: { code: "internal", message: "The app could not be reached." } };
   }
 }
+
+/** The still picture behind the sign-in page: the one address here that answers before sign-in. */
+export const SIGN_IN_PICTURE = `${BASE}/project-view/sign-in-picture`;

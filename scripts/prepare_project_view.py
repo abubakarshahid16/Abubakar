@@ -7,12 +7,19 @@ The visual is client material: it goes from one place on this computer to the da
   * the rules are added that let the visual load nothing from, and send nothing to, any address;
   * buttons that would mislead or do nothing in the app are hidden (`HIDDEN`): the film, the invented order of construction, full screen,
     the clock and the download.
-The original is not touched. An earlier prepared file is kept beside the new one, with its time in its name.
+The original is not touched.
+
+    python scripts/prepare_project_view.py --sign-in-picture PICTURE.jpg --data-dir /path/to/data
+
+puts one still picture behind the sign-in page. Everybody who opens the app sees it before signing in: it must hold no name, label,
+number or logo. What a camera or a program wrote into the file (place, names, a small copy) is left out. Both can be put with one command.
+An earlier prepared file is kept beside the new one, with its time in its name.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import re
 import sys
@@ -21,7 +28,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from app.project_view import FILE, MARK, RULES
+from PIL import Image, ImageCms, ImageOps
+
+from app.project_view import FILE, JPEG, MARK, PICTURE_MOST, RULES, SIGN_IN_PICTURE
 
 #: An empty film: the visual asks for the address of its film and must find one.
 NO_FILM = 'src="data:video/mp4;base64,AAAA"'
@@ -49,32 +58,53 @@ def prepared(html: str) -> str:
     return MARK.decode() + added + body
 
 
-def put(source: Path, data_dir: Path) -> tuple[Path, int, int]:
+def picture(source: Path) -> bytes:
+    """The picture drawn anew: before sign-in anybody can read the file, so nothing that was written into it beside the picture may stay."""
+    if not source.read_bytes().startswith(JPEG):
+        raise NotAVisual("the picture is not a JPEG")
+    with Image.open(source) as opened:
+        upright, colours = ImageOps.exif_transpose(opened), opened.info.get("icc_profile")
+        if colours:
+            upright = ImageCms.profileToProfile(upright, ImageCms.ImageCmsProfile(io.BytesIO(colours)), ImageCms.createProfile("sRGB"), outputMode="RGB")
+        clean = Image.new("RGB", upright.size)
+        clean.paste(upright.convert("RGB"))
+    out = io.BytesIO()
+    clean.save(out, "JPEG", quality=88, progressive=True)
+    if out.tell() > PICTURE_MOST:
+        raise NotAVisual(f"the picture is larger than {PICTURE_MOST // 1000} KB")
+    return out.getvalue()
+
+
+def put(ready: bytes, data_dir: Path, name: tuple[str, str]) -> Path:
     if not data_dir.is_dir():
         raise NotAVisual(f"there is no folder {data_dir}")
-    html = source.read_text(encoding="utf-8")
-    ready = prepared(html).encode("utf-8")
-    target = data_dir.joinpath(*FILE)
+    target = data_dir.joinpath(*name)
     target.parent.mkdir(exist_ok=True)
     new = target.with_suffix(".new")
     new.write_bytes(ready)
     if target.exists():
-        os.link(target, target.with_name(f"view-before-{time.strftime('%Y%m%d-%H%M%S')}.html"))
+        os.link(target, target.with_name(f"{target.stem}-before-{time.strftime('%Y%m%d-%H%M%S')}{target.suffix}"))
     new.replace(target)
-    return target, source.stat().st_size, len(ready)
+    return target
 
 
 def main(argv: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ask.add_argument("visual", type=Path)
+    ask.add_argument("visual", type=Path, nargs="?")
+    ask.add_argument("--sign-in-picture", type=Path)
     ask.add_argument("--data-dir", type=Path, required=True)
     said = ask.parse_args(argv)
+    if not said.visual and not said.sign_in_picture:
+        ask.error("name a visual, a picture, or both")
     try:
-        target, before, after = put(said.visual, said.data_dir)
-    except (NotAVisual, OSError, UnicodeDecodeError) as exc:
+        # both are read and checked before anything is put
+        ready = [(FILE, prepared(said.visual.read_text(encoding="utf-8")).encode("utf-8"))] if said.visual else []
+        ready += [(SIGN_IN_PICTURE, picture(said.sign_in_picture))] if said.sign_in_picture else []
+        for name, content in ready:
+            print(f"Ready: {put(content, said.data_dir, name)} ({len(content) / 1e6:.1f} MB)")
+    except (NotAVisual, OSError, UnicodeDecodeError, ImageCms.PyCMSError) as exc:
         print(f"NOT DONE: {exc}", file=sys.stderr)
         return 1
-    print(f"Ready: {target} ({after / 1e6:.1f} MB, from {before / 1e6:.1f} MB)")
     return 0
 
 

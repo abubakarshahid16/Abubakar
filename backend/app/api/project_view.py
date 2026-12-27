@@ -2,12 +2,13 @@
 
     GET /api/project-view               may this person open it, and for an administrator who else may.
     GET /api/project-view/page          the visual itself, as text for the page's closed frame; 404 for who may not open it.
+    GET /api/project-view/sign-in-picture   the still picture behind the sign-in page: open to everybody, it is shown before sign-in.
     PUT /api/project-view/people/{id}   an administrator lets one person open it, or takes it back.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -60,6 +61,20 @@ def project_view_page(request: Request, scope: access.AccessScope = Depends(acce
         raise _missing("there is no 3D view to open")
     # plain text on purpose (see `project_view`): no copy is kept by the browser for the next person at this computer
     return FileResponse(project_view.path(), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@router.get(
+    "/api/project-view/sign-in-picture",
+    response_class=FileResponse,
+    responses={200: {"content": {"image/jpeg": {}}}, 204: {"description": "there is no picture"}},
+)
+def project_view_sign_in_picture(request: Request):
+    """The only answer here without a sign-in: one fixed picture with no name or figure in it. 204: there is none, which is no fault."""
+    reject_unknown_params(request, set())
+    picture = project_view.sign_in_picture()
+    if picture is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
 @router.put("/api/project-view/people/{user_id}", response_model=ProjectViewOut, responses={**schemas.ERRORS_401})
