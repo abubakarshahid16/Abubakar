@@ -145,6 +145,8 @@ ALONE = ("THE LETTER NAMES SOMETHING ATTACHED OR ENCLOSED, AND NO FILE OF IT IS 
 SHORT = 2
 #: The app's texts for so many letters of the same sender go beside those that answer each other.
 CITED = 3
+#: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
+ROOM = 12_000
 #: Written before the letter, so that each request is decided once and the letter holds no more; `letter_reply_checks` compares it with what is held.
 _ANSWERS = ('"answers": [{{"asked": "one thing the letter asks for, claims or reserves, in at most 15 words", "answer": "yes, conditional, no, given, elsewhere or open: one of these words", '
             '"decided_by": "the clause with its page, the sent letter or the query that decides it, or COMPANY\'s choice; for a paper, a list or data the clause that says who provides it", '
@@ -290,7 +292,8 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
     """The app's newest texts for the letters on the same matter, so that two letters never say two things. The same rule as for an old text
     of its own: only while every paper it rests on may still go out, and only of the file that is held now. `cited`: letters of the same sender that this one names or that name it."""
     names, out = {r["letter"]: r for r in rows}, []
-    for x in dict.fromkeys([*_matter(rows, row["letter"]), *cited[:CITED]]):
+    nearest = _matter(rows, row["letter"])
+    for x in dict.fromkeys([*nearest, *cited[:CITED]]):
         kept = _newest(conn, x)
         rests = frozenset((kept or {}).get("made", {}).get("rests") or ())
         if not kept or x not in names or kept["document_id"] != names[x]["document_id"] or not rests or not rests <= readable or gate(rests) != rests:
@@ -298,6 +301,7 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
         open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE))])
+        doubts = doubts if x in nearest else []  # of one that is only named: its words and what is open
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -309,6 +313,8 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             text += f"\n{letter_reply_checks.clean(made['letter'])}"
         for head, lines in (("Still to decide", open_), ("Not proven in it", doubts)):
             text += "".join([f"\n{head}:", *(f"\n- {letter_reply_checks.clean(x)}" for x in lines)]) if lines else ""
+        if x not in nearest and sum(map(len, out)) + len(text) > ROOM:
+            continue
         out.append(text)
     return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (the contractor has none of these texts: never name or quote them in the letter):\n\n" + "\n\n".join(out) if out else ""
 
@@ -349,6 +355,7 @@ def _write(job: Job) -> dict[str, Any]:
     with connect() as conn:
         in_force = technical_query_direct.in_force(conn, readable, reader, gate)
         beside = sorted(gate(frozenset(d for (d,) in conn.execute("SELECT document_id FROM letter_files WHERE letter=?", (row["letter"],)) if d in readable and d != row["document_id"])))
+        copies = {d for (d,) in conn.execute("SELECT document_id FROM letter_files WHERE letter=? AND is_letter=1", (row["letter"],))}
         given = gate(frozenset(r["document_id"] for r in rows if r["document_id"] in readable))
         read = {d: json.loads(facts) for d, facts in conn.execute("SELECT document_id, facts FROM letter_files WHERE facts IS NOT NULL") if d in given}
         unread = [r[0] for r in conn.execute("SELECT COALESCE(f.name, d.filename) FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=? AND d.status IN ('no_searchable_content','failed','stopped') ORDER BY 1", (row["letter"],))]
@@ -361,7 +368,7 @@ def _write(job: Job) -> dict[str, Any]:
     near = [x for x in map(letters.key, cited) if x != row["letter"] and letters._parts(x)[0] == letters._parts(row["letter"])[0]]
     with connect() as conn:
         same = _same_matter(conn, rows, row, readable, gate, [*near, *_naming(rows, row["letter"], read)])
-    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside], unread)
+    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], unread, [reader.line(d) for d in beside if d in copies])
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""

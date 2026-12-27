@@ -1042,9 +1042,27 @@ def test_all_attachments_held_or_none_listed_raises_nothing(ai):
     ("Enclosures (s)\nAttachment 1: Plan\nAttachment 2: List\ncc: file", ["Attachment 1: Plan", "Attachment 2: List"]),
     ("The Attachment II of the contract says so.", None), ("as in\nAttachment II\nof the contract", None),
     ("Attachments: No objection form", ["No objection form"]),
+    ("Attachment(s):\nNo\nReply required:\nYes", []), ("Attachment(s):\n\nYes\n1. One\n2. Two\nReply required: Yes", ["1. One", "2. Two"]),
+    ("Attachments: 1. One\n\n2. Two\n\n3. Three\nReply required: No", ["1. One", "2. Two", "3. Three"]),
+    ("Attachments:\n1\nOne\n2.\nTwo\nReply required: No", ["1. One", "2. Two"]),
+    ("Attachments:\n1. One\na) part\n- part\n1. inner\n2. Two\nReply required: No", ["1. One a) part - part 1. inner", "2. Two"]),
+    ("Attachments:\n(1) One\n(2) Two\nReply required: No", ["(1) One", "(2) Two"]),
+    ("Attachments:\nATT1 Plan\nATT2_List\nReply required: No", ["ATT1 Plan", "ATT2_List"]),
+    ("Attachments: 1. One 2. Two of 5\nReply required: No", ["1. One", "2. Two of 5"]),
+    ("Attachments: as listed below:\n1. One\n2. Two", ["1. One", "2. Two"]),
 ])  # fmt: skip
 def test_the_letters_own_list_is_read(foot, said):
     assert letter_reply.letter_papers.listed(f"Dear Sir,\nPlease read.\nYours faithfully,\n{foot}\n") == said
+
+
+def test_a_second_copy_of_the_letter_is_no_paper_of_its_list(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("w16", f"{MINE}00016.docx", _lists("1. CV of the first person"))
+    letters.read_files()
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == f"{MINE}16")
+    assert row["document_id"] == "d16"  # the PDF, not the Word file
+    (fault,) = [f for f in _write(f"{MINE}16")["text"]["faults"] if "attachment" in f]  # said once
+    assert "holds no files with it" in fault and "The letter itself once more" in ai[0][0][1]
 
 
 @pytest.mark.parametrize(("body", "names"), [("As in Attachment II of the contract.", False), ("The CV is attached.", True)])

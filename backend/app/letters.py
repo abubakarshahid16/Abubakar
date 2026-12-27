@@ -465,18 +465,21 @@ def _read_all(conn, scope: access.AccessScope):
     rows = [
         (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
         for r in conn.execute(
-            "SELECT f.document_id, f.letter, f.is_letter, f.facts, f.reader, d.page_count FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter IS NOT NULL ORDER BY f.read_at, f.document_id"
+            "SELECT f.document_id, f.letter, f.is_letter, f.facts, f.reader, d.page_count, d.filename FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter IS NOT NULL ORDER BY f.read_at, f.document_id"
         )
         if _of_the_project(r["letter"])
     ]
     log = _log_lines(conn)
     told = _told(conn, log)
     series = {_parts(x)[0] for x in told}
-    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end. A paper that surely is a letter stands before one that only has the number and a subject, and of these the shortest: an invoice or another
-    # firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
-    for r, mine in sorted(
-        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]), bool(x[0]["is_letter"]), -(x[0]["page_count"] or 0))
-    ):
+    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end. A paper that surely
+    # is a letter stands before one that only has the number and a subject; of these the PDF, for the Word file is not the signed one; then
+    # the shortest: an invoice or another firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
+    def front(x) -> tuple:
+        r, mine = x
+        return not mine, scope.may_read(r["document_id"]), bool(r["is_letter"]), (r["filename"] or "").lower().endswith(".pdf"), -(r["page_count"] or 0)
+
+    for r, mine in sorted(rows, key=front):
         x = r["letter"]
         reads = r["is_letter"] or (r["facts"] and _parts(x)[0] in series)
         if mine:
