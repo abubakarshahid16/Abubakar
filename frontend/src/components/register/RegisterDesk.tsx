@@ -15,6 +15,7 @@ import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
 import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, SelectField, Small, Stack } from "../kit/Kit";
 import { Band, BandSearch, ListAndRecord, ListBar, NeedTiles, ReadTiles, RecordTable, RowNote, TypeLabel } from "../kit/KitInsight";
+import { Waiting } from "../kit/KitWaiting";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf, signOf } from "./typeFamily";
 import { RegisterDeskRecord } from "./RegisterDeskRecord";
@@ -227,7 +228,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
         {shown === "columns" ? (<>
           {pick?.bar}
           <RegisterTable onChoose={(id) => { setView((v) => ({ ...v, shown: "desk", open: id })); setAsked((x) => x + 1); }} pick={pick} place={place} scope={{ button, needs: need, q }} onPage={onColumns} onOpen={onOpen} onDetails={onDetails} onReview={onReview} refreshKey={refreshKey} />
-        </>) : !page ? <Small>Loading your papers…</Small> : (
+        </>) : !page ? <Waiting label="Loading your papers" /> : (
           <ListAndRecord label="The chosen paper" busy={loading ? "Loading the list you chose\u2026" : undefined}
             list={rows.length === 0 ? (
               <Notice tone="quiet">{answer?.need && !answer.q.trim() && answer.button === "all" ? "Nothing is left on this list." : "No paper matches these choices."}</Notice>

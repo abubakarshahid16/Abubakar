@@ -9,7 +9,8 @@ import {
   type ThemeMode,
   type ViewId,
 } from "./components/Shell";
-import { DisconnectedState, Spinner } from "./components/states";
+import { Waiting } from "./components/kit/KitWaiting";
+import { DisconnectedState } from "./components/states";
 import { AppFileLinks } from "./components/AppFileLinks";
 import { CommandPalette } from "./components/CommandPalette";
 import type { AssistantDockProps } from "./components/assistant/AssistantDock";
@@ -537,7 +538,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           the banner, which keeps the one-error-at-a-time rule above. */}
       {view === "chat" && route.kind !== "forbidden" && (
         <div className="contents" hidden={connection.state === "offline"}>
-          <Suspense fallback={<Spinner />}>
+          <Suspense fallback={<Waiting label="Opening the page" shape="page" rows={4} />}>
           <ChatView
             person={person}
             connection={connection}
@@ -563,7 +564,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           </p>
         </section>
       ) : (
-        <Suspense fallback={<Spinner />}>
+        <Suspense fallback={<Waiting label="Opening the page" shape="page" rows={4} />}>
           <AppFileLinks />
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
