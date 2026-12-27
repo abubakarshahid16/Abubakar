@@ -25,19 +25,33 @@ def folder(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "ref",
-    [OLD, OLD.replace("/", "\\").replace("\\Users", "D:\\Users"), f"technical_query_mail/{SHA}.eml"],
+    [
+        OLD,
+        OLD.replace("/", "\\").replace("\\Users", "D:\\Users"),
+        f"technical_query_mail/{SHA}.eml",
+    ],
     ids=["other Mac", "Windows", "relative"],
 )
 def test_the_mail_is_found_by_its_name_in_the_moved_folder(folder, ref):
     kept = folder / f"{SHA}.eml"
     kept.write_bytes(RAW)
     assert stored_paths.stored_mail(ref) == kept.resolve()
-    assert technical_query_eml._stored_message_id({"raw_storage_ref": ref, "raw_message_hash": SHA}) == "<kept-1@mail.example.com>"
+    assert (
+        technical_query_eml._stored_message_id(
+            {"raw_storage_ref": ref, "raw_message_hash": SHA}
+        )
+        == "<kept-1@mail.example.com>"
+    )
 
 
 def test_a_mail_that_is_not_the_stored_one_gives_no_id(folder):
     (folder / f"{SHA}.eml").write_bytes(RAW + b" changed")
-    assert technical_query_eml._stored_message_id({"raw_storage_ref": OLD, "raw_message_hash": SHA}) is None
+    assert (
+        technical_query_eml._stored_message_id(
+            {"raw_storage_ref": OLD, "raw_message_hash": SHA}
+        )
+        is None
+    )
 
 
 def test_nothing_outside_the_mail_folder_is_ever_given(folder, tmp_path):
@@ -49,7 +63,9 @@ def test_nothing_outside_the_mail_folder_is_ever_given(folder, tmp_path):
     (folder / "m.eml").write_bytes(RAW)
     # only a name that is a checksum is looked up: any other name says nothing about which e-mail it is
     assert stored_paths.stored_mail("/elsewhere/m.eml") is None
-    assert stored_paths.stored_mail(str(folder / "m.eml")) == (folder / "m.eml").resolve()
+    assert (
+        stored_paths.stored_mail(str(folder / "m.eml")) == (folder / "m.eml").resolve()
+    )
 
 
 @pytest.mark.parametrize("ref", [None, "", "/", "..", "technical_query_mail/.."])
