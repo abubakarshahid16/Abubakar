@@ -24,7 +24,7 @@ _SPAN_WORD = re.compile(r"-|\u2013|\bto\b", re.IGNORECASE)
 #: One sentence with the marks that stand behind its full stop ("Art. 7.1" does not end one), and the clauses it names. In round brackets only a
 #: number of three parts is a clause: "(1.5 m)" and "(27.12.2031)" are none.
 _SENTENCE = re.compile(r"[^\n]+?(?:(?<!\bart)(?<!\bpara)(?<!\bcl)(?<!\bsec)(?<!\bno)[.!?;](?:[ \t]*\[S\d{1,3}\])*(?=\s|$)|(?=\n|$))", re.IGNORECASE)
-_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|cl\.|(?:sub-?)?articles?|art\.|(?:sub-?)?sections?|sec\.|paragraphs?|para\.?)\s+(?:no\.\s*)?(\d{1,3}(?:\.\d{1,3})+)|\((\d{1,3}(?:\.\d{1,3}){2,}))(?!\.?\d)", re.IGNORECASE)
+_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|cl\.|(?:sub-?)?articles?|art\.|(?:sub-?)?sections?|sec\.|paragraphs?|para\.?)\s+(?:no\.\s*)?(\d{1,3}(?:\.\d{1,3})+)|\((?!\d\d\.\d\d\.\d\d\b)(\d{1,3}(?:\.\d{1,3}){2,}))(?!\.?\d)(?!\s*(?:mm?|cm|km|bar|in|kg|%)(?:\W|$))", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
 _BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|decide\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
@@ -118,9 +118,9 @@ def _plain_numbers(form: dict[str, Any]) -> dict[str, Any]:
     labels = [_label(m) if isinstance(s, dict) and (m := _LETTERED.fullmatch(str(s.get("n")).strip(" []"))) else None for s in listed]
     if not any(labels):
         return form
-    taken = {int(n) for n in re.findall(r"\d+", " ".join(re.findall(r"[\[(\u3010][^\[\]()\u3010\u3011]{0,200}|\bS\s?\d{1,3}", json.dumps(form, ensure_ascii=False)))) if len(n) < 4}
+    taken = {int(n) for n in re.findall(r"\d+", " ".join(re.findall(r"(?i)[\[(\u3010]\s*S\s?\d[^\[\]()\u3010\u3011]{0,200}|\bS\s?\d{1,3}", json.dumps(form, ensure_ascii=False)))) if len(n) < 4}
     taken |= {int(n[0]) for s in listed if isinstance(s, dict) and (n := re.search(r"\d{1,3}", str(s.get("n"))))}
-    free = (n for n in range(1, 1000) if n not in taken)
+    free = range(max(taken, default=0) + 1, 1000)  # above every number that stands anywhere: a range such as S2-S4 never takes it in
     new = dict(zip(dict.fromkeys(filter(None, labels)), free, strict=False))
 
     def marks(m: re.Match) -> str:
@@ -218,7 +218,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
             if s["document_id"] not in read:
                 sources.append({"n": n, "document_id": None, "name": s["paper"] or "a paper that was not opened", "page": s["page"], "clause": s["clause"], "quote": s["quote"], "found": "no", "clause_seen": True})
                 continue
-            pages[n] = D._page_text(conn, s["document_id"], s["page"], s["page"])
+            pages[n] = D._page_text(conn, s["document_id"], s["page"] - 1, s["page"] + 1)  # its words may stand one page beside, as in `checked_source`
             got = D.checked_source(conn, {**s, "clause": _clause(s["clause"])}, reader)
             sources.append({"n": n, "document_id": s["document_id"], "name": s["paper"] or D._stored_name(conn, s["document_id"]) or "a paper held without a title", "page": got["page"], "clause": s["clause"],
                             "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
@@ -233,16 +233,21 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
     return again(said, rows)
 
 
+def _clauses_and_marks(letter: str) -> list[tuple[list[str], list[int]]]:
+    """Of each sentence the clauses it names and the sources marked behind it, where it has both."""
+    found = [(list(dict.fromkeys(a or b for a, b in _NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]) for m in _SENTENCE.finditer(letter)]
+    return [(clauses, marks) for clauses, marks in found if clauses and marks]
+
+
 def _other_source(letter: str, listed: dict[int, dict], pages: dict[int, str]) -> list[dict[str, Any]]:
     """The sentences that name clauses while every source behind them is about something else: neither its clause, its words nor its page has any of
     the numbers (letter of 27 Dec 2026: the right clause, and behind it the page of another paper). A source that was not opened is said elsewhere."""
     out = []
-    for m in _SENTENCE.finditer(letter):
-        clauses, marks = list(dict.fromkeys(a or b for a, b in _NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]
-        if not clauses or not marks or any(n not in pages for n in marks):
+    for clauses, marks in _clauses_and_marks(letter):
+        if any(n not in pages for n in marks):
             continue
-        there = "\n".join(f"{listed[n]['clause']}\n{listed[n]['quote']}\n{pages[n]}" for n in marks)
-        if not any(re.search(rf"(?<![\d.]){re.escape(c)}(?!\.?\d)", there) for c in clauses):
+        there = re.sub(r"(?<=\d)\s?\.\s?(?=\d)", ".", "\n".join(f"{listed[n]['clause']}\n{listed[n]['quote']}\n{pages[n]}" for n in marks))
+        if not any(re.search(rf"(?<![\d.]){re.escape(c)}(?!\d)", there) for c in clauses):  # 7.1.9 shows Clause 7.1
             out.append({"clauses": clauses, "marks": marks})
     return out
 
@@ -292,9 +297,9 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The words behind {_which(seen)} were read from the picture of a page. Compare them.")
     if unseen := sorted(n for n in used if n in listed and listed[n]["found"] == "yes" and not listed[n]["clause_seen"]):
         faults.append(f"The clause number of {_which(unseen)} was not seen on its page. Check it.")
-    for x in said.get("other_source", []):
-        if in_letter.issuperset(x["marks"]) and all(c in said["letter"] for c in x["clauses"]):
-            faults.append(f"A sentence names clause {', '.join(x['clauses'])}, but {_which(x['marks'])} behind it {'does' if len(x['marks']) == 1 else 'do'} not show it. Open the clause and compare.")
+    for clauses, marks in _clauses_and_marks(letter) if said.get("other_source") else []:  # after a person's change too: the sentence as it stands now
+        if any(set(marks) <= set(x["marks"]) and set(clauses) <= set(x["clauses"]) for x in said["other_source"]):
+            faults.append(f"A sentence names clause {', '.join(clauses)}, but {_which(marks)} behind it {'does' if len(marks) == 1 else 'do'} not show it. Open the clause and compare.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:

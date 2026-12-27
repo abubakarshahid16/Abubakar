@@ -894,7 +894,7 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
     assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
-@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "given", 2), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
+@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "yes", 2), ("Send us the list of approved vendors.", "yes", 2), ("update the list of approved mills with mill X", "yes", 3), ("the list of approved mills with mill X", "yes", 3), ("mill X on the list of approved mills", "yes", 3), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
 def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
     monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
@@ -907,8 +907,8 @@ def test_a_source_number_with_a_letter_behind_it_is_a_source_of_its_own(ai):
     both = [_source(6), {**_source(6, doc="other", quote="gate opens for persons on the list only", clause="4.2"), "n": "6a"}]
     ai[1][:] = [lambda reader, _stop: (reader.call("read_pages", {"document_id": "other", "first_page": 1}), _said("CONTRACTOR sends the data sheets first [S6].\n\nOnly persons on the list enter [S6, S6a].", sources=both, notes=["See [S6a]."]))[1]]
     text = _write()["text"]
-    assert text["blanks"] == [] and "[S6][S2]" in text["letter"] and "[S2]" in text["notes"][0]
-    assert [(s["n"], s["document_id"], s["found"]) for s in text["sources"]] == [(2, "other", "yes"), (6, "contract", "yes")]
+    assert text["blanks"] == [] and "[S6][S7]" in text["letter"] and "[S7]" in text["notes"][0]
+    assert [(s["n"], s["document_id"], s["found"]) for s in text["sources"]] == [(6, "contract", "yes"), (7, "other", "yes")]
 
 
 @pytest.mark.parametrize(("words", "shown", "blanks"), [
@@ -925,7 +925,23 @@ def test_only_a_mark_of_a_source_in_the_list_is_renamed(words, shown, blanks):
 
     form = checks._plain_numbers({"subject": "x", "letter": words, "references": [], "decide": [], "notes": [], "sources": [{"n": x} for x in (1, 2, 3, 4, 5, 6, "6a")]})
     said = checks.again({"subject": "x", "references": [], "letter": form["letter"], "findings": [], "decide": [], "sources": []}, [])
-    assert (said["letter"], said["blanks"]) == (shown, blanks) and form["sources"][-1]["n"] == (8 if "S7)" in words else 7)
+    assert (said["letter"], said["blanks"]) == (shown, blanks) and form["sources"][-1]["n"] == (8 if "S7)" in words else 356 if "S355" in words else 7)
+
+
+def test_a_range_never_takes_in_a_renamed_source():
+    from app import letter_reply_checks as checks
+
+    form = checks._plain_numbers({"subject": "x", "letter": "All [S2-S4]. One [S8a].", "references": [], "decide": [], "notes": [], "sources": [{"n": x} for x in (1, 2, 4, 8, "8a")]})
+    assert form["letter"] == "All [S2-S4]. One [S9]." and form["sources"][-1]["n"] == 9
+
+
+def test_the_wrong_source_of_a_clause_is_said_until_the_sentence_changes(ai):
+    ai[1][:] = [_said("Permits follow Clause 9.4.2 [S1][S2].\n\nThe rest stands [S1].", sources=[_source(1), _source(2)])]
+    first = _write()["text"]
+    told = lambda t: any("behind it do" in f for f in t["faults"])  # noqa: E731
+    one = api.edit_draft(KEY, api.TextIn(version=first["version"], subject="x", references=[], letter="Permits follow Clause 9.4.2 [S1].\n\nThe rest stands [S1]."), ALL())["text"]
+    gone = api.edit_draft(KEY, api.TextIn(version=one["version"], subject="x", references=[], letter="Permits are asked for [S1].\n\nThe rest stands [S1]."), ALL())["text"]
+    assert (told(first), told(one), told(gone)) == (True, True, False)
 
 
 def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
@@ -938,7 +954,11 @@ def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
 @pytest.mark.parametrize(("sentence", "clause", "told"), [
     ("Permits follow Clause 9.4.2. [S1]", "7.1.9", True),
     ("Permits follow Clause 9.4.2 [S1].", "7.1.9", True),
-    ("Permits follow Clause 7.1 [S1].", "", True),  # 7.1.9 on the page is not 7.1
+    ("Permits follow Clause 7.1 [S1].", "", False),  # its part 7.1.9 stands on the page
+    ("Permits follow Clause 7.1.91 [S1].", "", True),
+    ("The pipe section 12.5 m long came on (27.12.31) [S1].", "7.1.9", False),
+    ("Permits follow Clause 9.4.2 [S9].", "7.1.9", False),  # no such source: said as not found
+    ("Permits follow Clause 9.4.2 and Clause 7.1.9 [S1].", "", False),
     ("The data sheets come first (7.1.9). [S1]", "", False),  # it stands on the page
     ("The data sheets come first, Article 9.4.2 [S1].", "9.4.2", False),  # the source is said to be that clause: another check looks whether it is seen
     ("Clause 9.4.2 does not carry this; Clause 7.1.9 governs [S1].", "", False),

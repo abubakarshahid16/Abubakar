@@ -51,8 +51,9 @@ NOT_COMPARED = "The letter was written a second time, and the app could not comp
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
 _APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
-#: "Send the list of approved mills" asks for a list, not for an approval; "add X to the list of approved mills" does.
-_A_LIST, _ONTO_IT = re.compile(r"\b(?:lists?|cop(?:y|ies)) of (?:the |all |its )?approved\b", re.IGNORECASE), re.compile(r"\b(?:add\w*|includ\w*|inclusion|put\w*|enter\w*|regist\w*|extend\w*)\b", re.IGNORECASE)
+#: "Send the list of approved mills" asks for a paper; every other request with such a list in it ("put X on the list of approved mills") is one for an approval.
+_ONLY_A_LIST = re.compile(r"\W*(?:(?:to|please|send|provide|give|share|supply|issue|forward|request for|us|a|an|the|copy of|copies of|latest|current)\s+)*lists? of (?:the |all )?approved(?:\s+[a-z]+){1,3}\W*", re.IGNORECASE)
+_NO_NOUN = re.compile(r"\b(?:with|to|for|by|of|in|on|and|as|plus)\b", re.IGNORECASE)
 #: These only take something out of the letter: right or not, they give nothing away.
 _SAFE = ("gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
@@ -76,7 +77,8 @@ def back(points: list[dict[str, Any]], alone: str = "") -> list[dict[str, Any]]:
 
 
 def _wants_approval(asked: str) -> bool:
-    return bool(_APPROVAL.search(asked if _ONTO_IT.search(asked) else _A_LIST.sub("", asked)))
+    only_a_list = _ONLY_A_LIST.fullmatch(asked) and not _NO_NOUN.search(asked.lower().rpartition("approved")[2])
+    return bool(_APPROVAL.search(asked)) and not only_a_list
 
 
 def by_code(answers: list[dict[str, str]], alone: bool) -> list[dict[str, Any]]:
