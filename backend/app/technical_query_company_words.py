@@ -60,13 +60,14 @@ def names_box(line: str) -> bool:
     return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
 
 
-#: The words of a form's own choices beside its tick boxes ("\u2610 Accepted \u2610 Accepted with comments").
-_CHOICES = frozenset(["accepted", "acceptable", "approved", "agreed", "rejected", "refused", "not", "as", "noted", "with", "without", "comment", "comments", "condition", "conditions", "conditionally", "partially", "yes", "no", "n", "a", "na", "and", "or", "to", "be", "required", "resubmit", "revise", "closed", "open"])  # fmt: skip
-
-
 def _not_ticked(said: str) -> bool:
-    """Boxes nobody ticked with nothing but the form's own choices beside them."""
-    return "\u2610" in said and not re.search(r"[\u2611-\u2613]", said) and set(re.findall(r"\w+", said.casefold())) <= _CHOICES
+    """Boxes nobody ticked with a form's own short choices beside them ("\u2610 Accepted \u2610 Accepted with comments")."""
+    from .docx_signs import UNKNOWN
+
+    if re.search(r"[\u2611-\u2613\u2713-\u2718]", said) or UNKNOWN in said:
+        return False
+    first, *choices = said.split("\u2610")
+    return bool(choices) and not first.strip() and all(len(choice.split()) <= 6 for choice in choices)
 
 
 def _beside(line: str) -> bool:
@@ -77,7 +78,7 @@ def _beside(line: str) -> bool:
 
     if "|" not in line or "company" not in line.casefold():
         return False
-    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    cells = [said for cell in line.split("|") if (said := cell.strip())]  # a merged title leaves empty cells beside it
     while len(cells) > 2 and not re.search(r"[^\W\d_]{2}", cells[0]):
         cells = cells[1:]
     said = cells[1] if len(cells) > 1 else ""
