@@ -70,7 +70,7 @@ def _letter_body(row: dict[str, Any], kept: dict[str, Any], today: date, form: l
         *(D._para("", extra=keep) for _ in range(3)),  # room for the signature; it never stands alone on a page
         *(D._para(D._run(x), extra=keep + '<w:ind w:left="5200"/>') for x in (form.signatory or _open("name"), "COMPANY Representative", form.project) if x),
         D._para("", extra=keep),
-        _pairs([("Attachment(s)", _open("titles, or N/A")), ("Reply required", "Yes \u2610   No \u2610")]),
+        _pairs([("Attachment(s)", _open("titles, or N/A")), ("Reply required", "Yes \u2610   No \u2610")]).replace("<w:p>", f"<w:p><w:pPr>{keep}</w:pPr>", 2),  # its first row stays with the second
     ]
 
 

@@ -177,7 +177,7 @@ def _whole(found: Any, listed: list[dict[str, str]]) -> bool:
 
 _WORDS = ("yes", "conditional", "no", "given", "elsewhere", "open")
 _FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
-_ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
+_ATTACHED = re.compile(r"\b(?:attach(?:ed|es|ing|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
 _NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b(?!\.?\s*\d)", re.IGNORECASE)
 
 
