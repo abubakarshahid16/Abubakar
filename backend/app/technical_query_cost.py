@@ -36,7 +36,9 @@ _POSITION = re.compile(
     r"|\b(?:contract[ ]price|price|completion[ ]dates?|delivery[ ]dates?)[ ](?:is|are|will[ ]be|shall[ ]be|will|shall)?[ ]?(?:adjusted|maintained|kept|held|moves?|moved|extended|increased?|increases|reduced|reduces)\b"
     r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
 #: The short lines of a reply ("Time: no added time, ..."), missed until 25 Dec 2026: "no more time", "nothing extra is due", "no extension".
-_SHORT = re.compile(r"\b(?:no|without|nor|any|gives?|allows?|grants?)\b[^.;]{0,20}\b(?:(?:added|additional|extra|further)[ ]time\b|more[ ]time\b(?![ ](?:to|than|for)\b))|\badds?[ ]no[ ](?:costs?|time)\b"
+_SHORT = re.compile(r"\bwithout[ ](?:any[ ])?costs?[ ](?:and|or)[ ](?:schedule|time)\b|\bat[ ](?:the[ ])?(?:sole[ ]|own[ ])?(?:costs?|expense)[ ]of[ ](?:the[ ])?(?:contractor|company)\b|\b(?:no|nor[ ]any)[ ](?:\w+[ ])?time[ ](?:is|are|will[ ]be|shall[ ]be)[ ](?:added|given|granted|allowed|due|lost)\b"
+                    r"|\b(?:for|by)[ ](?:the[ ])?(?:contractor|company)[ ]to[ ](?:fund|pay|finance|bear)\b|\b(?:funded|financed|paid)[ ]by[ ](?:the[ ])?(?:contractor|company)\b|"
+                    r"\b(?:no|without|nor|any|gives?|allows?|grants?)\b[^.;]{0,20}\b(?:(?:added|additional|extra|further)[ ]time\b|more[ ]time\b(?![ ](?:to|than|for)\b))|\badds?[ ]no[ ](?:costs?|time)\b"
                     r"|\bno[ ]extensions?\b(?=\W*$|[ ]of[ ](?:the[ ])?(?:\w+[ ]){0,3}(?:time|dates?|schedule|completion)\b|[ ](?:is|are|will[ ]be)[ ](?:due|given|granted|allowed)\b|[,;:])"
                     r"|\bnothing[ ](?:extra|additional|more|further)\b[^.;]{0,30}\b(?:due|paid|payable|owed)\b", re.IGNORECASE)  # fmt: skip
 #: A line that opens with the word itself ("Time impact: none"), where what follows gives or refuses something.
