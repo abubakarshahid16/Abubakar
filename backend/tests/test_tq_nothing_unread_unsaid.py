@@ -428,6 +428,7 @@ def test_no_mark_of_any_kind_tells_companys_choice(layout, choice):
 @pytest.mark.parametrize("layout", ["| {} {} |", "{} {}", "| {} (to be completed by the COMPANY Representative only) | {} |", "| {} (to be completed by the COMPANY Representative only) |  |\n| {} |  |"])
 @pytest.mark.parametrize("title", [
     "COMPANY Response", "COMPANY Evaluation", "COMPANY Decision", "Decision", "COMPANY Evaluation - to be completed by COMPANY Representative only",
+    "Final decision on this query by the COMPANY Representative", "This section is to be completed by the COMPANY Representative",
     "COMPANY EVALUATION OF THE CONFLICT FINDING AND FINAL RESOLUTION", "For COMPANY use only, to be filled in by the engineer in charge of it",
 ])
 def test_the_writer_gets_the_same_text_whichever_choice_is_ticked(layout, title):

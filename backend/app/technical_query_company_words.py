@@ -236,7 +236,7 @@ def _unmarked(pages: list[str]) -> list[str]:
             return False
         return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text)) or names_box(text)
 
-    paged, inside, choices, told = [page.splitlines() for page in pages], False, [], False
+    paged, inside, near, choices, told = [page.splitlines() for page in pages], False, False, [], False
     for lines in paged:
         for n, line in enumerate(lines):
             parts = [bare(cell) for cell in line.split("|")]
@@ -248,8 +248,11 @@ def _unmarked(pages: list[str]) -> list[str]:
                 elif ours(part):
                     inside = True
                     break
+            boxed = bool(MARK.search(line) or "\u2610" in line)
+            # any line that names COMPANY, however long, speaks for the boxes in it and straight under it
+            near = any("?" not in head and re.search(r"\bcompany\b", head, re.IGNORECASE) for head in heads) or (near and boxed)
             verdict = _VERDICT.search(line) and (STRUCK not in line or len(line.split()) <= 12)  # crossed-out words of a sentence are no choice
-            if (inside or verdict) and (MARK.search(line) or "\u2610" in line):
+            if boxed and (inside or near or verdict):
                 choices.append((lines, n, " | ".join(parts).strip()))
                 told = told or bool(MARK.search(line))
     if not told:
