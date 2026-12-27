@@ -527,19 +527,20 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     after, text = R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(text) or (eased := R.eased(decisions, after)):
+    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after)):
         return letter, [*R.notes(lines), *beside], sources, named  # the first letter stands, with every point open
     still = [*(f for f in R.faults(after) if f not in found), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
 
 
-def _written_whole(letter: str) -> bool:
+def _written_whole(letter: str, first: str) -> bool:
+    """The second writing is a whole reply: it has each part (evaluation, resolution, sources) that the first one had."""
     try:
-        parts_of(letter)
+        now, before = parts_of(letter), parts_of(first)
     except NotWritten:
         return False
-    return True
+    return all(any(line.strip() for line in now[k]) for k in ("evaluation", "resolution") if any(line.strip() for line in before[k])) and bool(sources_of(now["sources"]) or not sources_of(before["sources"]))
 
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:

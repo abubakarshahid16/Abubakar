@@ -28,6 +28,8 @@ STEP = "tq-second-reader"
 SECONDS = 10 * 60.0
 #: The sources of the second reader's points get numbers from here on, away from the writer's own.
 FIRST_SOURCE = 900
+#: Brackets that begin no list, tried before the look for lists ends (a letter has a few dozen source marks).
+TRIES = 500
 #: The most objections kept, and the longest text of one field shown.
 MOST, CHARS = 6, 400
 
@@ -74,6 +76,7 @@ _EFFECT = {"unsafe": "may be unsafe", "gives away": "may give something away", "
 _ASKS = {"less": 0, "same": 1, "more": 2}
 _ID = re.compile(r"\b[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}\b", re.IGNORECASE)
 _LIST_HEAD = re.compile(r"^[ \t#*_]{0,8}decisions(?: \((?:a )?json(?: list)?\))?[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
+_SOURCES_HEAD = re.compile(r"^[ \t#*_]{0,8}sources[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
 _LETTER_HEAD = re.compile(r"^[ \t#*_]{0,8}company evaluation[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
 
 
@@ -83,42 +86,56 @@ def enabled() -> bool:
 
 def _plain(value: Any) -> str:
     """One field as part of a note: one line, no source mark of the session, no document id and no quotation marks (a note is no quote of a page)."""
-    text = re.sub(r"\[[^\[\]]{0,40}\bS\d{1,3}\b[^\[\]]{0,40}\]|[\"\u201c\u201d*_`]", "", value if isinstance(value, str) else "")
+    text = re.sub(r"\[[^\[\]]{0,40}\bS\d{1,3}\b[^\[\]]{0,40}\]|[\"\u201c\u201d*_`]", "", value.encode("utf-8", "replace").decode() if isinstance(value, str) else "")
     text = " ".join(_ID.sub("", text).split()).rstrip(" .;,")
     return text if len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
 
 
 def _lists(text: str) -> list[tuple[list, int, int]]:
     """Every JSON list standing in the text, with its place; a list inside another is not named again."""
-    out, end = [], 0
+    out, end, failed = [], 0, 0
     for at in (m.start() for m in re.finditer(r"\[", text)):
-        if at < end:
+        if at < end or failed == TRIES:
             continue
         try:
             found, end = json.JSONDecoder().raw_decode(text, at)
         except (ValueError, RecursionError):
+            failed += 1
             continue
         out.append((found, at, end))
     return out
 
 
 def _without(text: str, at: int, end: int) -> str:
-    """The text without the list that stands there, its code fence and its heading; every other word stays."""
-    before = _LIST_HEAD.sub("", re.sub(r"```[a-z]*[ \t]*\n?[ \t]*$", "", text[:at]))
+    """The text without the list that stands there and its code fence; every word before it keeps its place."""
+    before = re.sub(r"```[a-z]*[ \t]*\n?[ \t]*$", "", text[:at])
     return before + re.sub(r"^[ \t]*\n?[ \t]*```", "", text[end:])
+
+
+def _broken(text: str, stop: int) -> tuple[int, int] | None:
+    """The place of a list of readings that is no JSON: from its "[{" to the last "}]" before the sources."""
+    word = re.compile(r"[\"\u201c]readings[\"\u201d]\s*:").search(text, 0, stop)
+    start = re.compile(r"\[\s{0,20}\{").search(text, 0, word.start()) if word else None
+    ends = [m.end() for m in re.compile(r"\}\s{0,20},?\s{0,20}\]").finditer(text, word.end(), stop)] if start else []
+    return (start.start(), ends[-1]) if ends else None
 
 
 def split(text: str) -> tuple[list | None, str]:
     """(the list of decisions, wherever it stands; None when missing or unreadable, the reply without it). Words beside the list stay in the
     reply: before the letter they become a note (`technical_query_direct.parts_of`)."""
-    for found, at, end in _lists(text):
+    decisions: list = []
+    for found, at, end in reversed(_lists(text)):  # from the end, so that the places before stay right
         if any(isinstance(d, dict) and "readings" in d for d in found):
-            return found, _without(text, at, end)
+            decisions, text = [*found, *decisions], _without(text, at, end)
+    sources = _SOURCES_HEAD.search(text)
+    stop = sources.start() if sources else len(text)
+    if span := _broken(text, stop):  # a list nobody can read, beside a readable one or alone: said by `NO_LIST`
+        return None, _LIST_HEAD.sub("", _without(text, *span))
     letter = _LETTER_HEAD.search(text)
     head = _LIST_HEAD.search(text, 0, letter.start()) if letter else None
-    if head and (broken := re.compile(r"\[.*\]", re.DOTALL).search(text, head.end(), letter.start())):  # a list nobody can read: said by `NO_LIST`
-        return None, _without(text, *broken.span())
-    return None, text
+    if head and not decisions and (other := re.compile(r"\[.*\]", re.DOTALL).search(text, head.end(), letter.start())):
+        return None, _LIST_HEAD.sub("", _without(text, *other.span()))
+    return (decisions, _LIST_HEAD.sub("", text)) if decisions else (None, text)
 
 
 def faults(decisions: list | None) -> list[str]:
@@ -203,6 +220,8 @@ def eased(before: list | None, after: list | None) -> bool | None:
             unknown = True
         elif less > kept:
             return True
+        elif less == kept:
+            unknown = True
     return None if unknown else False
 
 
@@ -213,4 +232,4 @@ def notes(lines: list[str], again: bool = False) -> list[str]:
 
 def advice(line: str) -> str:
     """A point that would only ask less, as an ordinary note: the letter stays as it is."""
-    return f"- To consider, the letter was left as it is: {line}"
+    return f"- To consider, the letter was not changed for this: {line}"

@@ -162,7 +162,7 @@ def test_s7_the_way_back_is_one_session(library, monkeypatch):
 def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(library, on, more):
     run = sessions(full(choice()), json.dumps([point(better="Plan 11 is enough", **more)]))
     made = draft(*library, run)
-    assert len(run.seen) == 2 and "left as it is" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
+    assert len(run.seen) == 2 and "not changed for this" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
 
 
 def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
@@ -268,3 +268,33 @@ def test_s14_no_document_id_and_no_product_name_in_the_notes(library, on):
     o = R.objections(json.dumps([point(document_id=paper, why=f"see {paper} and {other}")]), lambda *a: False)[0][0]
     assert paper not in R.said(o) and other not in R.said(o)
     assert "claude" not in f"{R.NOT_READ}{R.CUT}{R.NO_LIST}{R.NOT_COMPARED}{R.said(o)}".lower()
+
+
+def test_s15_every_list_of_readings_is_compared(library, on):
+    two = f"Decisions\n{json.dumps([choice()])}\n{json.dumps([choice(id='D2', used=2)])}\n\n{letter([PLAN, TESTED])}"
+    decisions, rest = R.split(two)
+    assert [d["id"] for d in decisions] == ["D1", "D2"] and "readings" not in rest
+    assert held(draft(*library, sessions(two, "[]", None)))
+
+
+def test_s15_a_broken_list_in_the_letter_is_taken_out_and_held(library, on):
+    raw = json.dumps([choice()]).replace('"used"', '"us"ed"')
+    text = letter([PLAN, TESTED]).replace("Company evaluation\n", f"Company evaluation\n```json\n{raw}\n```\n", 1)
+    made = draft(*library, sessions(text, "[]"))
+    assert '"question"' not in made["result"]["answer"] and "Plan 53B is required" in made["result"]["answer"] and held(made)
+
+
+def test_s15_a_second_answer_without_its_parts_never_replaces_the_letter(library, on):
+    short = f"Decisions\n{json.dumps([choice()])}\n\nCompany evaluation\nUnchanged, see above."
+    made = draft(*library, sessions(full(choice()), json.dumps([point()]), short))
+    assert "Plan 53B is required" in made["result"]["answer"] and "Unchanged" not in made["result"]["answer"]
+
+
+def test_s15_a_letter_that_only_speaks_of_readings_is_not_cut():
+    text = letter([PLAN], evaluation='The meter "readings" [S1] are kept. {a} [S1]')
+    assert R.split(text) == (None, text)
+
+
+def test_s15_a_broken_character_never_reaches_the_store():
+    o = R.objections(json.dumps([point(why="x \ud800 y")]), lambda *a: False)[0][0]
+    R.said(o).encode("utf-8")
