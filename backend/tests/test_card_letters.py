@@ -85,7 +85,13 @@ def test_c2_the_contractors_letter_comes_first():
     ]  # what it names, not what it quotes too
     assert refs(["x1"], title="Answer about the fence") == []
     assert card_letters.of({"do": "Check our letter L-0033-31."}, [], ROWS) == [
-        {"letter": f"{OURS}33-31", "ref": "L-0033-31", "ours": True, "named": True}
+        {
+            "letter": f"{OURS}33-31",
+            "ref": "L-0033-31",
+            "ours": True,
+            "named": True,
+            "quoted": False,
+        }
     ]
     assert (
         refs(["d12"], title="Answer letter L-00099") == []
@@ -127,6 +133,47 @@ def test_c1_a_reply_of_the_contractor_that_is_not_held_hides_behind_no_quoted_le
         )
         == []
     )
+
+
+def test_c2_the_letter_it_quotes_comes_before_the_one_that_is_a_next_step():
+    words = {
+        "do": "Answer L-00074 first.",
+        "text": "Letter L-00012 says that the fence is late.",
+    }
+    assert refs(["d12"], **words) == ["L-00012", "L-00074"] and refs(
+        ["d74", "d12"], **words
+    ) == ["L-00074", "L-00012"]
+    only = {"do": words["do"]}
+    assert refs(["d12"], **only) == ["L-00012", "L-00074"] and refs([], **only) == [
+        "L-00074"
+    ]  # quoted, and named nowhere
+    about = card_letters.of(only, [{"document_id": "d12"}], ROWS)
+    assert (
+        card_letters.beside(
+            only | {"questions": [{"id": "q1", "ref": "TQ-9"}]}, {"evidence": []}, about
+        )
+        == set()
+    )
+    assert refs(["d12"], title="Read letter L-00074", **words) == [
+        "L-00074",
+        "L-00012",
+    ]  # the title says it
+
+
+def test_c2_the_other_copy_of_a_letter_is_the_same_letter():
+    rows = [_row(f"{THEIRS}00012", "in", "d12") | {"read_from": "copy"}]
+    assert card_letters.of({"do": "Answer L-00012."}, [{"document_id": "copy"}], rows)[
+        0
+    ]["quoted"]
+
+
+def test_the_one_waiting_longest_is_said_again_only_of_a_letter():
+    from app.assistant_today import _LONGEST
+
+    assert _LONGEST.search("the one waiting longest is L-00029.") and _LONGEST.search(
+        "The one waiting longest is letter ABC-L-00029."
+    )
+    assert not _LONGEST.search("the one waiting longest is CFC-9.")
 
 
 def test_c3_a_question_only_our_draft_connects_stands_beside():
@@ -211,7 +258,11 @@ def test_the_card_on_the_page_carries_its_letters(monkeypatch):
         "uncounted": [],
         "settled": [],
         "headline": "A gate is late. Accept nothing.",
-        "decide": {"what": "Refuse the claim", "then": "Answer the letter, accept nothing"},
+        "decide": {
+            "why": "Most at risk: L-1; the one waiting longest is L-2.",
+            "what": "Refuse the claim",
+            "then": "Answer the letter, accept nothing",
+        },
         "against": "",
         "limits": "",
     }
@@ -232,6 +283,9 @@ def test_the_card_on_the_page_carries_its_letters(monkeypatch):
     assert (
         got["cards"][0]["title"].endswith("accept nothing yet")
         and got["decide"]["what"] == "Check whether to refuse the claim"
+        and got["decide"]["why"].endswith(
+            "the letter on contract or money that waits longest is L-2."
+        )
         and got["decide"]["then"].endswith("accept nothing yet")
         and got["headline"] == "A gate is late. Accept nothing yet."
     )

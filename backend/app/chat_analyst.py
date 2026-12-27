@@ -510,16 +510,21 @@ class Letters(NamedTuple):
     waiting: tuple[tuple[str, int, bool], ...] = ()
 
 
+#: a text of the app that nobody sent is told as such: a card asked for a reply that was already written (live, 27 Dec 2026)
+_APP_WROTE = {"written": "the app has written a reply, not approved and not sent", "approved": "the app has written a reply, approved, sending not recorded"}
+
+
 def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str], reader) -> Letters:
     """The letters as the Letters page lists them. Without it an answer about the project missed our own newer replies (the owner's question of
     25 Dec 2026). A letter whose file may not go out, or is no paper of the library, stands there with its number and standing alone."""
-    from . import letters
+    from . import letter_reply, letters
     from .access import AccessScope
 
     scope = AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     try:
         rows = letters.overview(scope, inbox.today())["rows"]
         shown = rows[:LETTERS_MOST]
+        drafts = letter_reply.states(shown) if is_admin else {}  # what the app itself wrote is an administrator's to see
         may_go = frozenset(reader._may_go({d for r in shown for d in (r["document_id"], r["read_from"]) if d}))
         lines, own, may_say = [], {}, set()
         for r in shown:
@@ -532,6 +537,7 @@ def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attac
             parts = [ref, "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", dated or "", _cut(r["subject"] or "", 140) if open_ else "", r["state"] or "",
                      f"answer due {due}" if due else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
                      "answered by " + ", ".join(f"{x['reference']}{' (' + x['step'] + ')' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
+                     _APP_WROTE.get(drafts.get(r["letter"]) or "", "") if r["side"] != letters.OUT and r["state"] == letters.OPEN else "",  # a letter that was answered since needs no word of it
                      f"paper {paper}" if open_ and paper in may_go else "its paper is not in the library" if open_ else "its words may not be used here"]  # fmt: skip
             lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
             days = [date.fromisoformat(d) for d in (dated, due) if d]
@@ -688,7 +694,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     # the letters stand apart from `task` too: with a hundred of them almost any number would be "found" there
     about_letters = f"THE LETTERS, the newest first, as the Letters page lists them (a letter of ours that waits for a signature has NOT gone out; open a letter's paper before you say what it says; name the letter beside every date or number of days you take from here):\n{letters_.text}" if letters_.text else ""
     if letters_.waiting and letters_.waiting[0][1] and letters_.waiting[0][2]:
-        about_letters += f"\n\nTHE LETTER ON CONTRACT, MONEY OR CLAIMS THAT WAITS LONGEST: {letters_.waiting[0][0]}. The Letters page puts it first. When you put another letter first because more is at stake, say so in \"why\" beside the decision: \"most at risk: ...; the one waiting longest is {_short_letter(letters_.waiting[0][0])}\"."
+        about_letters += f"\n\nTHE LETTER ON CONTRACT, MONEY OR CLAIMS THAT WAITS LONGEST: {letters_.waiting[0][0]}. The Letters page puts it first. When you put another letter first because more is at stake, say so in \"why\" beside the decision: \"most at risk: ...; the letter on contract or money that waits longest is {_short_letter(letters_.waiting[0][0])}\". Never call it the one waiting longest of all letters."
     # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
     told_by_people = "\n\n".join(p for p in (
         f"{typed_in[0].strip()}\nWhere the answer rests on one of these, say that a person typed it into the app; no paper proves it." if typed_in[0] else "",
