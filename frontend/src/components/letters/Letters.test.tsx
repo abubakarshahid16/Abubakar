@@ -53,6 +53,16 @@ it("opens with the late ones when the Dashboard's late letters were pressed", as
   await waitFor(() => expect(seen).toHaveBeenCalledTimes(1)); // the page scrolls after the table is drawn: on a busy machine a moment later
 });
 
+it("opens the letter a Dashboard button asked for, in its own list; one that is not here is looked for by its number", async () => {
+  const { unmount } = render(<LettersList asked="XYZ-AB-PKG9-L-19" />);
+  await waitFor(() => expect((screen.getByRole("textbox", { name: "Find" }) as HTMLInputElement).value).toBe("XYZ-AB-PKG9-L-19"));
+  expect(screen.getByTestId("letters-all").getAttribute("aria-pressed")).toBe("true");
+  unmount();
+  render(<LettersList asked="99001-ABCDE-XYZ-L-20" />);
+  await waitFor(() => expect(screen.getByTestId("letters-written").getAttribute("aria-pressed")).toBe("true"));
+  expect(await screen.findByRole("heading", { name: "Matter 20" })).toBeTruthy();
+});
+
 it("loaded letters the app has still to read are said, not listed", async () => {
   api.list.mockImplementation(() => ok({ ...DATA, rows: [], counts: {}, hidden: 0, problems: {}, waiting: 3 }));
   render(<LettersList />);

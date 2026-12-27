@@ -187,6 +187,8 @@ class AssistantQueryRef(BaseModel):
     status: str | None = None
     #: what it is about, in words
     about: str | None = None
+    #: the card is about a letter, and nothing but a draft of ours connects this question with it
+    beside: bool = False
 
 
 class AssistantTodayPaper(BaseModel):
@@ -195,6 +197,15 @@ class AssistantTodayPaper(BaseModel):
     page: int | None = None
     #: the words found on that page, which it is opened at
     quote: str | None = None
+
+
+class AssistantTodayLetter(BaseModel):
+    letter: str
+    #: its short number as it is written: "L-00012", ours "L-0009-31"
+    ref: str
+    ours: bool = False
+    #: False: its words name it nowhere, it is only quoted
+    named: bool = True
 
 
 class AssistantTodayCard(BaseModel):
@@ -217,6 +228,8 @@ class AssistantTodayCard(BaseModel):
     sum: str | None = None
     #: the pages its quoted words were found on
     papers: list[AssistantTodayPaper] = []
+    #: the letters it is about, the contractor's first (`card_letters`)
+    letters: list[AssistantTodayLetter] = []
     #: the questions it speaks of that KJO has answered already
     answered: list[str] = []
 
