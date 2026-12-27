@@ -2,8 +2,8 @@
 public news (`project_news`) and has the Dashboard's two readings made again (`assistant_today`: what to decide today, then money and risk), one
 after the other, in the name of the administrator who had the last one made, with that person's rights and the same checks as a press.
 
-It keeps Claude's use low: a reading is made again only when a contractor question or a paper came in or changed since the last one, or when that is
-older than `STALE` days; else the page says that nothing changed. A computer that slept at seven does it when it wakes. What fails is tried
+It keeps Claude's use low: a reading is made again only when a contractor question or a paper came in or changed since the last one, when the day
+it wants its step done by is over (`_day_passed`), or when it is older than `STALE` days; else the page says that nothing changed. A computer that slept at seven does it when it wakes. What fails is tried
 `TRIES` times that day, an hour apart, is said on the page, and leaves the last good reading with its own time."""
 
 from __future__ import annotations
