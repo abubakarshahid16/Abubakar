@@ -14,7 +14,7 @@ import threading
 
 import pytest
 
-from app import claude_session, technical_query_auto
+from app import claude_session, technical_query_auto, technical_query_direct
 from app import technical_query_sheet as T
 from app.config import settings
 from tests.test_tq_direct import draft
@@ -73,7 +73,7 @@ def test_t1_the_writer_decides_from_a_checked_sheet(library, on):
     assert any("40 s" in line for line in made["unresolved"])  # the two halves count once, side by side
 
 
-@pytest.mark.parametrize("part", [{"asked": None}, {"asked": []}, {"asked": "I cannot say"}, {"rules": None}, {"rules": ("odd",)}])
+@pytest.mark.parametrize("part", [{"asked": None}, {"asked": []}, {"asked": "I cannot say"}, {"rules": None, "changes": None}, {"rules": ("odd",), "changes": None}])
 def test_t2_no_sheet_costs_no_reply(library, on, part):
     run, made = play(library, [full(choice())], **part)
     writer = next(s for s in run.seen if s["step"] == "tq-direct")
@@ -82,8 +82,10 @@ def test_t2_no_sheet_costs_no_reply(library, on, part):
 
 
 def test_t2_a_missing_half_is_a_gap(library, on):
-    run, _made = play(library, [full(choice(**ALL))], changes=None)
-    assert "Q1: nobody has said whether a later paper" in next(s for s in run.seen if s["step"] == "tq-direct")["task"]
+    run, made = play(library, [full(choice(**ALL))], changes=None)
+    assert "Q1: nobody has said whether a later paper" in next(s for s in run.seen if s["step"] == "tq-direct")["task"] and T.HALF in made["unresolved"]
+    run, made = play(library, [full(choice(**ALL))], rules=None)
+    assert "Q1: no governing rule was found." in next(s for s in run.seen if s["step"] == "tq-direct")["task"] and T.HALF in made["unresolved"]
 
 
 def test_t2_a_fault_in_the_sheet_costs_no_reply(library, on, monkeypatch):
@@ -152,7 +154,8 @@ def test_t3_too_many_questions_make_no_sheet(library, on):
 
 
 @pytest.mark.parametrize("way", [
-    {"for": ["Q1"]}, {"for": "q1"}, {"for": "Q1, Q2"}, {"items": {"r1a": True}}, {"items": [{"R1a": "covered"}]}, {"items": [{"id": "R1a", "does": "named"}]}, {"rules": {"r1": "used here"}},
+    {"for": ["Q1"]}, {"for": "q1"}, {"for": "Q1, Q2"}, {"items": {"r1a": True}}, {"items": [{"R1a": "covered"}]}, {"items": [{"id": "R1a", "does": "named"}]}, {"rules": {"r1": "used here"}}, {"items": ["R1a: named"]}, {"items": {}, "rules": {"R1": "superseded by C1"}}, {"items": {"R1a, R1b": "covered"}},
+    {"for": "D1", "no_request": ["Q1"], "asked": "hazard"},
 ])  # fmt: skip
 def test_t4_a_good_list_written_another_way_is_accounted(way):
     assert T.unaccounted(T.checked(ASKED, [RULE], [CHANGE, COST], there), [choice(**{**ALL, **way})]) == []
@@ -179,3 +182,24 @@ def test_t5_the_switch_off_is_the_way_before(library, on, monkeypatch):
     monkeypatch.setattr(settings, "technical_query_sheet_enabled", False)
     run, _made = play(library, [full(choice())])
     assert [s["step"] for s in run.seen] == ["tq-direct", "tq-second-reader"]
+
+
+def test_t4_used_in_one_decision_counts_whatever_another_says():
+    sheet = T.checked(ASKED, [RULE], [CHANGE, COST], there)
+    lists = [choice(**{**ALL, "items": {}}), choice(id="D2", **{**ALL, "items": {}, "rules": {"R1": "does not apply"}})]
+    assert len(T.unaccounted(sheet, lists)) == len(T.unaccounted(sheet, lists[::-1])) == 1
+
+
+def test_t3_an_entry_that_shows_a_page_never_counts_as_nothing_found():
+    hazard = {**CHANGE, "kind": "hazard", "effect": "none", "says": "the pressure is above the design value"}
+    sheet = T.checked(ASKED, [{**RULE, "requires": None, "clause": 7.2}], [hazard, {**COST, "kind": "cost"}], there)
+    assert "above the design value" in T.shown(sheet) and "clause 7.2" in T.shown(sheet) and sheet["gaps"] == ["R1: it does not say what it requires."]
+    assert "C1, " in " ".join(T.unaccounted(sheet, [choice(**{**ALL, "changes": {}})]))
+
+
+def test_t5_every_paper_of_the_sheet_is_named_with_the_reply(library, on, monkeypatch):
+    named = []
+    real = technical_query_direct.written
+    monkeypatch.setattr(technical_query_direct, "written", lambda *a, **kw: named.append(real(*a, **kw)) or named[-1])
+    play(library, [full(choice(**ALL))])
+    assert "spec" in named[0]["named"]

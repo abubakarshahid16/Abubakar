@@ -24,7 +24,7 @@ from typing import Any
 
 from . import claude_host, claude_session, errors
 from .config import settings
-from .technical_query_second_reader import _lists
+from .technical_query_second_reader import _lists, _plain
 
 ASK_STEP, RULES_STEP, CHANGES_STEP = "tq-sheet-asked", "tq-sheet-rules", "tq-sheet-changes"
 #: The longest one part may take (seconds): the questions, and each half of the sheet.
@@ -48,6 +48,8 @@ Every "quote" is copied word for word from the page you name, one unbroken passa
 RULES = """You prepare a decision of COMPANY's senior engineer on a contractor's query. You collect the rules that govern it. You do NOT decide and you recommend nothing.
 
 For each question find the paper that governs it (contract, specification, standard, design paper) and read the whole section the rule stands in: its scope, the definitions it uses, its lists and tables, its exemptions, and the clauses it refers to. Where more than one paper, or more than one reading of the same words, speaks to the question, each is an entry of its own, the one that asks more and the one that asks less; at most four for one question. Last, search once for the number of each paper and clause you rest on among later contract papers and bid answers, and put what you find under "changed_by".
+
+Each paper and clause the query cites, and each one listed under "cited", is one of your entries too, also when it governs nothing: open it and say under "requires" what it really says, and under "covers" when it is about something else, or "not found". When the point turns on a time limit, a notice or data that is missing, collect the clause that sets the limit or the project's own way of getting the data.
 """ + _HOW + """[{"question": "Q1", "paper": "title and number printed on the paper", "document_id": "...", "page": 12, "clause": "7.1.9", "quote": "...", "requires": "what it requires here, with the value and what it is measured from", "covers": "which items, services, places, stages or parties the rule covers, and whether this case is one of them", "covers_page": 11, "covers_quote": "the words that fix what it covers", "stands": "contract, specification, standard, design paper, drawing or preliminary paper; and whether it fixes the value or leaves it to a party to work out", "with": "applies together with the others, or: another reading of the same words", "exemption": "an exemption or condition that may fit this case, with clause and page", "changed_by": "a later paper or bid answer that names this clause, with its page", "items": [{"needs": "one mandatory item of the section that applies to this case", "page": 12, "quote": "..."}]}]
 
 "items" holds each separate mandatory thing the section asks for this case (a value, a protection, a proof, an approval, a step before another): go through the section line by line and leave out only what clearly does not apply to this case. A question for which no paper held gives a rule gets one entry with "requires": "not found" and, under "covers", what you searched for."""
@@ -58,22 +60,23 @@ For each question, and for each item, service, building, unit, value and paper i
 - later contract papers (addenda, design notes, amendments, later revisions) that remove, replace, add or change it; where something takes its place, give the mandatory things that then apply under "items";
 - COMPANY's written bid answers on the same item or the same subject, also in other words, and for the reason behind the requirement;
 - project letters of both sides that give notice, instruct or reserve rights on it; other queries that deal with it;
-- which edition of a standard counts for it, by the contract's own words;
+- which edition of a standard counts for the contractor's work, by the newest revision of the contract's own date rule, the scope of work and the bid answers read together, and what the deciding clause says in that edition;
+- the order of steps the contract sets for it: what must be agreed or approved before what;
 - drawings and data sheets that show the item otherwise than the text;
 - a hazard: a value of the query above the design value on its data sheet, or a safety rule that touches the item;
-- always, for each question, one entry "cost and time": the page that shows who bears it (the scope, the design duty, a stricter requirement already in the contract, a bid answer, or a clause whose condition for a change is met), or "effect": "none" with what you searched.
+- always an entry "cost and time" for each question (one entry may name several questions): the page that shows who bears it (the scope, the design duty, a stricter requirement already in the contract, a bid answer, or a clause whose condition for a change is met), or "effect": "none" with what you searched.
 """ + _HOW + """[{"question": "Q1", "kind": "later paper", "paper": "title and number, with its date or revision", "document_id": "...", "page": 3, "clause": "", "quote": "...", "says": "what it says on this very item", "effect": "removes", "items": [{"needs": "...", "page": 3, "quote": "..."}]}]
 
-"kind" is one of: "later paper", "bid answer", "letter", "other query", "edition", "drawing", "hazard", "cost and time". "effect" is one of: "removes", "replaces", "adds", "changes", "confirms", "settles", "contradicts", "none". Leave out what does not touch the item. For each question where you found nothing but cost and time, one entry with "effect": "none" and, under "says", what you searched for."""
+"question" may name several ids. "kind" is one of: "later paper", "bid answer", "letter", "other query", "edition", "order of steps", "drawing", "hazard", "cost and time". "effect" is one of: "removes", "replaces", "adds", "changes", "confirms", "settles", "contradicts", "warns" (a hazard), "none". Leave out what does not touch the item. For each question where you found nothing but cost and time, one entry with "effect": "none" and, under "says", what you searched for."""
 
 #: Before the writer's standing instructions.
-FIRST = """THE SEARCHING IS DONE. Two colleagues have searched and opened the papers for this query; what they found is THE SHEET at the end of the task. Where the instructions below tell you to search, open, look for or compare papers, THE SHEET is the result of it. Do such a step again only for a point THE SHEET names as a gap or that two of its entries contradict. Every rule below on deciding, on hazards and on the letter stays in force.
+FIRST = """THE SEARCHING IS DONE. Two colleagues have searched and opened the papers for this query; what they found is THE SHEET at the end of the task: the governing and the cited clauses, later papers, bid answers, letters, editions, hazards, and the ground on cost and time. Where the instructions below tell you to search, open or compare papers for these, THE SHEET is the result of it. Do it again only for a point THE SHEET names as a gap, that two of its entries contradict, or that the decision needs and THE SHEET does not hold. Every rule below on deciding, on hazards and on the letter stays in force.
 
 """
 
 WRITE = """THE SHEET. Two colleagues have collected, for each question of the query, the rules that govern it and what changes them; code looked for each quote on its page and says where it did not find it. They decided nothing and may be wrong. Decide from this sheet. A page whose quote the app found counts as opened: use it as a source with that quote and, where the sheet says "seen in a picture", with "picture": true. The letter does not fix a value that the sheet shows as preliminary or as left to a party to work out.
 
-Settle the questions listed under QUESTIONS and nothing else; a hazard or a safety condition, asked or not, is the one exception. When the query plainly asks something the list lacks, decide it too, with "for": "missed" and, under "asked_words", its words in the query. In the list "Decisions" each entry also has:
+Settle the questions listed under QUESTIONS and nothing else; a hazard or a safety condition, asked or not, is the one exception. When the query plainly asks something the list lacks, decide it too, with "for": "missed" and, under "asked_words", its words in the query. When a listed question is no request, only background, do not answer it: name it in one of the decisions under "no_request": ["Q3"]. In the list "Decisions" each entry also has:
 "for": the id of its question ("Q1"), several ids, "hazard" or "missed";
 "rules": a word on each rule of that question, {"R1": "used", "R2": "another reading, not followed: why"};
 "items": for each rule and change you use, what the letter does with each of its items, {"R1a": "named", "R1b": "covered", "R1c": "not needed: why"};
@@ -85,13 +88,18 @@ Settle the questions listed under QUESTIONS and nothing else; a hazard or a safe
 #: Added to the task of the second writing, whose own words let only a part of the list change.
 AGAIN = 'In the list of decisions "for", "rules", "items" and "changes" are completed or corrected too, for every point that asks for it.'
 #: What the second reader looks at beside the letter.
-SECOND = """WHAT TWO COLLEAGUES COLLECTED FOR THE REPLY (it may be wrong or incomplete; code looked for the quotes). In the list of decisions "items" says what the letter does with each item: compare each "named" and "covered" with the letter, and each "not needed" with its page.
+SECOND = """WHAT TWO COLLEAGUES COLLECTED FOR THE REPLY (it may be wrong or incomplete; code looked for the quotes). In the list of decisions "items" says what the letter does with each item: compare each "named" and "covered" with the letter, each "not needed" with its page, and each question under "no_request" with the query.
 """
 
 #: The openings of the lines code writes about a decision list that leaves something of the sheet out.
 NO_DECISION, NO_WORD, NOT_ASKED = "the letter gives no decision on this question: ", "the list of decisions does not say what the letter does with: ", "the letter settles something that is none of the questions listed. Point: "
 UNFOUND, PICTURE = " [the app did not find these words on that page: open it before you rest on it]", " [seen in a picture]"
+HALF = "One of the two AI sessions that collect rules and later papers for this reply did not finish. The AI that wrote the reply was told what is missing."
 NOT_MADE = "The sheet of rules and later papers could not be made for this reply: the AI read the papers for itself, in one go."
+
+
+#: The opening words with which the writer says that it does not follow a rule or a change; every other word asks for its items.
+_NOT_USED = re.compile(r"(not|no|none|n/a|another|other|does not|doesn't|superseded|replaced|removed|overtaken|deleted|outside)\b")
 
 
 def enabled() -> bool:
@@ -102,13 +110,19 @@ def _line(value: Any) -> str:
     """One field as one line, its own signs kept: a quote must stay the page's words, and an id has signs of its own."""
     if isinstance(value, (list, tuple)):
         value = ", ".join(x for x in value if isinstance(x, str))
+    value = str(value) if type(value) in (int, float) and abs(value) < 1e12 else value
     text = " ".join(value.encode("utf-8", "replace").decode().split()) if isinstance(value, str) else ""
     return text if len(text) <= CHARS else text[:CHARS].rsplit(" ", 1)[0] + " ..."
 
 
-def _entries(text: str, need: str) -> list[dict[str, Any]]:
-    """The entries of the lists a session gave back; one without the field `need` is no entry."""
-    return [dict(d) for found, _at, _end in _lists(text) for d in found if isinstance(d, dict) and _line(d.get(need))]
+def _entries(text: str, *any_of: str) -> list[dict[str, Any]]:
+    """The entries of the lists a session gave back; one with none of these fields is no entry."""
+    return [dict(d) for found, _at, _end in _lists(text) for d in found if isinstance(d, dict) and any(_line(d.get(k)) for k in any_of)]
+
+
+def _nothing(e: dict[str, Any], field: str, words: str) -> bool:
+    """The entry says that nothing was found; one that quotes a page found something, whatever its word."""
+    return bool(re.match(words, _line(e.get(field)).lower())) and not _line(e.get("quote"))
 
 
 def _ids(value: Any) -> list[str]:
@@ -126,19 +140,21 @@ def _found(entry: dict[str, Any], document_id: str, proven, page: str = "page", 
     return bool(at and isinstance(words, str) and proven(document_id, at, words, entry.get("picture") is True))
 
 
-def _numbered(entries: list[dict], letter: str, empty: Callable[[dict], bool], proven, gaps: list[str]) -> list[dict]:
+def _numbered(entries: list[dict], letter: str, field: str, nothing: str, proven, gaps: list[str]) -> list[dict]:
     if len(entries) > ENTRIES:
         gaps.append(f"{len(entries) - ENTRIES} more entries of the kind {letter} are not shown.")
     out = []
     for n, e in enumerate(entries[:ENTRIES], 1):
         document_id, listed = _line(e.get("document_id")), e.get("items")
-        e |= {"id": f"{letter}{n}", "for": _ids(e.get("question")), "document_id": document_id, "empty": empty(e), "found": _found(e, document_id, proven)}
+        e |= {"id": f"{letter}{n}", "for": _ids(e.get("question")), "document_id": document_id, "empty": _nothing(e, field, nothing), "found": _found(e, document_id, proven)}
         items = [i for i in (listed if isinstance(listed, list) else []) if isinstance(i, dict) and _line(i.get("needs"))]
         if len(items) > ITEMS:
             gaps.append(f"{e['id']}: {len(items) - ITEMS} more mandatory items are not shown.")
         e["items"] = [{"page": e.get("page"), **i, "id": f"{e['id']}{chr(97 + k)}", "found": _found({"page": e.get("page"), **i}, document_id, proven)} for k, i in enumerate(items[:ITEMS])]
         if not e["empty"] and not e["found"]:
             gaps.append(f"{e['id']}: its words were not found on the page named.")
+        if not _line(e.get(field)):
+            gaps.append(f"{e['id']}: it does not say what it {field}.")
         if not e["for"]:
             gaps.append(f"{e['id']}: it does not say to which question it belongs.")
         out.append(e)
@@ -150,8 +166,8 @@ def checked(questions: list[dict], rules: list[dict], changes: list[dict], prove
     is marked, and said among the gaps."""
     gaps: list[str] = []
     questions = [{**q, "id": f"Q{n}"} for n, q in enumerate(questions, 1)]
-    rules = _numbered(rules, "R", lambda e: _line(e.get("requires")).lower().strip(".") == "not found", proven, gaps)
-    changes = _numbered(changes, "C", lambda e: _line(e.get("effect")).lower() == "none", proven, gaps)
+    rules = _numbered(rules, "R", "requires", r"(not|nothing) found\b", proven, gaps)
+    changes = _numbered(changes, "C", "effect", r"none\b", proven, gaps)
     for r in rules:
         r["covered"] = _found(r, r["document_id"], proven, "covers_page", "covers_quote")
         if not r["empty"] and not r["covered"]:
@@ -162,9 +178,10 @@ def checked(questions: list[dict], rules: list[dict], changes: list[dict], prove
         if not any(q in r["for"] and not r["empty"] for r in rules):
             gaps.append(f"{q}: no governing rule was found.")
         mine = [c for c in changes if q in c["for"]]
-        if not [c for c in mine if _line(c.get("kind")).lower() != "cost and time"]:
+        cost = [c for c in mine if "cost" in _line(c.get("kind")).lower()]
+        if len(cost) == len(mine):
             gaps.append(f"{q}: nobody has said whether a later paper or a bid answer changes it.")
-        if not any("cost" in _line(c.get("kind")).lower() for c in mine):
+        if not cost:
             gaps.append(f"{q}: nobody has looked for the ground on who bears its cost and time.")
     return {"questions": questions, "rules": rules, "changes": changes, "gaps": gaps, "query": query}
 
@@ -189,8 +206,9 @@ def shown(sheet: dict[str, Any]) -> str:
 
     out = ["QUESTIONS"]
     for q in sheet["questions"]:
-        other = _line(q.get("elsewhere"))
-        out.append(f"{q['id']}: {_line(q.get('asks'))} (about: {_line(q.get('about')) or 'not said'})" + (f" Dealt with in: {other}. Then only name that query and what the contractor works to meanwhile." if other else ""))
+        cited, other = _line(q.get("cited")), _line(q.get("elsewhere"))
+        other = "" if re.fullmatch(r"(none|no|n/?a|not .*|-)\.?", other.lower()) else other
+        out.append(f"{q['id']}: {_line(q.get('asks'))} (about: {_line(q.get('about')) or 'not said'})" + (f" Cited: {cited}." if cited else "") + (f" The contractor says it is dealt with in: {other}. If an opened paper shows that, only name that query and what the contractor works to meanwhile." if other else ""))
     out += ["", "RULES"]
     for r in sheet["rules"]:
         if r["empty"]:
@@ -215,30 +233,39 @@ def unaccounted(sheet: dict[str, Any], decisions: list | None) -> list[str]:
     if not listed:
         return []
 
-    def words_on(field: str) -> dict[str, str]:
-        out = {}
+    def words_on(field: str) -> dict[str, list[str]]:
+        """What the decisions say on each id, in small letters: {"r1": ["used"]}; one key may name several ids."""
+        out: dict[str, list[str]] = {}
         for d in listed:
-            given = d.get(field)
-            pairs = given.items() if isinstance(given, dict) else [x for g in given if isinstance(g, dict) for x in ([(g["id"], g.get("does") or g.get("word") or "said")] if "id" in g else g.items())] if isinstance(given, list) else []
-            out |= {str(k).strip().lower(): _line(v) or ("said" if v is True else "") for k, v in pairs}
-        return {k: v for k, v in out.items() if v}
+            for g in given if isinstance(given := d.get(field), list) else [given]:
+                if isinstance(g, str):
+                    pairs = [g.partition(":")[::2]]
+                elif isinstance(g, dict):
+                    pairs = [(g["id"], g.get("does") or g.get("word") or "said")] if "id" in g else list(g.items())
+                else:
+                    pairs = []
+                for key, word in pairs:
+                    if word := _line(word).lower() or ("said" if word is True else ""):
+                        for one in re.findall(r"\b[rc]\d+[a-z]?\b", str(key).lower()):
+                            out.setdefault(one, []).append(word)
+        return out
 
-    answered = {q for d in listed for q in _ids(d.get("for"))}
-    out = [f"{NO_DECISION}{_line(q.get('asks'))}." for q in sheet["questions"] if q["id"] not in answered]
+    answered = {q for d in listed for field in ("for", "no_request") for q in _ids(d.get(field))}
+    out = [f"{NO_DECISION}{_plain(q.get('asks'))}." for q in sheet["questions"] if q["id"] not in answered]
     known = {q["id"] for q in sheet["questions"]}
     query = " ".join(re.findall(r"\w+", sheet["query"].casefold()))
     for d in listed:
         own, asked = _line(d.get("for")).lower(), " ".join(re.findall(r"\w+", _line(d.get("asked_words")).casefold()))
         missed = "missed" in own and len(asked.split()) >= 3 and asked in query
         if not (known & set(_ids(d.get("for"))) or "hazard" in own or _line(d.get("asked")).lower() == "hazard" or missed):
-            out.append(f"{NOT_ASKED}{_line(d.get('question')) or 'not named'}.")
+            out.append(f"{NOT_ASKED}{_plain(d.get('question')) or 'not named'}.")
     rules, changes, items = words_on("rules"), words_on("changes"), words_on("items")
     for entries, words in ((sheet["rules"], rules), (sheet["changes"], changes)):
         for e in (e for e in entries if not e["empty"]):
-            word, place = words.get(e["id"].lower()), f"({_line(e.get('paper'))}, page {_page(e.get('page')) or 'not given'})"
-            if word is None:
-                out.append(f"{NO_WORD}{e['id']}, {_line(e.get('requires') or e.get('says'))} {place}.")
-            elif not re.match(r"(not|no|another|other|does not)\b", word.lower()) and (left := [f"{i['id']}, {_line(i['needs'])}" for i in e["items"] if i["id"] not in {k.upper()[:-1] + k[-1:] for k in items}]):
+            said, place = words.get(e["id"].lower()), f"({_plain(e.get('paper'))}, page {_page(e.get('page')) or 'not given'})"
+            if said is None:
+                out.append(f"{NO_WORD}{e['id']}, {_plain(e.get('requires') or e.get('says'))} {place}.")
+            elif not all(_NOT_USED.match(w) for w in said) and (left := [f"{i['id']}, {_plain(i['needs'])}" for i in e["items"] if i["id"].lower() not in items]):
                 out.append(f"{NO_WORD}{'; '.join(left)} {place}.")
     return list(dict.fromkeys(out))
 
@@ -269,7 +296,7 @@ def made(matter: str, answers: str, reader: Callable[[], Any], proven, *, run, s
         halves = [pool.submit(half, RULES, task, reader(), RULES_STEP), pool.submit(half, CHANGES, "\n\n".join(p for p in (task, answers) if p), reader(), CHANGES_STEP)]
         rules, changes = (h.result() for h in halves)
     seconds = asked.seconds + max(rules.seconds, changes.seconds)
-    found = [_entries(a.text, need) if a.ended == claude_session.FINISHED else [] for a, need in ((rules, "requires"), (changes, "effect"))]
-    if stop.is_set() or not found[0]:
+    found = [_entries(a.text, *need) if a.ended == claude_session.FINISHED else [] for a, need in ((rules, ("requires", "paper", "covers")), (changes, ("effect", "says", "paper")))]
+    if stop.is_set() or not any(found):
         return None, seconds
-    return checked(questions, *found, proven, matter), seconds
+    return checked(questions, *found, proven, matter) | {"half": not all(found), "kept_back": rules.kept_back + changes.kept_back}, seconds
