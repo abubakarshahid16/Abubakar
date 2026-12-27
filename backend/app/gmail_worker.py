@@ -255,12 +255,12 @@ def _process_message(
     if item.get("id"):  # a file holding many query forms gives each form its own query; a fault never stops the import
         technical_query_files.split_query(item["id"])  # and so does an e-mail with one file per form
         technical_query_bundle.split_query(item["id"])
-    if not duplicate and not technical_query_files.closed(item.get("id")):
-        auto_prepare(item.get("id"), actor_user_id)
+    if not technical_query_files.closed(item.get("id")):  # a repeated import (a file could not be fetched the first time): only for a new e-mail
+        auto_prepare(item.get("id"), actor_user_id, repeated=duplicate)
     return {"query_id": item.get("id"), "duplicate": duplicate}
 
 
-def auto_prepare(query_id: str | None, actor_user_id: str | None) -> None:
+def auto_prepare(query_id: str | None, actor_user_id: str | None, repeated: bool = False) -> None:
     """A NEW query's evidence is prepared at once, in the background, one query at a time (the evidence job's one thread), with the mailbox
     owner's read scope, so an engineer opens a query that is already prepared (lead-4 and the planner, 26 Nov 2026). A query prepared
     already is prepared again only for an e-mail that came since (`technical_query_follow_up`); a fault here never stops the import (the engineer can still press "Prepare evidence")."""
@@ -271,7 +271,7 @@ def auto_prepare(query_id: str | None, actor_user_id: str | None) -> None:
     try:
         with connect() as conn:
             job = technical_query_jobs.latest(conn, query_id)
-            if job is not None and not technical_query_follow_up.came_after(conn, query_id, job["created_at"]):
+            if (job is None and repeated) or job is not None and not technical_query_follow_up.came_after(conn, query_id, job["created_at"]):
                 return
         scope = access.scope_for_user(actor_user_id)
         technical_query_jobs.enqueue(

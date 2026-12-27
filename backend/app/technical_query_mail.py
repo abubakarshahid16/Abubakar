@@ -310,6 +310,10 @@ def email_question(text: str | None, common: frozenset[str] = frozenset()) -> st
 LATER = "A later e-mail asks (where the two differ, the later one counts):"
 
 
+#: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
+QUOTED_LINE = 12
+
+
 def _with_later(question: str, messages: list[dict], first: dict) -> str:
     """The question with what later e-mails of the contractor ask (audit of 28 Dec 2026: only the first was read). A forward or an answer that
     only repeats what stands already adds nothing."""
@@ -321,10 +325,12 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
     parts, said = [question] if question else [], ""
     for m in messages:
         if m is not first and m.get("is_inbound", 1) and m.get("provider") != "library":
-            more = email_question(mail(m.get("body")), boilerplate(m.get("mailbox_id")))
-            new = [p for p in re.split(r"\n\s*\n", more) if plain(p) and plain(p) not in said]
-            if any(_asks(line) for p in new for line in p.splitlines()):
-                parts.append((f"{LATER}\n" if parts else "") + "\n\n".join(new))
+            # what it quotes is taken out first: a quoted "Question:" line, or its length, would hide the new question
+            own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
+            own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
+            more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
+            if more:
+                parts.append((f"{LATER}\n" if parts else "") + more)
         said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
 

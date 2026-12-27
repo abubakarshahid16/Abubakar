@@ -186,8 +186,22 @@ describe("the opened query: references, preview, editor", () => {
     fireEvent.change(box, { target: { value: "The square lid is accepted." } });
     api.createDraft.mockResolvedValue({ ok: true, data: { ...query, drafts: [...query.drafts, { ...query.drafts[0], id: "r2", version: 2 }] } });
     fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
-    expect(api.createDraft).toHaveBeenCalledWith("q1", "The square lid is accepted.");
+    expect(api.createDraft).toHaveBeenCalledWith("q1", "The square lid is accepted.", query.drafts[0].id);
     await waitFor(() => expect(box).not.toBeVisible());
+  });
+
+  it("a newer reply saved meanwhile is never covered unseen: the words stay in the box and the next press saves", async () => {
+    await open();
+    const box = screen.getByLabelText("Write the reply yourself") as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole("button", { name: "Edit the response" }));
+    fireEvent.change(box, { target: { value: "My words." } });
+    api.createDraft.mockResolvedValue({ ok: false, disconnected: false, error: { message: "A newer reply was saved while you were typing." } });
+    api.get.mockResolvedValue({ ok: true, data: { ...query, drafts: [...query.drafts, { ...query.drafts[0], id: "r9", version: 9 }] } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
+    expect(await screen.findByText(/A newer reply was saved/)).toBeInTheDocument();
+    expect(box.value).toBe("My words.");
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
+    await waitFor(() => expect(api.createDraft).toHaveBeenLastCalledWith("q1", "My words.", "r9"));
   });
 
   it("approving with no confirmed source is refused before anything is saved, and asks the server afresh each time", async () => {

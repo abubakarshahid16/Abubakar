@@ -164,6 +164,108 @@ def test_the_question_of_a_later_mail_is_asked_too():
     assert _shown("See the attached form.", first) == first
 
 
+def test_what_a_later_mail_quotes_never_hides_or_repeats_a_question():
+    first = "Question: Please confirm the pipe size of the long invented line.\n\n" + "\n\n".join(
+        f"Please also confirm the size of the invented line number {n} between the tank and the pump house of area {n}." for n in range(4))
+    quoted = "\n\nFrom: A Person\nSent: Monday\nTo: B\nSubject: Pipe\n\n" + first
+    asked = _shown(first, "Please confirm the valve type." + quoted)
+    assert asked.endswith(f"{LATER}\nPlease confirm the valve type.") and asked.count("area 3") == 1
+    assert LATER not in _shown(first, "Thank you, noted." + quoted)
+
+
+def test_a_mail_that_comes_while_the_job_waits_is_taken_in_whole(replied, monkeypatch):
+    job = J.enqueue(replied, {"old"}, *VISIBLE, start_thread=False)
+    told, waits = [], [True, False]
+
+    def running():
+        if waits[0]:  # the e-mail comes during the wait
+            J._set(job, state="queued")
+            assert J.enqueue(replied, {"old", "new"}, *VISIBLE, start_thread=False, follow_up=True) == job
+        return waits.pop(0)
+
+    monkeypatch.setattr(J, "_review_running", running)
+    monkeypatch.setattr(J._stop, "wait", lambda _s: None)
+    monkeypatch.setattr(J, "_prepare_and_draft", lambda _j, _q, caller, _p: told.append(caller))
+    J.run_job(job)
+    assert told[0]["allowed"] == ["new", "old"] and told[0]["follow_up"] is True
+
+
+def test_a_repeated_import_prepares_only_for_a_new_mail(replied, store, monkeypatch):  # noqa: F811
+    from app import gmail_worker
+
+    class Scope:
+        readable_with_attachments, user_id, is_admin, unrestricted = frozenset(), "u1", True, True
+
+    monkeypatch.setattr(gmail_worker.access, "scope_for_user", lambda _u: Scope)
+    gmail_worker.auto_prepare(replied, "u1", repeated=True)
+    assert len(_jobs(replied)) == 1
+    _come(2)
+    gmail_worker.auto_prepare(replied, "u1", repeated=True)
+    gmail_worker.auto_prepare(replied, "u1", repeated=True)
+    assert len(_jobs(replied)) == 2
+    with connect() as conn:
+        conn.execute(f"DELETE FROM {J.TABLE} WHERE query_id=?", (replied,))
+    gmail_worker.auto_prepare(replied, "u1", repeated=True)
+    assert _jobs(replied) == []  # an old e-mail read again prepares nothing
+
+
+def test_a_stopped_preparation_for_a_new_mail_is_done_once_more(replied, monkeypatch):
+    monkeypatch.setattr(D, "recover", lambda: 0)
+    job = J.enqueue(replied, set(), *VISIBLE, start_thread=False, follow_up=True)
+    states = []
+    for _ in range(2):
+        J._set(job, state="running")
+        J.recover_interrupted()
+        states.append(_jobs(replied)[-1]["state"])
+    assert states == ["queued", "failed"]
+
+
+@pytest.mark.parametrize("case", ["left", "changes", "mail", "waiting", "job", "wording"])
+def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied, case):
+    from app import technical_query_redraft as R
+
+    with connect() as conn:
+        draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (replied,)).fetchone()[0]
+        conn.execute("UPDATE query_drafts SET question='Which pipe?'")
+        conn.execute("UPDATE technical_queries SET status='drafting', proposed_question='Which pipe?' WHERE id=?", (replied,))
+        if case == "changes":
+            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) VALUES ('d1',?,?,'request_changes','2026-12-01T09:00:00Z')", (replied, draft))
+        if case == "waiting":
+            conn.execute("UPDATE technical_queries SET draft_note=? WHERE id=?", (D.WAITING_NOTE, replied))
+        if case == "wording":
+            conn.execute("UPDATE technical_queries SET edited_question='Which valve?' WHERE id=?", (replied,))
+    if case == "mail":
+        _come(2)
+        with connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (replied,))
+    if case == "job":
+        J.enqueue(replied, set(), *VISIBLE, start_thread=False)
+    R.left_drafting()
+    with connect() as conn:
+        status = conn.execute("SELECT status FROM technical_queries WHERE id=?", (replied,)).fetchone()[0]
+    assert status == {"left": "awaiting_review", "changes": "changes_requested"}.get(case, "drafting")
+
+
+def test_a_mail_with_another_full_number_never_joins_the_thread(store):  # noqa: F811
+    query = _come(1)
+    other = tq.import_message({**_mail(2), "subject": f"{PRE}CFC-00912 Valve"}, "u1", False, True)[0]["id"]
+    assert other != query
+    assert tq.import_message({**_mail(3), "subject": "RE: the pipe"}, "u1", False, True)[0]["id"] == query  # no number: the thread says it
+
+
+def test_an_engineers_words_never_cover_a_newer_reply_unseen(replied):
+    seen = tq.get(replied, *VISIBLE)["drafts"][-1]["id"]
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (replied,))
+    tq.add_draft(replied, "Newer.", [], [], None, *VISIBLE, model="claude-invented")
+    with pytest.raises(ValueError, match="newer reply"):
+        tq.add_draft(replied, "Mine.", [], [], "u1", *VISIBLE, based_on=seen)
+    item = tq.get(replied, *VISIBLE)
+    assert [d["answer"] for d in item["drafts"]][-1] == "Newer."
+    saved = tq.add_draft(replied, "Mine.", [], [], "u1", *VISIBLE, based_on=item["drafts"][-1]["id"])
+    assert saved["drafts"][-1]["answer"] == "Mine."
+
+
 def _row(state: str, events=()) -> dict:
     return {"id": "q1", "drafts": [{"id": "d1", "citations_json": json.dumps([{"evidence_id": "e1", "label": "S1"}])}],
             "evidence": [{"id": "e1", "supersession_state": state}, {"id": "e2", "supersession_state": "superseded"}], "events": list(events)}  # fmt: skip

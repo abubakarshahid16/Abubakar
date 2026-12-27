@@ -100,8 +100,12 @@ def enqueue(
                 waiting["allowed"] = sorted(allowed_document_ids)
                 if follow_up:
                     waiting["follow_up"] = True
-                conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"]))
-            return active["id"]
+                kept = conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"])).rowcount
+                follow_up = follow_up and not kept  # it began this moment, without the new e-mail: another one follows it
+            else:
+                follow_up = False
+            if not follow_up:
+                return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()
         caller = {
             "allowed": sorted(allowed_document_ids),
@@ -254,15 +258,16 @@ def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
     with connect() as conn:
         create_table(conn)
         row = conn.execute(
-            f"SELECT query_id,caller_json FROM {TABLE} WHERE id=?", (job_id,)
+            f"SELECT query_id FROM {TABLE} WHERE id=?", (job_id,)
         ).fetchone()
     if row is None:
         return
-    caller = json.loads(row["caller_json"])
     while wait_for_review and _review_running() and not _stop.is_set():
         _set(job_id, state="queued", label=WAITING_WORDS)
         _stop.wait(5)
     _set(job_id, state="running", label="starting", started_at=technical_queries.now())
+    with connect() as conn:  # read once it runs: until then a new e-mail may have changed what it is asked for (`enqueue`)
+        caller = json.loads(conn.execute(f"SELECT caller_json FROM {TABLE} WHERE id=?", (job_id,)).fetchone()[0])
 
     def progress(done: int, total: int, label: str) -> None:
         _set(job_id, progress_done=done, progress_total=total, label=label)
@@ -454,6 +459,11 @@ def recover_interrupted() -> int:
     """At server start: a job left `running` by a stopped server is marked failed (and said so); queued jobs are picked up again."""
     with connect() as conn:
         create_table(conn)
+        for row in conn.execute(f"SELECT id, caller_json FROM {TABLE} WHERE state='running'").fetchall():
+            caller = json.loads(row["caller_json"])
+            if caller.get("follow_up"):  # done once more, else an earlier preparation would hide that the new e-mail is not taken in
+                if not caller.get("follow_up_again"):
+                    conn.execute(f"UPDATE {TABLE} SET state='queued',label='queued',caller_json=? WHERE id=?", (json.dumps({**caller, "follow_up_again": True}), row["id"]))
         changed = conn.execute(
             f"UPDATE {TABLE} SET state='failed',error=?,label='stopped',updated_at=? WHERE state='running'",
             (INTERRUPTED_WORDS, technical_queries.now()),
@@ -463,6 +473,9 @@ def recover_interrupted() -> int:
     )
 
     technical_query_app_draft.recover()
+    from . import technical_query_redraft
+
+    technical_query_redraft.left_drafting()
     return int(changed or 0)
 
 

@@ -133,7 +133,8 @@ def enqueue(query_id: str, caller: dict) -> None:
     )
 
     with _lock:
-        _pending[str(query_id)] = dict(caller)
+        if not (caller.get("follow_up") and str(query_id) in _pending):  # a person's waiting press reads the new e-mail too, with their own rights
+            _pending[str(query_id)] = dict(caller)
         _threads[:] = [t for t in _threads if t.is_alive()]
         if len(_threads) < min(AT_ONCE, len(_pending) + len(_writing)):
             _threads.append(threading.Thread(target=_loop, name=f"tq-app-draft-{len(_threads) + 1}", daemon=True))

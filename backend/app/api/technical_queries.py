@@ -256,6 +256,8 @@ class DraftIn(BaseModel):
     answer: str = Field(min_length=1, max_length=100_000)
     assumptions: list[str] = Field(default_factory=list, max_length=100)
     unresolved: list[str] = Field(default_factory=list, max_length=100)
+    #: The reply the engineer had before them; "" when there was none yet; left out: not compared.
+    based_on: str | None = Field(default=None, max_length=100)
 
 
 class CheckedIn(BaseModel):
@@ -1492,6 +1494,7 @@ def create_query_draft(
             body.unresolved,
             scope.user_id,
             *_visible(scope),
+            based_on=body.based_on,
         )
     except ValueError as exc:
         raise _refuse(409, str(exc)) from exc
