@@ -348,3 +348,9 @@ def test_s17_a_true_point_nobody_asked_about_is_only_a_note(library, on, effect)
 def test_s17_an_unsafe_point_or_one_on_the_query_still_goes_back_and_holds(library, on, more):
     run = sessions(full(choice()), json.dumps([point(**more)]), full(choice()))
     assert held(draft(*library, run)) and len(run.seen) == 3
+
+
+@pytest.mark.parametrize("effect", ["unsafe", "Unsafe.", ["unsafe"], "unsafe, incomplete", "may be unsafe", "hazard", "", None])
+def test_s17_beside_the_question_an_odd_or_missing_effect_holds(library, on, effect):
+    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect)]), full(choice()))
+    assert held(draft(*library, run))
