@@ -347,8 +347,8 @@ def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | N
     from . import docx_unread, stored_paths
     from .db import connect
 
-    def squash(text: str) -> str:
-        return " ".join(text.split()).casefold()
+    def squash(text: str) -> str:  # without what only one of the two readings of the file shows: boxes, powers, the note on crossed-out words
+        return " ".join(re.sub(r"\[crossed out: |[\]^\u2610-\u2612]", " ", text).split()).casefold()
 
     said = squash(C.own_reply(pages)[0])
     titles = {squash(page.splitlines()[n]) for page, found in zip(pages, _titles(pages), strict=True) for n in found}

@@ -91,7 +91,7 @@ export interface TechnicalQuery {
   extracted_question_main?: string | null;
   extracted_question_folded?: string | null;
   email_question_note?: string | null;
-  messages?: Array<{ id: string; is_inbound?: number | boolean; internal_review?: boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
+  messages?: Array<{ id: string; is_inbound?: number | boolean; internal_review?: boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; picture_not_read?: boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
   /** What a Claude draft may use, by the draft route's own rule (kept, current revision, not an attached file, readable): the contracts
    *  the engineer may tick, the held standards that go with them, and kept documents still waiting for their revision to be confirmed. */
   claude_documents?: { contracts: Array<{ document_id: string; name: string }>; standards: Array<{ document_id: string; name: string }>; waiting_revision: number } | null;
@@ -445,7 +445,7 @@ export const technicalQueriesApi = {
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
 };
 
-type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; document_id: string | null; parse_status: string; scan_status: string; scan_detail?: string | null };
+type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; picture_not_read?: boolean; document_id: string | null; parse_status: string; scan_status: string; scan_detail?: string | null };
 
 /** A picture shown inside the mail body (a signature logo): counted apart, never an attachment to read. */
 export const isInlinePicture = (a: { inline_picture?: number | boolean }) => a.inline_picture === 1 || a.inline_picture === true;
@@ -477,12 +477,16 @@ export function notReadWhy(a: QueryAttachment): string | null {
 export function attachmentsRead(messages: Array<{ attachments: QueryAttachment[] }> | undefined): { line: string; notRead: Array<{ filename: string; why: string }> } | null {
   const every = (messages ?? []).flatMap((m) => m.attachments);
   const all = every.filter((a) => !isInlinePicture(a) && a.scan_status !== "zip_opened"); // an opened zip is its files, counted one by one
-  const pictures = every.filter(isInlinePicture).length;
+  const sketches = every.filter((a) => isInlinePicture(a) && a.picture_not_read); // no other query's mail holds them: they may belong to the question
+  const pictures = every.filter(isInlinePicture).length - sketches.length;
   if (!every.length) return null;
   const notRead = all.flatMap((a) => { const why = notReadWhy(a); return why ? [{ filename: a.filename, why }] : []; });
-  const read = all.length ? `${all.length - notRead.length} of ${all.length} attachment${all.length === 1 ? "" : "s"} read` : "No attachments";
+  const unreadFiles = notRead.length;
+  notRead.push(...sketches.map((a) => ({ filename: a.filename, why: "picture in the e-mail itself, not read" })));
+  const read = all.length ? `${all.length - unreadFiles} of ${all.length} attachment${all.length === 1 ? "" : "s"} read` : "No attachments";
   const signs = pictures ? `; ${pictures} signature picture${pictures === 1 ? "" : "s"}, not attachments` : "";
-  return { line: `${read}${signs}`, notRead };
+  const drawn = sketches.length ? `; ${sketches.length} picture${sketches.length === 1 ? "" : "s"} in the e-mail itself, not read` : "";
+  return { line: `${read}${drawn}${signs}`, notRead };
 }
 
 /** More than this many people on a mail's To and Cc are folded to one line, "To/Cc: 43 people" (lead-4, 26 Nov 2026). */

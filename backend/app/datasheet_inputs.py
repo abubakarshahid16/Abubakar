@@ -46,6 +46,8 @@ from functools import lru_cache
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import docx_signs
+
 log = logging.getLogger(__name__)
 
 SOURCE_PDF_TEXT = "pdf_text"
@@ -383,9 +385,17 @@ def refuse_doctype(zf: zipfile.ZipFile) -> None:
 def _run_text(elem: ET.Element) -> str:
     """A paragraph's text: w:t runs, w:tab as a cell break, w:br as a space."""
     parts: list[str] = []
+    run = elem
     for node in elem.iter():
-        if node.tag == _W + "t" and node.text:
-            parts.append(node.text)
+        if node.tag == _W + "r":
+            run = node
+        elif node.tag == _W + "t" and node.text:
+            said = docx_signs.letters(run, node.text)
+            parts.append(docx_signs.crossed_out(said) if docx_signs.struck(run) else docx_signs.raised(run, said, "".join(parts[-2:])))
+        elif node.tag == _W + "sym":
+            parts.append(docx_signs.sign(node))
+        elif node.tag == _W + "fldChar":
+            parts.append(docx_signs.tick_box(node))
         elif node.tag == _W + "tab":
             parts.append("\t")
         elif node.tag in (_W + "br", _W + "cr") and node.get(_W + "type") != "page":
@@ -408,10 +418,10 @@ def _table_rows(tbl: ET.Element, notes: list[str]) -> list[tuple[str, ...]]:
     """
     rows: list[tuple[str, ...]] = []
     above: dict[int, str] = {}
-    for tr in tbl.findall(_W + "tr"):
+    for tr in docx_signs.rows(tbl):
         cells: list[str] = []
         grid_col = 0
-        for tc in tr.findall(_W + "tc"):
+        for tc in docx_signs.cells(tr):
             props = tc.find(_W + "tcPr")
             span = 1
             vmerge = None

@@ -17,6 +17,7 @@ from typing import Any, Sequence
 
 from . import document_copies
 from . import technical_query_direction as _direction
+from . import technical_query_unread
 from .db import connect
 from .number_pictures import without
 
@@ -1282,6 +1283,10 @@ def get(
                 "SELECT * FROM query_events WHERE query_id=? ORDER BY id", (query_id,)
             )
         ]
+        result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in technical_query_unread.lines(conn, result)]
+        in_mail = set(technical_query_unread.sketches(conn, query_id))
+        for attachment in (a for m in result["messages"] for a in m["attachments"]):
+            attachment["picture_not_read"] = bool(attachment.get("inline_picture")) and attachment["filename"] in in_mail
         from . import technical_query_refs
 
         # another query the request NAMES (a CFC / TQ number), looked up with the caller's own visibility (technical_query_refs)
@@ -1777,6 +1782,7 @@ def prepare_evidence(
         raise ValueError("evidence cannot be prepared in the current query state")
     with connect() as conn:
         invalidate_attachment_evidence(conn, query_id)
+        technical_query_unread.read_by_code(conn, query_id)  # the words of text boxes and notes: before the reply, not after it
     from .technical_query_mail import shown_question
 
     # the attachments of EVERY mail the contractor sent, oldest first, each paper once (lead-4, 26 Nov 2026: a paper sent with a later
@@ -1829,16 +1835,19 @@ def prepare_evidence(
                 or attachment.get("scan_status") == "static_check_flagged"
             ):
                 continue
+            page_rows = _source_pages(conn, document_id, 1, ATTACHMENT_PAGES_READ)
             total = conn.execute("SELECT page_count FROM documents WHERE id=?", (document_id,)).fetchone()
             total_pages = int((total["page_count"] if total else 0) or 0)
             read_to = min(ATTACHMENT_PAGES_READ, total_pages or ATTACHMENT_PAGES_READ)
+            blank = [int(page["page_no"]) for page in page_rows if not _page_text(page).strip()]
             reading.append(
                 {
                     "filename": attachment["filename"],
-                    "pages_read": read_to,
+                    "pages_read": read_to - len(blank),
                     "page_count": total_pages or None,
                     "line": f"{attachment['filename']}: pages 1 to {read_to}"
-                    + (f" of {total_pages} read" if total_pages else " read")
+                    + (f" of {total_pages}" if total_pages else "")
+                    + (f", but no word could be read on {technical_query_unread.pages(blank)}: empty, or a scan not read" if blank else " read")
                     + (
                         f"; pages {read_to + 1} to {total_pages} were not read: " + NOT_READ_WHY.format(n=ATTACHMENT_PAGES_READ)
                         if total_pages > read_to
@@ -1847,7 +1856,7 @@ def prepare_evidence(
                     + ".",
                 }
             )
-            for page in _source_pages(conn, document_id, 1, ATTACHMENT_PAGES_READ):
+            for page in page_rows:
                 text = _page_text(page).strip()
                 if text:
                     context.append(

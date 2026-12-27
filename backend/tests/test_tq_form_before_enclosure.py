@@ -101,15 +101,15 @@ def test_the_form_is_given_first_and_whole_beside_a_long_enclosure(monkeypatch):
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
         CREATE TABLE technical_queries(id, ref_key); CREATE TABLE pages(document_id, page_no, text);
-        CREATE TABLE query_messages(id, query_id, is_inbound);
-        CREATE TABLE query_attachments(id, message_id, document_id, media_type, filename, split_at, scan_status, created_at);
-        INSERT INTO query_messages VALUES('m','q',1);
-        INSERT INTO query_attachments VALUES('a','m','long','application/pdf','list.pdf',NULL,'clean','1'),('b','m','form','application/pdf','form.pdf',NULL,'clean','2');
+        CREATE TABLE query_messages(id, query_id, is_inbound, received_at);
+        CREATE TABLE query_attachments(id, message_id, document_id, media_type, filename, split_at, scan_status, created_at, inline_picture, size_bytes);
+        INSERT INTO query_messages VALUES('m','q',1,'2026-12-01T08:00:00Z');
+        INSERT INTO query_attachments VALUES('a','m','long','application/pdf','list.pdf',NULL,'clean','1',0,1),('b','m','form','application/pdf','form.pdf',NULL,'clean','2',0,1);
     """)
     conn.execute("INSERT INTO technical_queries VALUES('q',?)", (_key(),))
     conn.executemany("INSERT INTO pages VALUES(?,1,?)", [("long", "door " * 9000), ("form", FORM)])
     for name, value in {"own_attachment_ids": {"long", "form"}, "_held_out": (frozenset(), {}), "_messages": ([], 0), "held_out_message_ids": frozenset(), "_blocked": False}.items():
         monkeypatch.setattr(M, name, lambda *_a, value=value: value)
-    monkeypatch.setattr(M, "_attachment", lambda conn, doc, n, _t, name=None, own=None: f"Attachment {n}: " + conn.execute("SELECT text FROM pages WHERE document_id=?", (doc,)).fetchone()[0])
+    monkeypatch.setattr(M, "_attachment", lambda conn, doc, n, _t, name=None, own=None, came='': f"Attachment {n}: " + conn.execute("SELECT text FROM pages WHERE document_id=?", (doc,)).fetchone()[0])
     text, carried = M.material(conn, "q", None)
     assert "which invented lid book" in text and text.index("Attachment 1") < text.index("lid book") < text.index("door door") and carried == {"long", "form"}

@@ -1,0 +1,282 @@
+"""What of a query's mail and papers is not read is said, and what code can read is read before the reply (28 Dec 2026).
+Invented numbers and text; no model, no network."""
+
+from __future__ import annotations
+
+import base64
+import io
+import zipfile
+
+import pytest
+
+from app import db, docx_reader, gmail_client
+from app import document_parts as DP
+from app import technical_queries as tq
+from app import technical_query_material as M
+from app import technical_query_records as REC
+from app import technical_query_unread as U
+from tests.test_tq_bundle_split import PRE, store  # noqa: F401 - `store` is the fixture
+from tests.test_tq_files_split import _form, _mail
+
+NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"'
+
+
+def _run(text: str, props: str = "") -> str:
+    return f'<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def _p(*runs: str) -> str:
+    return f"<w:p>{''.join(runs)}</w:p>"
+
+
+def _cell(text: str) -> str:
+    return f"<w:tc>{_p(_run(text))}</w:tc>"
+
+
+def _docx(*body: str) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        z.writestr("word/document.xml", f"<w:document {NS}><w:body>{''.join(body)}</w:body></w:document>")
+    return out.getvalue()
+
+
+def _text(tmp_path, *body: str) -> str:
+    path = tmp_path / "invented.docx"
+    path.write_bytes(_docx(*body))
+    return "\n".join(docx_reader.read_structure(path).pages)
+
+
+def _papers(query_id: str) -> list[str]:
+    with db.connect() as conn:
+        return [r[0] for r in conn.execute("SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id "
+                                           "WHERE m.query_id=? AND a.document_id IS NOT NULL ORDER BY a.rowid", (query_id,))]  # fmt: skip
+
+
+def _pages(document_id: str, *texts: str) -> None:
+    with db.connect() as conn:
+        conn.execute("DELETE FROM pages WHERE document_id=?", (document_id,))
+        for n, text in enumerate(texts, 1):
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES(?,?,?,?,?,0)", (document_id, n, text, len(text), int(not text)))
+        conn.execute("UPDATE documents SET status='ready',page_count=? WHERE id=?", (len(texts), document_id))
+
+
+def _material(query_id: str, **kw) -> str:
+    with db.connect() as conn:
+        return M.material(conn, query_id, None, **({"room": M.SESSION_ROOM} | kw))[0]
+
+
+def _received(query_id: str, *days: str) -> None:
+    with db.connect() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM query_messages WHERE query_id=? ORDER BY rowid", (query_id,))]
+        for message, day in zip(ids, days, strict=True):
+            conn.execute("UPDATE query_messages SET received_at=? WHERE id=?", (f"{day}T08:00:00Z", message))
+
+
+def _told(query_id: str) -> str:
+    return "\n".join(r["line"] for r in tq.get(query_id, "u1", True, True)["attachment_reading"])
+
+
+# ------------------------------------------------------------------ a Word file (S3)
+
+
+def test_word_rows_and_cells_inside_a_fill_in_field_are_read(tmp_path):
+    table = (f"<w:tbl><w:tr>{_cell('Pressure')}<w:sdt><w:sdtContent>{_cell('12 bar')}</w:sdtContent></w:sdt></w:tr>"
+             f"<w:sdt><w:sdtContent><w:tr>{_cell('Lid type')}{_cell('B')}</w:tr></w:sdtContent></w:sdt></w:tbl>")  # fmt: skip
+    text = _text(tmp_path, table)
+    assert "| Pressure | 12 bar |" in text and "| Lid type | B |" in text
+
+
+def test_word_signs_of_a_symbol_font_stay(tmp_path):
+    text = _text(tmp_path, _p(_run("lid "), '<w:r><w:sym w:font="Symbol" w:char="F0B3"/></w:r>', _run(" 50 mm "),
+                              '<w:r><w:sym w:font="Symbol" w:char="F0B1"/></w:r>', _run("2")),
+                 _p(_run("gap \uf0a3 3 mm", '<w:rFonts w:ascii="Symbol"/>')))  # fmt: skip
+    assert "lid \u2265 50 mm \u00b12" in text and "gap \u2264 3 mm" in text
+
+
+def test_a_sign_that_is_not_known_is_said(tmp_path):
+    path = tmp_path / "invented.docx"
+    path.write_bytes(_docx(_p(_run("lid "), '<w:r><w:sym w:font="Invented Signs" w:char="F041"/></w:r>', _run(" 50 mm"))))
+    s = docx_reader.read_structure(path)
+    assert "[a sign the app cannot read]" in s.pages[0] and any("unknown font" in n for n in s.notes)
+
+
+def test_crossed_out_words_are_not_read_as_valid(tmp_path):
+    text = _text(tmp_path, _p(_run("The gap is "), _run("5", "<w:strike/>"), _run("0 mm", "<w:strike/>"), _run(" 40 mm"),
+                              _run(" or less", '<w:strike w:val="0"/>')))  # fmt: skip
+    assert text.strip() == "The gap is [crossed out: 5 0 mm] 40 mm or less" or text.strip() == "The gap is [crossed out: 50 mm] 40 mm or less"
+
+
+@pytest.mark.parametrize(("before", "up", "read"), [("5 x 10", "6", "5 x 10^6"), ("10", "\u22123", "10^\u22123"), ("20 m", "2", "20 m2"), ("the 5", "th", "the 5th")])
+def test_a_raised_number_is_a_power_and_not_one_more_digit(tmp_path, before, up, read):
+    text = _text(tmp_path, _p(_run(before), _run(up, '<w:vertAlign w:val="superscript"/>'), _run(" units")))
+    assert text.strip() == f"{read} units"
+
+
+def test_the_ticked_boxes_of_a_form_are_seen(tmp_path):
+    def box(state: str) -> str:
+        return f'<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox>{state}</w:checkBox></w:ffData></w:fldChar></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+
+    text = _text(tmp_path, _p(box('<w:default w:val="0"/><w:checked/>'), _run("Cost"), box('<w:default w:val="0"/>'), _run("Time"),
+                              box('<w:default w:val="1"/>'), _run("Safety"), box('<w:default w:val="1"/><w:checked w:val="0"/>'), _run("Other")))  # fmt: skip
+    assert text.strip() == "\u2612 Cost \u2610 Time \u2612 Safety \u2610 Other"
+
+
+# ------------------------------------------------------------------ an e-mail (T9)
+
+
+def _part(mime: str, text: str = "", *parts, **headers) -> dict:
+    return {"mimeType": mime, "body": {"data": base64.urlsafe_b64encode(text.encode()).decode(), "size": len(text)}, "parts": list(parts),
+            "headers": [{"name": k.replace("_", "-"), "value": v} for k, v in headers.items()]}  # fmt: skip
+
+
+def _read(*parts) -> gmail_client.GmailMessage:
+    return gmail_client.normalize_message({"id": "1", "payload": _part("multipart/mixed", "", *parts)})
+
+
+def test_a_plain_footer_does_not_replace_a_question_in_html():
+    body = _read(_part("text/html", "<p>Please confirm the 50 mm lid.</p>"), _part("text/plain", "This message was scanned.")).body
+    assert "Please confirm the 50 mm lid." in body and "This message was scanned." in body
+
+
+@pytest.mark.parametrize(("plain", "kept"), [("Please view this e-mail in HTML.", False), ("Please confirm  the 50 mm lid.\r\nRegards", True)])
+def test_of_two_versions_the_one_that_holds_the_text_is_read(plain, kept):
+    body = _read(_part("multipart/alternative", "", _part("text/plain", plain), _part("text/html", "<p>Please confirm the 50 mm lid.</p><p>Regards</p>"))).body
+    assert "50 mm lid" in body and (body == plain) is kept
+
+
+def test_crossed_out_words_powers_and_cells_of_an_html_mail():
+    html = ("<p>Use <s>50</s> 40 mm, not <span style='text-decoration:line-through'>30</span>; 5x10<sup>6</sup> on 3 m<sup>2</sup></p>"
+            "<table><tr><td>Lid A<td>10</tr><tr><td><p>Lid B</p></td><td></td><td><p>20</p></td></tr></table><p>End")  # fmt: skip
+    body = _read(_part("multipart/alternative", "", _part("text/plain", "Use 50 40 mm, not 30; 5x106 on 3 m2 Lid A 10 Lid B 20 End"), _part("text/html", html))).body
+    assert body.split("\n") == ["Use [crossed out: 50] 40 mm, not [crossed out: 30] ; 5x10^6 on 3 m2", "Lid A | 10", "Lid B | | 20", "End"]
+
+
+def test_a_table_that_only_lays_out_the_page_keeps_its_lines():
+    html = "<table><tr><td><p>Dear all,</p><p>Please confirm.</p><table><tr><td>A</td><td>1</td></tr></table></td></tr></table>"
+    assert _read(_part("text/html", html)).body.split("\n") == ["Dear all,", "Please confirm.", "A | 1"]
+
+
+def test_very_deep_html_is_read():
+    assert "lid 50 mm" in _read(_part("text/html", "<div>" * 5000 + "lid 50 mm" + "</div>" * 5000)).body
+
+
+# ------------------------------------------------------------------ pictures in the mail itself (T13)
+
+
+def _with_picture(number: str, mid: str, size: int, name="image001.png") -> str:
+    item, _ = tq.import_message({"provider": "synthetic", "mailbox_id": "box", "provider_message_id": mid, "from_address": "sender@vendor.example", "to_addresses": [],
+                                 "subject": f"{PRE}{number} Lid", "body": "Please see the sketch below.",
+                                 "attachments": [{"filename": name, "media_type": "image/png", "size_bytes": size, "inline_picture": True}]}, "u1", True, True)  # fmt: skip
+    return item["id"]
+
+
+def test_a_sketch_in_the_mail_is_said_and_a_signature_is_not(store):  # noqa: F811
+    sketch, signed, icon = _with_picture("CFC-00901", "m1", 90_000), _with_picture("CFC-00902", "m2", 11_000), _with_picture("CFC-00903", "m3", 2_000)
+    _with_picture("CFC-00904", "m4", 11_000, "image007.png")  # the same signature in another query's mail
+    assert "1 picture stands in the e-mail itself and was not read" in _told(sketch)
+    assert "were not read; they may be sketches" in _material(sketch)
+    assert [a["picture_not_read"] for a in tq.get(sketch, "u1", True, True)["messages"][0]["attachments"]] == [True]
+    for other in (signed, icon):
+        assert "e-mail itself" not in _told(other) and "sketches" not in _material(other)
+        assert [a["picture_not_read"] for a in tq.get(other, "u1", True, True)["messages"][0]["attachments"]] == [False]
+
+
+def test_a_pasted_picture_without_a_file_name_is_known():
+    got = _read(_part("text/plain", "See below"), _part("image/png", "x" * 90, Content_ID="<a>")).attachments
+    assert [(a["filename"], a["inline_picture"]) for a in got] == [("picture in the e-mail", True)]
+
+
+# ------------------------------------------------------------------ what the writer and the engineer are given (T7, T8, T11, T12, T14)
+
+
+def test_the_newest_mail_is_whole_when_the_thread_is_too_long(store):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00901 Lid", {}, body="FIRST words. " + "Old thread. " * 2500)
+    _mail(f"RE: {PRE}CFC-00901 Lid", {}, mid="m2", body="CORRECTION use 80 mm, not 50 mm. LAST")
+    _received(q, "2026-12-01", "2026-12-20")
+    text = _material(q)
+    assert "CORRECTION use 80 mm, not 50 mm. LAST" in text and "FIRST words." in text and "more characters of e-mail 1 were not given" in text
+    assert len(text) < M.SESSION_ROOM[1] + 2_000
+    assert "characters of the others were left out" in _told(q)
+
+
+def test_the_room_is_kept_with_many_mails():
+    texts = [f"E-mail {n}: " + "x" * 5_000 for n in range(1, 41)]
+    out = M._newest_whole(texts, 20_000)
+    assert len(out) == 40 and out[-1] == texts[-1] and sum(len(t) for t in out) < 20_000 + 40 * 100
+    assert M._newest_whole(texts[:2], 20_000) == texts[:2]
+
+
+def test_two_forms_say_which_mail_and_day_they_came_with(store):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00901 Lid", {"r0.pdf": _form("CFC-00901", "Please confirm the 50 mm lid.")})
+    _mail(f"RE: {PRE}CFC-00901 Lid", {"r1.pdf": _form("CFC-00901", "Please confirm the 80 mm lid.")}, mid="m2")
+    _received(q, "2026-12-01", "2026-12-20")
+    for document, size in zip(_papers(q), ("50", "80"), strict=True):
+        _pages(document, f"Code: {PRE}CFC-00901\nPlease confirm the {size} mm lid.")
+    text = _material(q)
+    assert '"r0.pdf", with e-mail 1 of 2026-12-01, document' in text and '"r1.pdf", with e-mail 2 of 2026-12-20, document' in text
+    assert "E-mail 2 (2026-12-20)" in text and "the one of the later e-mail is the newer" in text
+
+
+def test_an_empty_page_is_named_and_does_not_count_as_read(store, monkeypatch):  # noqa: F811
+    from app import technical_query_items, technical_query_questions
+
+    q = _mail(f"{PRE}CFC-00901 Lid", {"r0.pdf": _form("CFC-00901", "x")}, body="Please confirm the 50 mm lid?")
+    document = _papers(q)[0]
+    _pages(document, "Intro page.", "", " \n\u00a0", "End.")
+    assert "[NOT READ in this attachment: pages 2 to 3 (no word could be read there" in _material(q)
+    assert "r0.pdf: not read: pages 2 to 3" in _told(q)
+    monkeypatch.setattr(technical_query_questions, "from_pages", lambda *a, **k: ([], "none_found"))
+    monkeypatch.setattr(technical_query_questions, "record_consent", lambda *a: None)
+    monkeypatch.setattr(technical_query_items, "search", lambda *a, **k: {"hits": [], "coverage": {"line": "x"}})
+    tq.prepare_evidence(q, frozenset([document]), "u1", True, True, "u1")
+    line = next(r for r in tq.get(q, "u1", True, True)["attachment_reading"] if r["filename"])
+    assert line["pages_read"] == 2 and "of 4, but no word could be read on pages 2 to 3" in line["line"]
+    with db.connect() as conn, conn:  # read as a picture later: nothing is missing any more
+        for page in (2, 3):
+            DP.put(conn, document, "page_picture", page, method=DP.CLAUDE_MCP, state=DP.READ, text="what it is: drawing\nlid", page_no=page, file_sha256=DP.file_sha(conn, document))
+    assert "NOT READ" not in _material(q)
+
+
+BOXED = ('<w:r><w:pict><v:shape><v:textbox><w:txbxContent>' + _p(_run("BOXED lid 77 mm")) + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r>")  # fmt: skip
+
+
+def test_the_words_of_a_text_box_reach_the_first_reply_and_an_unread_picture_is_said(store):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00901 Lid", {"f.docx": _docx(_p(_run("Please look at the box below."), BOXED), _p(_run("And at this drawing here."), "<w:r><w:drawing/></w:r>"))})
+    document = _papers(q)[0]
+    _pages(document, "Please look at the box below.\nAnd at this drawing here.")
+    assert "BOXED" not in _material(q)
+    with db.connect() as conn:
+        U.read_by_code(conn, q)
+        first = DP.of(conn, document)
+        U.read_by_code(conn, q)
+        assert DP.of(conn, document) == first
+    text = _material(q)
+    assert "BOXED lid 77 mm" in text and "[NOT READ in this attachment: 1 picture." in text and "f.docx: not read: 1 picture." in _told(q)
+
+
+def test_a_picture_read_after_the_reply_is_said(store):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00901 Lid", {"f.docx": _docx(_p(_run("Look at this.")))})
+    document = _papers(q)[0]
+    _pages(document, "Look at this.")
+    with db.connect() as conn, conn:
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,model,created_at) VALUES('d',?,1,'reply','claude','2026-12-20T08:00:00Z')", (q,))
+        DP.put(conn, document, "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, text="what it is: logo or decoration\nA logo", file_sha256=DP.file_sha(conn, document))
+    assert "only after this reply" not in _told(q)
+    with db.connect() as conn, conn:
+        DP.put(conn, document, "picture", 2, method=DP.CLAUDE_MCP, state=DP.READ, text="what it is: drawing\nlid 80", file_sha256=DP.file_sha(conn, document))
+        conn.execute(f"UPDATE {DP.TABLE} SET at='2099-01-01T00:00:00+00:00'")
+    assert "1 picture of the Word papers was read only after this reply was written" in _told(q)
+
+
+def test_a_paper_that_came_after_the_reply_on_record_is_said_and_not_given(store, monkeypatch):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00901 Lid", {"r0.pdf": _form("CFC-00901", "x")})
+    _mail(f"RE: {PRE}CFC-00901 Lid", {"r1.pdf": _form("CFC-00901", "y")}, mid="m2")
+    for document in _papers(q):
+        _pages(document, "Please confirm the lid.")
+    monkeypatch.setattr(REC, "for_email", lambda item: {"state": REC.REPLIED, "replied_on": "2026-12-10", "source": "register"})
+    _received(q, "2026-12-01", "2026-12-20")
+    assert "1 paper came after the reply on record of 2026-12-10 and was not given to the AI" in _told(q)
+    assert "Please confirm the lid." not in _material(q, answered=True)
+    _received(q, "2026-12-01", "2026-12-09")
+    assert "after the reply on record" not in _told(q)
