@@ -848,7 +848,7 @@ def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second)
 def test_a_choice_asked_in_other_words_is_no_dropped_choice(now, asked):
     first = "May their inspectors visit in January? If yes: a day."
     answers = [{"asked": "a visit", "answer": "open", "decided_by": "", "not_held": ""}]
-    said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first]}, {"answers": answers, "decide": [now]})
+    said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first], "letter": ""}, {"answers": answers, "decide": [now], "letter": ""})
     assert (not said) == asked
 
 
@@ -1235,7 +1235,7 @@ def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_re
     ai[1][:] = [_said(), json.dumps([_point()]), _said("Another letter. [S1]")]
     text = _write()["text"]
     assert api.LetterTextOut.model_validate(text).model_dump()["first_letter"] == text["first_letter"]  # the page gets only what the model names
-    assert text["first_letter"].startswith("COMPANY does not send") and "[S1]" not in text["first_letter"]
+    assert "The first letter:\n\nCOMPANY does not send" in text["first_letter"] and "[S1]" not in text["first_letter"]
     assert not any("came in after" in f for f in text["faults"])
     _paper("n15", f"{MINE}00015 CV.pdf", "Invented CV.")
     letters.read_files()
@@ -1244,3 +1244,162 @@ def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_re
     assert later[0].startswith("1 file of this letter came in after") and later[1:] == text["faults"]
     letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "Changed. [S1]", None, [])
     assert sum("came in after" in f for f in letter_reply.shown(row)["text"]["faults"]) == 1
+
+
+def _row_now():
+    return next(r for r in api._list(ALL())["rows"] if r["letter"] == KEY)
+
+
+def test_a_second_file_of_the_same_letter_never_takes_the_reply_from_the_page(ai):
+    _write()
+    row = _row_now()
+    letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "A person's words. [S1]", None, [])
+    _paper("p15", "Another paper.pdf", "Invented words.")
+    _paper("c15", f"{MINE}00015 copy.pdf", _in())
+    letters.read_files()
+    with db.connect() as conn:
+        conn.execute("UPDATE letter_replies SET document_id='p15'")
+    assert letter_reply.shown(_row_now())["text"] is None  # a file that is no copy of this letter
+    with db.connect() as conn:
+        conn.execute("UPDATE letter_replies SET document_id=(SELECT id FROM documents WHERE id IN ('d15','c15') AND id<>?)", (_row_now()["document_id"],))
+    text = letter_reply.shown(_row_now())["text"]
+    assert text["letter"].startswith("A person's words") and any("another file with the same letter number" in f for f in text["faults"])
+    assert letter_reply.states([_row_now()])[KEY] == "written" and letter_reply.kept(_row_now())
+
+
+def test_a_later_letter_that_the_text_did_not_know_is_said_and_holds(ai, monkeypatch):
+    monkeypatch.setattr("app.technical_query_inbox.today", lambda: date(2031, 12, 20))
+    _write()
+    assert not any("wrote again on this matter" in f for f in letter_reply.shown(_row_now())["text"]["faults"])
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", dated="December 12th, 2031", subject=_row_now()["subject"]))
+    letters.read_files()
+    row = _row_now()
+    text = letter_reply.shown(row)["text"]
+    assert any("wrote again on this matter" in f and "00016" in f for f in text["faults"])
+    with pytest.raises(letter_reply.NotNow):
+        letter_reply.approve(row, text["version"], False, None)
+    assert not any("wrote again on this matter" in f for f in _write()["text"]["faults"])  # written afresh: now it had it
+
+
+def test_one_marked_sentence_does_not_cover_a_payment_without_a_source(ai):
+    ai[1][:] = [_said("COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]\n\n2. CONTRACTOR has no right to more time and bears the whole cost.\n\n3. COMPANY pays the invoice in full within 7 days.")]
+    fault = next(f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NO_SOURCE))
+    assert "bears the whole cost" in fault and "in full within 7 days" in fault and "sends them first" not in fault
+
+
+def test_a_right_that_the_second_writing_takes_out_and_a_leave_that_it_gives_are_said(ai, second):
+    one = "COMPANY agrees when CONTRACTOR sends the pump data sheets first. [S1]"
+    ai[1][:] = [_said(f"{one} COMPANY keeps its right to suspend the work. COMPANY welcomes the visit."), json.dumps([_point()]), _said(f"{one} CONTRACTOR may order the valves first. [S1]")]
+    text = _write()["text"]
+    assert any("took this out, or says it otherwise: COMPANY keeps its right to suspend the work." in f and "visit" not in f for f in text["faults"])
+    assert any("newly allows or promises this, or says it otherwise: CONTRACTOR may order the valves first." in f for f in text["faults"])
+    assert "- COMPANY welcomes the visit." in text["first_letter"]
+
+
+def _status(document_id, status):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status=? WHERE id=?", (status, document_id))
+
+
+def test_an_unrelated_letter_that_is_read_again_does_not_take_a_persons_words_from_the_next_writing(ai):
+    _paper("d77", f"{MINE}00077.pdf", _in("00077", dated="October 1st, 2031", subject="PAINT FOR THE GATE HOUSE"))
+    letters.read_files()
+    _write()
+    letter_reply.edit(_row_now(), letter_reply.shown(_row_now())["text"]["version"], "S", [], "A person's own words. [S1]", None, [])
+    _status("d77", "processing")
+    text = _write(remark="Shorter.")["text"]
+    assert "A person's own words." in ai[0][-1][1] and letter_reply.OLD_NOT_GIVEN not in text["faults"]
+
+
+def test_a_text_whose_own_paper_cannot_be_read_now_is_not_given_and_that_is_said(ai):
+    _paper("other", "Invented Schedule C.pdf", "Invented words of another paper.")
+    ai[1][:] = [lambda reader, _stop: reader.call("read_pages", {"document_id": "other", "first_page": 1}) and _said()]
+    _write()
+    _status("other", "processing")
+    ai[1][:] = [_said()]
+    text = _write(remark="Shorter.")["text"]
+    assert "THE TEXT THAT STANDS NOW" not in ai[0][-1][1] and letter_reply.OLD_NOT_GIVEN in text["faults"]
+
+
+def test_a_letter_that_is_held_but_cannot_be_read_is_named_to_the_person_and_counted_for_the_ai(ai):
+    _paper("d12", f"{MINE}00012.pdf", _in("00012", dated="October 1st, 2031", subject="AN EARLIER REQUEST"))
+    _paper("d20", f"{MINE}00020.pdf", _in("00020", body=f"We remind of our letter {MINE}00012."))
+    letters.read_files()
+    _status("d12", "processing")
+    text = _write(f"{MINE}20")["text"]
+    assert any("held, but the AI could not read them" in f and "00012" in f for f in text["faults"]) and "1 letter(s) that this one names" in ai[0][-1][1]
+
+
+def test_a_tick_stands_only_for_the_points_that_were_shown(ai):
+    ai[1][:] = [_said(decide=["Send it? If yes: so."])]
+    text = _write()["text"]
+    with pytest.raises(letter_reply.NotNow, match="Something new"):
+        letter_reply.approve(_row_now(), text["version"], True, None, seen="another")
+    letter_reply.approve(_row_now(), text["version"], True, None, seen=text["points_key"])
+    assert letter_reply.shown(_row_now())["text"]["approved_at"]
+
+
+def test_a_note_that_asks_for_a_decision_holds(ai):
+    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "This needs COMPANY's decision.", "The valve is open.", "Drawings must be approved by COMPANY.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy."])]
+    fault = [f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NOTE_DECIDES)]
+    assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "needs COMPANY's" in fault[0] and "valve" not in fault[0] and "Drawings" not in fault[0] and "copy" not in fault[0]
+
+
+@pytest.mark.parametrize(("held", "wrong"), [
+    (["a | Pump curve 4711-22.pdf | 2 pages", "b | Data sheet of the pump.pdf | 1 pages"], 0),
+    ([f"a | {MINE}00015 Attachment 1.pdf | 2 pages", "b | Attachment 2.pdf | 1 pages"], 0),
+    (["a | Paint list.pdf | 2 pages", "b | Gate pass.pdf | 1 pages"], 2)])  # fmt: skip
+def test_attachments_are_compared_by_name_not_only_counted(held, wrong):
+    from app import letter_papers
+
+    text = _in().replace("Attachment(s):    No", "Attachment(s):    1. Curve 4711-22\n2. Data sheet, pump")
+    fault = letter_papers.papers(text, held).fault
+    assert ("cannot tell" in fault) == bool(wrong) and ("Curve 4711-22" in fault and "Data sheet, pump" in fault) == bool(wrong)
+
+
+def test_the_warning_on_unread_letters_outlives_an_edit_and_is_not_told_for_another_letter(ai):
+    _paper("d12", f"{MINE}00012.pdf", _in("00012", dated="October 1st, 2031", subject="AN EARLIER REQUEST"))
+    _paper("d20", f"{MINE}00020.pdf", _in("00020", body=f"We remind of our letter {MINE}00012."))
+    _paper("d21", f"{MINE}00021.pdf", _in("00021", body=f"We remind of our letter {MINE}00020."))
+    letters.read_files()
+    _status("d12", "processing")
+    _write(f"{MINE}20")
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == f"{MINE}20")
+    letter_reply.edit(row, 1, "S", [], "A person's words. [S1]", None, [])
+    assert any("could not read them" in f and "00012" in f for f in letter_reply.shown(row)["text"]["faults"])
+    _write(f"{MINE}21")
+    assert "could not read them" not in ai[0][-1][1]
+
+
+def test_a_second_new_file_makes_an_older_tick_worthless(ai):
+    _write()
+    keys = []
+    for n in (1, 2):
+        _paper(f"n{n}", f"{MINE}00015 CV {n}.pdf", f"Invented CV {n}.")
+        letters.read_files()
+        text = letter_reply.shown(_row_now())["text"]
+        keys.append(text["points_key"])
+    old, key = keys
+    assert old != key and api.LetterTextOut.model_validate(text).points_key == key
+    with pytest.raises(letter_reply.NotNow, match="Something new"):
+        letter_reply.approve(_row_now(), text["version"], True, None, seen=old)
+
+
+def test_a_later_letter_with_the_same_subject_is_given_to_the_ai(ai, monkeypatch):
+    monkeypatch.setattr("app.technical_query_inbox.today", lambda: date(2031, 12, 20))
+    _paper("d16", f"{MINE}00016.pdf", _in("00016", dated="December 12th, 2031"))
+    letters.read_files()
+    text = _write()["text"]
+    assert "LATER LETTERS OF THE SAME SENDER ON THE SAME MATTER" in ai[0][-1][1] and not any("wrote again" in f for f in text["faults"])
+
+
+def test_a_check_of_our_own_letter_says_that_one_session_made_it(ai):
+    _paper("o1", "XYZ-AB-PKG9-L-0014-31.pdf", _out())
+    letters.read_files()
+    ai[1][:] = [_said(result="wrong", why="x", findings=["One."])]
+    assert letter_reply.ONE_READING in _write(OURS)["text"]["notes"]
+
+
+def test_another_number_of_days_in_the_second_writing_is_said(ai, second):
+    ai[1][:] = [_said("CONTRACTOR sends it within 14 days. [S1]"), json.dumps([_point()]), _said("CONTRACTOR sends it within 28 days. [S1]")]
+    assert any("First: CONTRACTOR sends it within 14 days." in f and "Now: CONTRACTOR sends it within 28 days." in f for f in _write()["text"]["faults"])

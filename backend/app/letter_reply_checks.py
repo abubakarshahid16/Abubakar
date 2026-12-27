@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from . import letter_reader, letters
+from . import letter_reader, letter_sentences, letters
 from . import technical_query_direct as D
 from .db import connect
 
@@ -46,6 +46,14 @@ _AFTER_REVIEW = re.compile(r"\b(?:after|once|upon|following|on completion of|whe
 _WILL_ANSWER = re.compile(r"\bCOMPANY\b[^.;]{0,60}\b(?:(?:will|shall|is to)\b[^.;]{0,60}\b(?:answer|reply|respond|decide|decision|approval|position|advise|inform|confirm|state)|answers|replies|responds|decides|(?:gives|issues|confirms) (?:its|the|an?) (?:final )?(?:answer|decision|position|approval|reply)|answer follows)\b")
 _WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d{1,2} \w+ \d{4}\b|\b(?:\d+|two|three|five|seven|ten|fourteen|fifteen|twenty|thirty) (?:\w+ )?days?\b|\[[^\[\]]{0,200}COMPANY", re.IGNORECASE)
 NO_DATE = "The letter promises an answer later without a date: "
+NOTE_DECIDES = "To do before this letter goes, by its notes: "
+#: At most three doubts are choices; a further one stands in the notes and held nothing (audit of 28 Dec 2026).
+_DECIDES = re.compile(
+    r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
+    r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
+NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -302,8 +310,12 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
             faults.append(f"A sentence names clause {', '.join(clauses)}, but {_which(marks)} behind it {'does' if len(marks) == 1 else 'do'} not show it. Open the clause and compare.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
+    if said.get("result") != RIGHT and in_letter and (bare := letter_sentences.alone(letter)):
+        faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
+    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(x)]:
+        faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
     if said.get("too_firm"):
@@ -315,6 +327,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
     if missing:
         faults.append(missing)
     faults += said.get("second", [])
+    faults += said.get("beside", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
     ours = {r["letter"]: r for r in rows if r["side"] == letters.OUT}
