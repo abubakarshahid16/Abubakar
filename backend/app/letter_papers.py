@@ -14,7 +14,7 @@ _LABEL = re.compile(r"^[ \t]*(?:list\s+of\s+)?(?:attachments?|enclosures?|encl(?
 #: The next field of the letter's foot, or the page's end.
 _STOP = re.compile(r"^[ \t]*(?:(?:reply|response)\s+(?:required|date|by)|requires?\s+(?:response|reply)|page\s+\d|=====|cc\b|c\.c\.|copy\b|copies\b|distribution\b|yours\b|(?:best|kind)\s+regards|dear\b|subject[ \t]*:|date[ \t]*:|(?:our|your)\s+ref|tables on this page)", re.IGNORECASE)
 #: How an entry begins: a number, a name with a number ("Attachment 2", "ATT2"), or a dash.
-_NUMBER = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:](?!\d)[ \t]*")
+_COUNTED = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:](?!\d)[ \t]*")
 _NAMED = re.compile(r"[ \t]*(?:att(?:achment)?|annex|appendix|enclosure)\.?[ \t_-]*(?:no\.?[ \t]*)?(?:\d+|[ivx]+)(?![a-z0-9])", re.IGNORECASE)
 _DASH = re.compile(r"[ \t]*(?:[\u2022\u25cf\u2013*]|-[ \t]|\(?(?:[a-z]|[ivx]{2,4})[.)][ \t])[ \t]*", re.IGNORECASE)
 _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
@@ -24,7 +24,7 @@ _NONE = re.compile(r"\W{0,5}(?:no|none|nil|not applicable|n ?[/.]? ?a)\b(?:\W*$|
 #: "Attachment II of the contract", "Schedule B Attachment IA": a part of the contract, no paper that came with the letter. Only with the contract or
 #: its schedule named beside it, and with its number in capitals: "the attachment is" and the contractor's own "Attachment I" are something else.
 _CONTRACT = re.compile(r"\b(?:S(?:chedule|CHEDULE) [A-Z],? (?:[Rr]ev\.? ?\d+,? )?A(?:ttachment|TTACHMENT) (?:[IVX]+[A-Z]?|\d+)"
-                       r"|(?:[Aa]ttachment|ATTACHMENT) (?:No\.? ?)?(?:[IVX]+[A-Z]?|\d+) (?:of|to|in) (?:the |our )?(?:[Cc]ontract|CONTRACT|[Aa]greement|S(?:chedule|CHEDULE) [A-Z]|[Ss]cope of [Ww]ork)(?! (?:claim|amend|variation|change)))\b")  # fmt: skip
+                       r"|(?:[Aa]ttachment|ATTACHMENT) (?:No\.? ?)?(?:[IVX]+[A-Z]?|\d+) (?:of|to|in) (?:the |our )?(?:[Cc]ontract|CONTRACT|[Aa]greement|S(?:chedule|CHEDULE) [A-Z]|[Ss]cope of [Ww]ork)(?! (?i:claim|amend|variation|change)))\b")  # fmt: skip
 _CLOSE = re.compile(r"^ ?(?:yours|(?:with )?(?:best|kind) regards|sincerely)\b", re.IGNORECASE | re.MULTILINE)
 _PAGE = re.compile(r"^ ?===== page\b", re.MULTILINE | re.IGNORECASE)
 _MOST = 120
@@ -72,7 +72,7 @@ def _begins(line: str, style: re.Pattern[str] | None, last: int) -> bool:
     if style is None:
         return False
     m = style.match(line)
-    if style is _NUMBER:  # "3.10850 Plan" below entry 2 is entry 3, although it looks like a decimal number
+    if style is _COUNTED:  # "3.10850 Plan" below entry 2 is entry 3, although it looks like a decimal number
         return int(m[1]) > last if m else bool(re.match(rf"\(?{last + 1}\.\d{{2}}", line))
     return bool(m)
 
@@ -95,7 +95,7 @@ def _entries(lines: list[str]) -> list[str] | None:
     if any({w for w in re.findall(r"\w+", x.lower()) if w != "x"} == {"yes", "no"} for x in (lines[first], " ".join([lines[first], *rest[:1]]))):
         return None  # two boxes, and which one is ticked cannot be read
     if _NONE.match(lines[first]):
-        if not any((m := _NUMBER.match(x)) and int(m[1]) == 1 for x in rest):
+        if not any((m := _COUNTED.match(x)) and int(m[1]) == 1 for x in rest):
             return []
         lines = lines[first + 1 :]  # "No." was the head of the column of numbers
         first = next(k for k, x in enumerate(lines) if x)
@@ -109,7 +109,7 @@ def _entries(lines: list[str]) -> list[str] | None:
             joined[words:] = [f"{m[1]}. {line}"]  # also where the name begins with a number of its own
         else:
             joined.append(line)
-    signs = [s for x in joined if x for s in (_NUMBER, _NAMED, _DASH) if s.match(x)]
+    signs = [s for x in joined if x for s in (_COUNTED, _NAMED, _DASH) if s.match(x)]
     style = signs[0] if signs else None
     items: list[str] = []
     last, gap = 0, False
@@ -125,12 +125,12 @@ def _entries(lines: list[str]) -> list[str] | None:
         gap = False
     if len(items) > 1 and style and not style.match(items[0]) and items[0].endswith(":"):
         items = items[1:]  # "as listed below:"
-    return items if style is not _NUMBER else [y for x in items for y in _on_one_line(x)]
+    return items if style is not _COUNTED else [y for x in items for y in _on_one_line(x)]
 
 
 def _on_one_line(item: str) -> list[str]:
     """Two entries printed on one line: only the very next number in the same writing begins one."""
-    m = _NUMBER.match(item)
+    m = _COUNTED.match(item)
     if m and (nxt := re.search(rf"\s(?={re.escape(m[0].strip().replace(m[1], str(int(m[1]) + 1), 1))}(?:\s+\S|[A-Z]))", item[m.end() :])):
         at = m.end() + nxt.start()
         return [item[:at].strip(), *_on_one_line(item[at:].strip())]

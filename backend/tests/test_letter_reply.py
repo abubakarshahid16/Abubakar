@@ -1147,7 +1147,7 @@ def test_a_list_of_one_very_long_line_is_read_at_once():
     ("As in Attachment II of the contract.", False), ("See Schedule B Attachment IA and Attachment 3 to the Contract.", False), ("We attach great importance to it.", False),
     ("The CV is attached.", True), ("This letter attaches the plan.", True), ("See the attachment and approve.", True), ("Refer to Enclosures.", True), ("Attachment 1 shows the chart.", True), ("As per attachment II of the contract and the attachment.", True),
     *((x, True) for x in ("The attachment is the CV of A.", "We send the attachments via e-mail.", "See the attachment in PDF.", "Refer to Attachment I for the CVs.", "Approve the recovery schedule in attachment.",
-                          "The recovery schedule as Attachment 1.", "The schedule and attachments.", "Attachment 1 of the contract claim.", "x" * 2400 + " the CV is attached.")),
+                          "The recovery schedule as Attachment 1.", "The schedule and attachments.", "Attachment 1 of the contract claim.", "Attachment 1 to Contract Amendment 3 is for signature.", "x" * 2400 + " the CV is attached.")),
 ])
 def test_a_list_that_says_none_is_believed_unless_the_letter_sends_something(body, names):
     assert letter_reply.letter_papers.names_one(_in(body=body)) is names
