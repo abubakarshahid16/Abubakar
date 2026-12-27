@@ -870,7 +870,7 @@ def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[st
         orders = [" ".join(text[a:b].split()) for a, b in sentences(text)]
         with connect() as conn:
             found = W.deleted_items(W.design_notes(conn, sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))), orders, letter)
-        given = gate(frozenset(n["document_id"] for n, _order in found)) if found else frozenset()
+        given = gate(frozenset(n["document_id"] for n, _order in found) & may_open) if found else frozenset()
         return [W.DELETED.format(name=n["name"], page=n["page_start"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter stands without this look, as before
         return errors.fell_back("technical_query_direct: the design notes were not compared with the orders", exc, [])
