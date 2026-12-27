@@ -299,6 +299,7 @@ def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None
     return (
         f"Attachment {n} ({kind}{label}, document {doc}{stopped}):\n{body or '(no text was read from this attachment)'}"
         + (f"\n[NOT READ in this attachment: {missing}. If the answer hangs on it, say so.]" if missing else "")
+        + ("\n[Some ticked boxes of this form are not shown as ticked here; a box that is shown as ticked is. If the answer hangs on another box, say so.]" if name and company.ticks_held_back(name, texts) else "")
         + (
             f"\nRead from its pictures, equations and notes:\n{readings}"
             if readings

@@ -117,6 +117,7 @@ def after(conn, query_id: str, day: str | None) -> int:
 
 def lines(conn, item: dict) -> list[str]:
     """What the engineer is told beside the papers of a query."""
+    from . import technical_query_company_words as company
     from . import technical_query_material as M
     from . import technical_query_records
 
@@ -127,6 +128,9 @@ def lines(conn, item: dict) -> list[str]:
     for doc, name in _papers(conn, query_id):
         if missing := of_paper(conn, doc):
             out.append(f"{name}: not read: {missing}.")
+        if company.ticks_held_back(name, [str(r[0] or "") for r in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,))]):
+            out.append(f"{name}: some of its ticked boxes were not given to the AI, because they stand near words that may be COMPANY's own part. "
+                       "Look at the boxes in the form.")  # fmt: skip
         late += sum(p["kind"] == "picture" and p["state"] == DP.READ and p["method"] != DP.FILE and not _DECORATION.match(p["text"]) and written is not None
                     and DP._when(p["at"]) > written for p in DP.current(conn, doc))  # fmt: skip
     if late:
