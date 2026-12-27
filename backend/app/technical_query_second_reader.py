@@ -259,6 +259,19 @@ def faults(decisions: list | None) -> list[str]:
     return out if decisions else [NO_LIST]
 
 
+def _one_list(text: str) -> list | None:
+    """The one JSON list of points in a text with words round it (a sentence before it threw a whole reading away); None when there is none, an empty one
+    (words that say something else stand round it), or a second one."""
+    found, at = [], 0
+    while (m := re.compile(r"\[\s*\{").search(text, at)) and len(found) < 2:
+        try:
+            listed, at = json.JSONDecoder().raw_decode(text, m.start())
+            found.append(listed)
+        except (ValueError, RecursionError):
+            return None
+    return found[0] if len(found) == 1 else None
+
+
 def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
     """(the second reader's points, those that hold first; how many could not be read or are not shown). Each has `proven`: code found its
     quote on its page. None: its answer is not one list. `proven(document_id, page, quote)` looks on the page."""
@@ -266,7 +279,7 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
     try:
         listed = json.loads(bare)
     except (ValueError, RecursionError):
-        return None
+        listed = _one_list(bare)
     if not isinstance(listed, list):
         return None
     out = []

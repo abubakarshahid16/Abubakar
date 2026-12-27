@@ -30,6 +30,9 @@ MAX_HEADINGS = 600
 #: The longest answer of any tool, everything joined. The Claude program keeps an answer of about 50,000 characters or more back in a file and
 #: hands on its first lines only (seen 24 Dec 2026: 64 of 2,435 answers of the test, whole contract pages among them).
 ANSWER_CHARS = 45_000
+#: Shapes of one sign, as they stand in papers: hyphens, dashes and the minus; apostrophes and quotation marks.
+_DASHES = "\\-\u2010\u2011\u2012\u2013\u2014\u2212"
+_QUOTES = "'\"\u2018\u2019\u201c\u201d\u2032"
 #: The longest edge of a page picture, and its largest size as PNG before it goes as JPEG.
 PICTURE_EDGE = 2000
 PICTURE_BYTES = 3_500_000
@@ -221,6 +224,15 @@ class Reader:
             return "No document has these words in its name, title or number. Try the number alone, or find_words."
         return "\n".join([*out, *([f"({len(ranked) - most} more: give the number, or fewer and rarer words)"] if len(ranked) > most else [])])
 
+    @staticmethod
+    def _spelled(asked: str) -> tuple[str, re.Pattern[str]]:
+        """(for SQL, which pages may have the words; the pattern that finds them): a hyphen, a dash, a minus sign, an apostrophe or a quotation mark of any
+        shape is the same sign, and a word may go on in the next line behind its hyphen. A search that says "0 pages" ends as "the contract does not say"."""
+        like = "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split())
+        like = re.sub(f"[{_QUOTES}]", "_", re.sub(f"[{_DASHES}]", "%", like))
+        words = [re.sub(f"[{_QUOTES}]", f"[{_QUOTES}]", re.sub(rf"\\?[{_DASHES}]", lambda m: rf"[{_DASHES}]\s*", re.escape(w))) for w in asked.split()]
+        return f"%{like}%", re.compile(r"\s+".join(words), re.IGNORECASE)
+
     def find_words(self, words: str, document_id: str | None = None, limit: int | None = None, skip: int | None = None) -> str:
         asked = _one_line(words)
         if len(asked) < 2:
@@ -229,8 +241,7 @@ class Reader:
         most, before = _limit(limit, 25, 100), _skipped(skip)
         # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
         # words in this order, the pattern keeps those where nothing else stands between them
-        like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
-        exact = re.compile(r"\s+".join(map(re.escape, asked.split())), re.IGNORECASE)
+        like, exact = self._spelled(asked)
         found, rows = 0, []
         text, pages = "COALESCE(p.text, '') || ' ' || COALESCE(o.text, '')", (
             "pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL")  # fmt: skip
@@ -239,7 +250,7 @@ class Reader:
             hits = rows_at_once(conn, f"SELECT p.rowid AS r FROM {pages} WHERE p.document_id IN (SELECT value FROM json_each(?)) AND {text} LIKE ? ESCAPE '\\' "
                                 "ORDER BY p.document_id, p.page_no", (json.dumps(within), like))  # fmt: skip
             for i in range(0, len(hits), PAGES_A_TIME):
-                if len(rows) == most and " " not in asked and "\0" not in asked:  # one word: SQL has found it exactly, and only the first pages are shown
+                if len(rows) == most and not re.search(f"[ \0{_DASHES}{_QUOTES}]", asked):  # one word: SQL has found it exactly, and only the first pages are shown
                     found += len(hits) - i
                     break
                 some = json.dumps([r for (r,) in hits[i : i + PAGES_A_TIME]])

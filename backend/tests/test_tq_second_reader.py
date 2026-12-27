@@ -195,6 +195,13 @@ def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library,
     assert any("answers this question otherwise" in x or "is not used" in x for x in lines)
 
 
+def test_s27_words_round_the_list_of_points_do_not_lose_it():
+    points = json.dumps([point()])
+    for text in (f"I found one point.\n{points}\nThat is all.", f"Here it is:\n```json\n{points}\n```"):
+        assert R.objections(text, lambda *a: True)[0][0]["better"] == "Plan 53B"
+    assert R.objections(f"{points} or {points}", lambda *a: True) is None and R.objections("No fault found.", lambda *a: True) is None and R.objections(f"x {points[:-3]}", lambda *a: True) is None
+
+
 def test_s26_a_duty_on_a_page_the_letter_cites_is_no_mere_advice():
     o = {"removed": False, "about": "beside", "effect": "incomplete", "asks": "more", "proven": True, "document_id": "a", "page": 5, "quote": "The study is a prerequisite for the design."}
     def held(cited=(("a", 5),), **more):
@@ -357,7 +364,7 @@ def test_s16_a_whole_second_letter_is_used_when_the_first_could_not_be_read(libr
 
 @pytest.mark.parametrize("effect", ["incomplete", "wrong", "gives away"])
 def test_s17_a_true_point_nobody_asked_about_is_only_a_note(library, on, effect):
-    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect, better="Say the door width too")]))
+    run = sessions(full(choice()), json.dumps([point(quote="be Plan 53B for hazardous service", about="beside", effect=effect, better="Say the door width too")]))
     made = draft(*library, run)
     assert len(run.seen) == 2 and "Say the door width too" in notes_of(made)[0] and not held(made)
 
