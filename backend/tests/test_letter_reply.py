@@ -1345,6 +1345,23 @@ def test_a_note_that_asks_for_a_decision_holds(ai):
     assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "needs COMPANY's" in fault[0] and "valve" not in fault[0] and "Drawings" not in fault[0] and "copy" not in fault[0]
 
 
+@pytest.mark.parametrize(("note", "holds"), [
+    ("It is for COMPANY to choose the vendor.", True), ("The vendor is COMPANY's choice.", True), ("A manager has to approve the amount.", True), ("Do not send this before the legal team has seen it.", True),
+    ("Verify the date with the planner.", True), ("The date needs the agreement of the manager.", True), ("Someone at COMPANY has to make the choice.", True), ("The bond is old. Make sure that a new one came.", True),
+    ("The contractor should check that the valve is closed.", False), ("CONTRACTOR must confirm the date in its next letter.", False), ("The site team checked that the area is free.", False), ("The clause was decided in the earlier letter.", False)])  # fmt: skip
+def test_a_note_holds_by_who_has_to_do_it(note, holds):
+    assert bool(letter_reply_checks._DECIDES.search(note)) is holds
+
+
+def test_a_permission_that_the_second_writing_adds_holds_the_approval(ai, second):
+    one = "COMPANY agrees when CONTRACTOR sends the pump data sheets first. [S1]"
+    ai[1][:] = [_said(one), json.dumps([_point()]), _said(one.replace("first.", "first, and CONTRACTOR may order the pump."))]
+    text = _write()["text"]
+    assert any("another condition, permission or party" in f and "may order the pump" in f for f in text["faults"])
+    with pytest.raises(HTTPException, match="Settle"):
+        api.approve_draft(KEY, api.ApproveIn(version=text["version"]), ALL())
+
+
 @pytest.mark.parametrize(("held", "wrong"), [
     (["a | Pump curve 4711-22.pdf | 2 pages", "b | Data sheet of the pump.pdf | 1 pages"], 0),
     ([f"a | {MINE}00015 Attachment 1.pdf | 2 pages", "b | Attachment 2.pdf | 1 pages"], 0),

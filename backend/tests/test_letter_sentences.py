@@ -80,3 +80,41 @@ def test_another_date_quantity_or_payer_is_said(one, other):
 
 def test_the_same_quantity_in_other_writing_is_no_change():
     assert S.facts("Within 14 (fourteen) days. At 10 % and USD 1,000.", "Within fourteen (14) days. At 10% and USD 1000.") == ([], [])
+
+
+@pytest.mark.parametrize("sentence", [
+    "The request for more time is refused.", "The work can go ahead.", "The deviation is granted.", "CONTRACTOR is free to use the other vendor.", "The completion date moves to 5 May 2032.",
+    "COMPANY will settle the invoice this month.", "CONTRACTOR shall carry all costs.", "COMPANY confirms the appointment of the manager.", "The vendor is acceptable to COMPANY.",
+    "CONTRACTOR shall proceed with the order.", "No payment is due.", "The request is declined."])  # fmt: skip
+def test_a_position_is_found_whatever_its_subject(sentence):
+    assert S.alone(f"The list was read. [S1]\n\n{sentence}") == [sentence]
+
+
+@pytest.mark.parametrize("sentence", [
+    "COMPANY refers to the letter of 4 November 2031.", "CONTRACTOR sends the data sheets first.", "COMPANY received the letter.", "This letter does not change the contract.", "CONTRACTOR shall also state the delivery date."])
+def test_a_request_or_a_plain_fact_is_no_position(sentence):
+    assert S.alone(f"The list was read. [S1]\n\n{sentence}") == []
+
+
+FIRST = "COMPANY agrees when CONTRACTOR sends the pump data sheets first. [S1] The pump is ordered only after the approval of COMPANY."
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("first. [S1]", "first, and CONTRACTOR may order the pump. [S1]"), ("agrees when", "agrees and"), ("agrees when CONTRACTOR sends", "does not agree until CONTRACTOR sends"), ("only after", "before"),
+    ("CONTRACTOR sends", "COMPANY sends"), ("sheets first", "sheets later")])  # fmt: skip
+def test_a_sentence_that_stays_and_turns_on_something_else_is_said(old, new):
+    second = FIRST.replace(old, new)
+    ((was, now),) = S.turned(FIRST, second)
+    assert was != now and now in S._plain(second)
+
+
+@pytest.mark.parametrize("second", [
+    FIRST, FIRST.replace("agrees when CONTRACTOR sends", "agrees once CONTRACTOR has sent"), FIRST.replace("[S1]", "[S2]"),
+    "The pump is ordered only after the approval of COMPANY. COMPANY agrees when CONTRACTOR first sends the pump data sheets. [S1]"])  # fmt: skip
+def test_the_same_condition_in_other_words_or_another_order_is_not_said(second):
+    assert S.turned(FIRST, second) == []
+
+
+@pytest.mark.parametrize("came", ["CONTRACTOR is free to start the work.", "The order goes ahead now.", "COMPANY waives the test.", "CONTRACTOR is not required to send the bond."])
+def test_a_new_leave_in_any_words_is_said(came):
+    assert S.weighty(*S.compared(FIRST, f"{FIRST}\n\n{came}")) == ([], [came])

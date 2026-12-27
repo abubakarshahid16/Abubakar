@@ -217,3 +217,10 @@ def test_a_list_whose_order_nothing_shows_guesses_no_company():
 def test_items_beyond_the_most_are_said():
     many = " ".join(f"60001{n:05d}" for n in range(V._ITEMS + 1))
     assert "NOT looked up" in _look(many).told and f"60001{V._ITEMS:05d}" in _look(many).told
+
+
+@pytest.mark.usefixtures("lists")
+def test_items_beyond_the_most_are_told_to_the_person_when_the_letter_asks_about_companies():
+    many = " ".join(f"60001{n:05d}" for n in range(V._ITEMS + 1))
+    assert f"60001{V._ITEMS:05d}" in V.unopened(_look(f"Please accept these vendors: {many}"), set())
+    assert V.unopened(_look(f"The items {many} arrived."), set()) == ""

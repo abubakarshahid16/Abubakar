@@ -155,7 +155,7 @@ def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
 
 def turned(first: str, second: str) -> list[tuple[str, str]]:
     """(first, now): the sentences that stayed for the most part and turn on another condition, leave, duty or party now. A group of words counts as
-    gone or new only when no neighbour of the like sentence has it: a condition may have moved to the next sentence."""
+    gone or new only when no changed neighbour of the like sentence has it: a condition may have moved to the next sentence."""
     was, now = split(first, parts=True), split(second, parts=True)
     out = []
     for n, y in enumerate(now):
@@ -165,10 +165,16 @@ def turned(first: str, second: str) -> list[tuple[str, str]]:
         x = was[at]
         if max(_share(x, y), _share(y, x)) < LIKE:
             continue  # it went or came as a whole: `compared` says it
-        round_x, round_y = " ".join(was[max(at - 1, 0) : at + 2]), " ".join(now[max(n - 1, 0) : n + 2])
+        round_x, round_y = _around(was, at, now), _around(now, n, was)
         if any((p.search(_bare(x)) and not p.search(_bare(round_y))) or (p.search(_bare(y)) and not p.search(_bare(round_x))) for p in _TURNS.values()) or _other_party(x, y):
             out.append((_plain(x), _plain(y)))
     return out
+
+
+def _around(some: list[str], n: int, others: list[str]) -> str:
+    """The sentence with those of its neighbours that the other writing does not hold word for word."""
+    same = {_key(x) for x in others}
+    return " ".join(x for k, x in enumerate(some[max(n - 1, 0) : n + 2], max(n - 1, 0)) if k == n or _key(x) not in same)
 
 
 def _bare(text: str) -> str:
