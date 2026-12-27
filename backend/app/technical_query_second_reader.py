@@ -340,13 +340,15 @@ def said(o: dict[str, Any], mark: str = "") -> str:
             f"Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}")  # fmt: skip
 
 
-#: What has to be done, agreed or handed in before something else may begin.
-_FIRST = re.compile(r"\b(?:before|prior to|until|not (?:start|begin|proceed|commence)|(?:prior|written|company'?s?) approval|approved by)\b", re.IGNORECASE)
+#: A page's words that oblige.
+_DUTY = re.compile(r"\b(?:shall|must|required|prerequisite|precondition|subject to|only\b.{0,60}\bapproved)\b", re.IGNORECASE)
 
 
-def _stands_before(o: dict[str, Any]) -> bool:
-    """A page that code found makes the work wait for something: a letter that lets the work go on may not leave it out, asked or not."""
-    return o["proven"] and o["asks"] != "less" and bool(_FIRST.search(o["quote"]) and _FIRST.search(f"{o['better']} {o['why']}"))
+def duties(points: list[dict[str, Any]], cited: set[tuple[str, int]]) -> None:
+    """Marks each point whose page code found, that asks no less and that gives a duty from a page the letter itself cites or the next one: the letter
+    speaks of that rule, so it may not leave the duty out, whatever the reader thinks was asked (five right points were lost so, 27 Dec 2026)."""
+    for o in points:
+        o["duty"] = o["proven"] and o["asks"] != "less" and bool(_DUTY.search(o["quote"])) and any((o["document_id"], o["page"] - d) in cited for d in (0, 1))
 
 
 def advice_only(o: dict[str, Any]) -> bool:
@@ -355,7 +357,7 @@ def advice_only(o: dict[str, Any]) -> bool:
     the letter orders though a later contract paper, whose words code found, removed it."""
     if o["removed"] or o["about"] == "not asked":
         return False
-    return o["effect"] == "asks too much" or (o["effect"] == "wrong" and o["asks"] == "less") or (o["about"] == "beside" and o["effect"] in ("wrong", "incomplete", "gives away") and not _stands_before(o))
+    return o["effect"] == "asks too much" or (o["effect"] == "wrong" and o["asks"] == "less") or (o["about"] == "beside" and o["effect"] in ("wrong", "incomplete", "gives away") and not o.get("duty"))
 
 
 def goes_back(found: list[str], points: list[dict[str, Any]], decisions: list | None = None) -> list[str]:

@@ -590,6 +590,14 @@ def _looks(matter: str, reply: str, other, third, *, run, stop, heard, laid: str
     return [errors.fell_back("technical_query_direct: one of two second readings failed; the other goes on", e, claude_session.Answer()) if e else b.result() for b, e in zip(both, failed, strict=True)]
 
 
+def _pages_cited(letter: str) -> set[tuple[str, int]]:
+    """The pages the letter's sources name; none when it could not be read."""
+    try:
+        return {(s["document_id"], s["page"]) for s in sources_of(parts_of(letter)["sources"]).values()}
+    except NotWritten:
+        return set()
+
+
 def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None, lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
@@ -611,6 +619,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     reads = [R.objections(x.text, proven) if x.ended == claude_session.FINISHED else None for x in looked]
     read = R.join(reads) if len(reads) > 1 else reads[0]
     points, cut = read or ([], 0)
+    R.duties(points, _pages_cited(letter.text))
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
     told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]

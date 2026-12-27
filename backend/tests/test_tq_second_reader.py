@@ -195,11 +195,15 @@ def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library,
     assert any("answers this question otherwise" in x or "is not used" in x for x in lines)
 
 
-def test_s26_what_must_stand_before_the_work_is_no_mere_advice():
-    o = {"removed": False, "about": "beside", "effect": "incomplete", "asks": "more", "proven": True, "why": "", "better": "The study comes before the design.",
-         "quote": "The study shall be accepted prior to detailed design."}  # fmt: skip
-    assert not R.advice_only(o)
-    assert all(R.advice_only({**o, **x}) for x in ({"proven": False}, {"asks": "less"}, {"quote": "The study has ten pages."}, {"better": "Name the study."}))
+def test_s26_a_duty_on_a_page_the_letter_cites_is_no_mere_advice():
+    o = {"removed": False, "about": "beside", "effect": "incomplete", "asks": "more", "proven": True, "document_id": "a", "page": 5, "quote": "The study is a prerequisite for the design."}
+    def held(cited=(("a", 5),), **more):
+        points = [{**o, **more}]
+        R.duties(points, set(cited))
+        return R.advice_only(points[0])
+
+    assert not held() and not held(cited=[("a", 4)]) and not held(quote="Only products approved by COMPANY are used.")
+    assert held(cited=[("a", 6)]) and held(cited=[("b", 5)]) and held(proven=False) and held(asks="less") and held(quote="The study has ten pages.")
 
 
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
