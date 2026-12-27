@@ -1011,7 +1011,7 @@ def test_a_long_list_of_pages_can_be_read_to_its_end(library):
     from app import library_reader as L
 
     with db.connect() as conn:
-        conn.executemany("INSERT INTO pages (document_id, page_no, text, char_count) VALUES ('spec', ?, 'an invented flange note', 23)", [(n,) for n in range(501, 513)])
+        conn.executemany("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES ('spec', ?, 'an invented flange note', 23, 0)", [(n,) for n in range(501, 513)])
     reader = L.Reader({"spec"})
     first, second = reader.find_words("invented flange", limit=5), reader.find_words("invented flange", limit=10, skip=5)
     assert "12 page(s) have these words, the first 5 (go on with skip=5," in first and "page 505 |" in first and "page 506 |" not in first
