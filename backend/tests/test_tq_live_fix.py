@@ -887,3 +887,12 @@ def test_a_given_up_message_google_no_longer_has_is_set_aside_and_one_that_is_th
     with db.connect() as conn:
         states = dict(conn.execute("SELECT provider_message_id, state FROM gmail_failed_messages WHERE mailbox_id='box-1'").fetchall())
         assert states == {"there": "failed", "away": "gone", "busy": "failed"}
+
+
+def test_a_token_that_is_being_replaced_is_not_taken_for_a_missing_one(monkeypatch):
+    from app import gmail_credentials
+
+    seen = iter([None, "new"])
+    monkeypatch.setattr(gmail_credentials, "SECOND_LOOK_SECONDS", 0)
+    monkeypatch.setattr(gmail_credentials, "_keyring", lambda: type("Keychain", (), {"get_password": lambda *_: next(seen)})())
+    assert gmail_credentials.get_refresh_token("mb") == "new"

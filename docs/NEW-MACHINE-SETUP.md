@@ -35,11 +35,15 @@ same on both, and so is the user name: stored e-mails carry their full path (`gm
 | Git, gitleaks | 2.50.1, 8.30.1 |
 | Claude | 2.1.348 |
 | LibreOffice, Word, 7-Zip | 26.8.3, 16.118.1, 26.06 |
+| For the microphone only | macOS 26, Apple's Command Line Tools (`swiftc`), the English speech language |
 | Ollama | 0.40.6, with `qwen3.5:9b-q4_K_M` only; never the 35B model |
 
 1. Clone the repository, check out OLD's commit, `git config core.hooksPath .githooks`.
 2. `python3.12 -m venv .venv`, then install OLD's exact package list (`pip freeze` of OLD's venv), not only `requirements.txt`: most packages that come
    in through others are not pinned there.
+   Then the private files that sit beside the code and are in no clone. `git status --ignored --short` on OLD names them; needed are every
+   `*.local.json` under `backend/app/reference` and `.githooks/client-identifiers.local` (without it the client-name check before a commit is
+   skipped). Not the rest of that list.
 3. `python scripts/fetch_models.py`, then `--verify-only`. In `frontend`: `npm ci`.
 4. Copy the start and update scripts of the proof folder as files, and compare their checksums. The update gate expects a running live app, so it
    cannot do the first install; one update is tried on NEW before NEW is called ready.
@@ -88,7 +92,7 @@ Only when the owner's list is done (all papers in, TQ and CFC, letters and the a
   writes two launch agents and prints the lines that load them. The app is started at sign-in and whenever it is down (looked at every minute),
   never into an update; every night at 02:30 a proven backup is made and copied to the second disk.
   `scripts/server_keeper.py status --data-dir ... --backups ...` says in one look whether all is well.
-- **What the nightly backup does not hold:** `backend/.env` and the start and update scripts. The owner keeps a protected copy of both. The second disk
+- **What the nightly backup does not hold:** `backend/.env`, the private files of section 1 step 2, and the start and update scripts. The owner keeps a protected copy of them. The second disk
   holds client papers: it is encrypted (Disk Utility, APFS Encrypted) and stays in the locked room.
 - macOS may refuse a background program an external disk until somebody allows it once. So the first backup is started by hand, as the agent:
   `launchctl kickstart gui/$(id -u)/com.rag-intelligence.backup`, and `status` is read afterwards.
