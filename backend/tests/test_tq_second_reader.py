@@ -389,7 +389,7 @@ def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_agains
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
     unused = "Plan 11 is accepted" not in made["result"]["answer"]
-    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x for x in notes_of(made)))
+    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x or R.NOW in x for x in notes_of(made)))
     assert unused or not any(m.get("effect") == "unsafe" for m in more)
 
 

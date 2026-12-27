@@ -80,13 +80,15 @@ NOT_COMPARED = ("the letter was written a second time, and the app could not com
 UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page if one is found; for cost or time write that this reply does not decide it. Sentence: "
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
 LEFT = "this order of the first letter names a page and was not found again in the second letter. See whether the contractor still needs it. Sentence: "
+NOW = " The second letter now answers: "
+NOT_THERE = " THIS IS NOT IN THE LETTER"
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
 OTHER, COST = " A figure, a yes or no, or a direction in it is not the same as before.", " It is about cost or time."
 #: How the ground of a page begins (`technical_query_chooser`).
 READ = " A fresh AI reader "
-_WAYS = re.compile(r"\b(open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only)(?:s|d|ed)?\b")
+_WAYS = re.compile(r"\b(contractor|company|vendor|include|exclude|approve|decline|prohibit|manual|automatic|carbon|stainless|one|two|three|four|five|six|half|double|single|all|each|open|close|above|below|before|after|upstream|downstream|inlet|outlet|inside|outside|maximum|minimum|most|least|accept|allow|permit|require|optional|only)(?:s|d|ed|ted)?\b")
 _COSTS = re.compile(r"\b(?:costs?|price|pay(?:s|ment)?|claim|time|schedule|delay)\b", re.IGNORECASE)
 DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
@@ -363,8 +365,9 @@ def weighs(note: str) -> bool:
 
 def _turns(a: str, b: str) -> bool:
     """Another figure, another number of "no", or another direction ("fail open" and "fail closed")."""
-    ways = [sorted(set(_WAYS.findall(_plain(x, whole=True).casefold()))) for x in (a, b)]
-    return sense(_plain(a, whole=True)) != sense(_plain(b, whole=True)) or ways[0] != ways[1]
+    one, two = (set(_WAYS.findall(_plain(x, whole=True).casefold())) for x in (a, b))
+    swapped = (one - two and two - one) or (one ^ two) & {"only", "optional", "exclude", "prohibit", "decline"}
+    return sense(_plain(a, whole=True)) != sense(_plain(b, whole=True)) or bool(swapped)
 
 
 def same_words(a: str, b: str) -> bool:
@@ -434,6 +437,28 @@ def first_stays(before: list | None, after: list | None, points: list[dict[str, 
         return bool(theirs) and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
 
     return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
+
+
+def not_there(o: dict[str, Any], letter: str) -> str:
+    """What of an unsafe point the second letter does not show: its figures, else its words; "" when it stands there. The five release letters of
+    27 Dec 2026: a point marked unsafe became half a sentence, and no note said so. Code only looks, the engineer decides."""
+    if o["effect"] != "unsafe":
+        return ""
+    figures = [x for x in dict.fromkeys(re.findall(r"\d+(?:\.\d+)?", o["better"])) if not re.search(rf"(?<![\d.]){re.escape(x)}(?!\d|\.\d)", letter)]
+    if figures:
+        return f"{NOT_THERE}: {', '.join(figures)}."
+    words = set(re.findall(r"[a-z]{4,}", o["better"].casefold()))
+    there = max((len(words & set(re.findall(r"[a-z]{4,}", x.casefold()))) for x in re.split(r"(?<=[.;])\s|\n", letter)), default=0)
+    return f"{NOT_THERE} in these words." if words and 2 * there < len(words) else ""
+
+
+def joined(told: list[tuple[dict[str, Any], str]], changed: dict[str, str], letter: str) -> dict[str, str]:
+    """{a point's line: the line with what became of it}. The change of the decision it names is taken out of `changed`: one point, one line."""
+    out = {}
+    for o, line in told:
+        key = next((k for k, note in changed.items() if _names(o, k) and " Now: " in note), None)
+        out[line] = line + (NOW + changed.pop(key).split(" Now: ", 1)[1] if key else "") + not_there(o, letter)
+    return out
 
 
 def notes(lines: list[str], again: bool = False) -> list[str]:

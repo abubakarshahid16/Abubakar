@@ -417,3 +417,21 @@ def test_t11_an_easier_answer_is_never_put_to_rest():
     asked = C.choices([choice(readings=READINGS, used=2)], points := C.R.objections(json.dumps([point(better="Plan 53B with a pressurised barrier", decision="D1", effect="wrong")]), lambda *a: True)[0])
     out = C.settled(asked, C.picked(json.dumps([pick("Plan 11", c) for c in asked]), asked, lambda *a: True), points, ["the point"])
     assert any(C.STRICTER in x for x in out["hold"]) and "the point" in out["hold"] and not out["beside"]
+
+
+def test_t12_one_point_is_one_line_and_says_what_is_not_in_the_letter(library, on, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_chooser_enabled", False)
+    raw = point(decision="D1", effect="unsafe", better="a wall for 2 psig on three sides")
+    for says, missing in (("a wall for 2 psig on three sides", False), ("a wall", True)):
+        after = choice(asked="hazard", readings=[*choice()["readings"], {"says": says, "asks": "more"}], used=3)
+        _seen, made = play(library, [full(choice(asked="hazard")), full(after, evaluation=f"COMPANY requires {says} [S1].")], [raw])
+        lines = [x for x in notes_of(made) if "may be unsafe" in x]
+        assert len(lines) == 1 and C.R.NOW.strip() in lines[0] and (f"{C.R.NOT_THERE}: 2" in lines[0]) is missing
+        assert not any("answers this question otherwise" in x for x in notes_of(made))
+
+
+def test_t12_not_there_reads_whole_figures_and_words():
+    unsafe = {"effect": "unsafe", "better": "a gap of 2 m"}
+    assert C.R.not_there(unsafe, "a gap of 12 m and 2.5 bar") and not C.R.not_there(unsafe, "a gap of 2 m.") and not C.R.not_there({**unsafe, "effect": "wrong"}, "")
+    vent = {"effect": "unsafe", "better": "route the vent to a safe place"}
+    assert C.R.not_there(vent, "The seal is double.") and not C.R.not_there(vent, "CONTRACTOR shall route the vent to a safe place outside.")
