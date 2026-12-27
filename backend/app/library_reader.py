@@ -99,6 +99,10 @@ def _skipped(value: Any) -> int:
         return 0
 
 
+#: Beside a search that could not see every held paper.
+NOT_ALL_SEARCHED = "{n} held paper(s) could not be searched or shown here: never write as a fact that something is not in the papers held."
+
+
 class Reader:
     """The tools over the documents of `allowed`. `hand_over(ids)` returns those of `ids` whose words may go out now (all of them when
     it is not given); `note(conn, id)` adds words to a document's line (its authority, its edition). `opened` holds the pages handed
@@ -128,6 +132,10 @@ class Reader:
                 "k.superseded_by FROM documents d LEFT JOIN document_classification k ON k.document_id = d.id "
                 "WHERE d.status = 'ready' AND d.id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),)):  # fmt: skip
                 self._documents[row[0]] = dict(zip(COLUMNS, row, strict=True))
+            #: contract papers and standards that are held but not read in (a file split into parts is read through its parts): no search here sees them
+            self.unread = frozenset(r[0] for r in rows_at_once(conn, "SELECT d.id FROM documents d JOIN document_classification k ON k.document_id = d.id WHERE d.status <> 'ready' "
+                "AND k.document_role IN ('CONTRACT_DOCUMENT', 'COMPANY_STANDARD') AND NOT EXISTS (SELECT 1 FROM merged_pdf_parts m WHERE m.parent_id = d.id) "
+                "AND d.id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),)))  # fmt: skip
         self.ids = frozenset(self._documents)
 
     # ------------------------------------------------------------ one document
@@ -270,7 +278,9 @@ class Reader:
             lines += [line] if line else []
         rest = f" (go on with skip={end}, or name one document, or use rarer words)" if rows and end < found else ""
         here = f", none after number {before}." if found and not rows else f", numbers {before + 1} to {end}{rest}:" if before else f", the first {end}{rest}:" if rest else ":"
-        return "\n".join([f"{found} page(s) have these words{here}", *lines])
+        out_of_reach = len(self.unread) + len({d for d, _n, _t in rows} - given) if not document_id else 0
+        gap = [NOT_ALL_SEARCHED.format(n=out_of_reach)] if out_of_reach else []
+        return "\n".join([f"{found} page(s) have these words{here}", *lines, *gap])
 
     def list_contents(self, document_id: str) -> str:
         d = self._open(document_id)

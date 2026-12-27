@@ -14,6 +14,7 @@ TECH, PRICE = "\u201cThe lid shall have eight bolts\u201d", "\u201cThe price of 
 
 
 @pytest.mark.parametrize("words", [
+    "The new lid is at the cost of CONTRACTOR.", "No time is added.", "CONTRACTOR accepted the lid without any cost and schedule impact.", "The extra lid is for CONTRACTOR to fund.", "The lids are paid by the CONTRACTOR.",
     "The contractor bears the cost.", "This is for the CONTRACTOR's account.", "CONTRACTOR shall do this at its own expense.", "This does not affect cost or schedule.",
     "The CONTRACT price remains unchanged.", "The lid is within the lump sum.", "The change is cost neutral.", "No time extension is given.", "There is no cost or schedule impact.",
     "The lid is fitted at no additional cost to COMPANY.", "CONTRACTOR is responsible for all costs.", "All costs are the CONTRACTOR's responsibility.",
