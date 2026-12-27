@@ -11,8 +11,8 @@ model: sonnet
 
 - CLAUDE.md wins over everything below. Never read `backend/.env` or a credential file; no client document text or client identifier in a report, test, commit or pull request.
 - Look at `git diff origin/main...HEAD` (or the commit or files you were given). `gh pr view` does not work here. Report only; change nothing.
-- This is ONE of the possible reviewers of a change, not an extra round. A change to how answers, letters or reviews are searched, read, decided or checked goes to `answer-path-reviewer` instead.
-- The app is FastAPI with SQLite and React: read the Node examples as their Python equivalent. `npm audit` runs already on GitHub; do not repeat it.
+- This is ONE of the possible reviewers of a change, not an extra round. A change to how answers, letters or reviews are searched, read, decided or checked goes to `answer-path-reviewer`; its access rights and what it sends outside the Mac are still checked here.
+- The app is FastAPI with SQLite and React: read the Node examples as their Python equivalent. `npm audit` runs already on GitHub; do not repeat it, and skip the ESLint command (not set up).
 - Check first: who may open which paper (a paper outside the caller's rights is counted, never named), and that nothing new leaves the Mac except through the listed transport modules.
 
 ## Prompt Defense Baseline

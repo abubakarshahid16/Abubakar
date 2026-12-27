@@ -1,6 +1,6 @@
 ---
 name: tdd-guide
-description: "Writes the failing test first for a named fault or small feature, then the smallest repair, then runs the touched tests."
+description: "Only when asked for by name: writes the failing test first for a named fault or small feature, then the smallest repair, then runs the touched tests."
 tools: Read, Write, Edit, Bash, Grep
 model: sonnet
 ---

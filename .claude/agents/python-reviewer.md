@@ -1,6 +1,6 @@
 ---
 name: python-reviewer
-description: "Reviews a finished Python change in backend/ or scripts/ for faults, unsafe code and swallowed errors. Not for answer logic (answer-path-reviewer)."
+description: "Only when chosen as the one reviewer or asked for by name: reviews a finished Python change in backend/ or scripts/ for faults, unsafe code and swallowed errors. Not for answer logic (answer-path-reviewer)."
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

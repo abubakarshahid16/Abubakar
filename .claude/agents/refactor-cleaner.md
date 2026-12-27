@@ -10,7 +10,7 @@ model: sonnet
 ## In this project
 
 - CLAUDE.md wins over everything below. Never read `backend/.env` or a credential file; no client document text or client identifier in a report, test, commit or pull request.
-- Work only in the part you were given, on a branch, never on code another thread is changing. Program code only: never data, papers, databases, backups or files outside git.
+- Work only in the part you were given, in your own worktree, never on code another thread is changing; never switch branches in the live checkout. An unused or duplicate FILE is moved to a `_to_delete` folder, never deleted; taking unused lines out of a file is fine. Program code only: never data, papers, databases, backups or files outside git.
 - knip, depcheck and ts-prune are not set up, and `npx` would download and run them: do not. Use the code-search tools, `ruff check --select F401,F811,F841 <files>` for Python and `npm run typecheck` for the pages.
 - Before removing: search by name in code, tests, scripts, settings, docs and as text (routes, switches and job names are called by text). Unsure means it stays and goes on the list.
 - Run the touched tests, never the whole suite.
