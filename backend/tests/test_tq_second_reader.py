@@ -441,6 +441,7 @@ def test_s20_an_empty_new_check_goes_back(library, on, again):
 
 
 @pytest.mark.parametrize("more", [{}, {"asked": "hazard"}, {"asked": None, "rests_on": 3, "again": []}, {"rests_on": "final"}, {"rests_on": "preliminary", "again": CHECK}, {"asked": "no, CFC-7 deals with it"},
+                                  {"rests_on": "preliminary", "again": "The contractor checks the loads against final vendor data; no order before check and approval."},
                                   {"rests_on": "preliminary", "again": "The contractor repeats the calculation with the final data and confirms that no change is required."},
                                   {"rests_on": "preliminary", "again": "No order before the contractor has compared the loads with the final data."}])  # fmt: skip
 def test_s20_a_list_without_these_faults_costs_no_second_writing(library, on, more):
@@ -520,6 +521,7 @@ def test_s23_a_point_that_shows_its_scope_goes_back_and_one_that_asks_the_same_n
         assert len(run.seen) == 3 and not any("did not show" in x for x in notes_of(made))
 
 
-@pytest.mark.parametrize("again", ["No additional check is needed at all.", "The contractor need not check this again.", "There is nothing to check again here.", "A new check is unnecessary at this stage."])
+@pytest.mark.parametrize("again", ["No additional check is needed at all.", "The contractor need not check this again.", "There is nothing to check again here.", "A new check is unnecessary at this stage.",
+                                   "No further checks are needed at this stage.", "No further checking is required for this item."])
 def test_s23_more_ways_to_say_no_check(again):
     assert R.to_mend([choice(rests_on="preliminary", again=again)])
