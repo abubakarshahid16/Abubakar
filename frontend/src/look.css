@@ -171,8 +171,8 @@
 }
 @media (min-width: 768px) and (max-height: 780px) {
   :root[data-look="new"] #sidebar-nav .menu-item { min-height: 28px; padding-block: 2px; }
-  :root[data-look="new"] #sidebar-nav .menu-name { padding-block: 8px 4px; }
-  :root[data-look="new"] #sidebar-nav .menu-name__line { display: none; }
+  :root[data-look="new"] #sidebar-nav .menu-name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; padding-block: 8px 4px; }
+  :root[data-look="new"] #sidebar-nav .menu-name__line { margin-top: 0; }
   :root[data-look="new"] #sidebar-nav .menu-foot { padding-block: 8px; }
 }
 @media (min-width: 768px) and (max-height: 640px) {

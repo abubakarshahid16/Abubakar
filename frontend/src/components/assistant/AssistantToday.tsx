@@ -64,9 +64,9 @@ function Line({ text, late, onPress, disabled }: { text: string; late: boolean; 
 }
 
 /** What is new since this person last looked; nothing where that is not known. */
-function News({ brief }: { brief: Opening }) {
+function News({ brief, now }: { brief: Opening; now: Date }) {
   if (!brief.since || !brief.changes) return null;
-  return <p className="assistant-news" data-new={brief.changes.length > 0 || undefined}>{brief.changes.length > 0 ? <><strong>Since {said(brief.since)}:</strong> {brief.changes.join(", ")}.</> : `No new questions, letters or papers since ${said(brief.since)}.`}</p>;
+  return <p className="assistant-news" data-new={brief.changes.length > 0 || undefined}>{brief.changes.length > 0 ? <><strong>Since {said(brief.since, now)}:</strong> {brief.changes.join(", ")}.</> : `No new questions, letters or papers since ${said(brief.since, now)}.`}</p>;
 }
 
 function Also({ brief, onAsk, disabled }: { brief: Opening; onAsk: (question: string) => void; disabled?: boolean }) {
@@ -90,7 +90,7 @@ export function AssistantToday({ brief, onAsk, disabled, limits = false, now = n
         <AssistantMark />
         <div>
           <p className="assistant-hello" data-testid="chat-greeting">{greeting(now.getHours())}.{!brief.since && " I am your assistant."}</p>
-          {brief.since && brief.changes ? <News brief={brief} /> : <p className="assistant-lead">This is where the contractors&rsquo; questions and letters stand now. Press a number, or ask me below.</p>}
+          {brief.since && brief.changes ? <News brief={brief} now={now} /> : <p className="assistant-lead">This is where the contractors&rsquo; questions and letters stand now. Press a number, or ask me below.</p>}
         </div>
       </header>
       {first && firstAsk && (
@@ -123,7 +123,7 @@ export function AssistantHere({ brief, here, onAsk, now = new Date() }: OpeningP
   return (
     <section className="assistant-today" aria-label="Your assistant">
       <p className="assistant-hello" data-testid="chat-greeting">{greeting(now.getHours())}.</p>
-      <News brief={brief} />
+      <News brief={brief} now={now} />
       <div className="assistant-here">
         <h2 className="assistant-here__title">{here.title}</h2>
         <QuickAnswer quick={{ parts: [{ head: here.head, points: here.points }], next: null, how: [] }} />

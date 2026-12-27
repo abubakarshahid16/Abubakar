@@ -198,19 +198,19 @@ describe("report download: success", () => {
     // stays a real assertion because "server-chose-this.pdf" is deliberately
     // NOT the fallback: if the Content-Disposition read were deleted, the
     // fallback would be used and this line would fail.
-    expect(clicked[0].download).not.toBe("rag-intelligence-report-rpt_abc123def456.pdf");
+    expect(clicked[0].download).not.toBe("sanad-report-rpt_abc123def456.pdf");
     expect(clicked[0].href).toBe(createdUrls[0]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("uses the name this backend actually sends", async () => {
-    // main.py - FileResponse(filename=f"rag-intelligence-report-{report_id}.pdf"),
+    // main.py - FileResponse(filename=f"sanad-report-{report_id}.pdf"),
     // which Starlette emits as `attachment; filename="..."`. This is the name a
     // reader actually gets, because the header wins whenever the server sends
     // one.
     //
     // READ THIS BEFORE TRUSTING THIS TEST. Now that the client fallback is
-    // ALSO `rag-intelligence-report-{id}.pdf`, the server name and the
+    // ALSO `sanad-report-{id}.pdf`, the server name and the
     // fallback are the same string, so this case can no longer fail if the
     // Content-Disposition read is deleted - it would pass on the fallback
     // alone. That is the exact trap the first test in this block was written
@@ -221,13 +221,13 @@ describe("report download: success", () => {
     stubFetch(() =>
       pdfResponse({
         "Content-Disposition":
-          'attachment; filename="rag-intelligence-report-rpt_abc123def456.pdf"',
+          'attachment; filename="sanad-report-rpt_abc123def456.pdf"',
       }),
     );
     await clickDownload();
 
     await waitFor(() => expect(clicked).toHaveLength(1));
-    expect(clicked[0].download).toBe("rag-intelligence-report-rpt_abc123def456.pdf");
+    expect(clicked[0].download).toBe("sanad-report-rpt_abc123def456.pdf");
   });
 
   it("falls back to a sane name when the server sends no Content-Disposition", async () => {
@@ -239,7 +239,7 @@ describe("report download: success", () => {
     // must always change together: renaming only this expectation would turn a
     // real mismatch into a green test, and renaming only client.ts would fail
     // here - which is the point.
-    expect(clicked[0].download).toBe("rag-intelligence-report-rpt_abc123def456.pdf");
+    expect(clicked[0].download).toBe("sanad-report-rpt_abc123def456.pdf");
   });
 
   it("revokes the object URL — a leaked one pins the whole PDF in memory", async () => {
