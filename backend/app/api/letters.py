@@ -135,7 +135,7 @@ class LetterSourceOut(BaseModel):
     page: int
     clause: str
     quote: str
-    found: str  # yes / picture / no
+    found: str  # yes / table / picture / no
     clause_seen: bool
 
 

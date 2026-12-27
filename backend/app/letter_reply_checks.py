@@ -38,6 +38,8 @@ _WAY = re.compile(
     r"\b(?:submit\w*|sends?|presents?|raises?|requests?|proposes?|notif\w+|notices?|entitle\w*|free to|(?-i:may)|can|pursue\w*|substantiat\w*|until|later|after|in due course|remains? open"
     r"|will (?:review|consider|assess|evaluate|state|look|decide))\b", re.IGNORECASE)  # fmt: skip
 _NOTICE = re.compile(r"\brights under\b|\bnotices?\b.{0,80}\b(?:within|under|days)\b|\bnotif\w+\b.{0,80}\bdays\b", re.IGNORECASE)
+#: COMPANY keeping its own rights shows nobody a way; with the contractor, a claim, a notice, cost or time in the sentence it is read as before.
+_OWN_RIGHTS = re.compile(r"^\W*(?:\d{1,2}[.)]\s*)?COMPANY (?:also |further )?(?:keeps|reserves|retains|waives none of|does not waive) (?:any of |all (?:of )?)?its rights\b(?!.*\b(?:contractor|request\w*|notices?|notif\w+|days|time|you|your|later|submi\w+|consider\w*|review\w*|will|unless|until|if|evaluat\w*|assess\w*|decid\w*|propos\w*)\b)", re.IGNORECASE)
 _REFUSED = re.compile(r"\b(?:no|not|nor|neither|never|refuse[sd]?|reject(?:s|ed)?)\b", re.IGNORECASE)
 _STILL_OPEN = re.compile(r"\b(?:unless|until|except|later|if|but|however|without|prevents?|objection to CONTRACTOR|CONTRACTOR (?:may|can)|again|will (?:review|consider|assess))\b", re.IGNORECASE)
 CLAIM_WAY = "Read whether this shows the contractor a way to a claim, or leaves cost or time open: "
@@ -51,7 +53,7 @@ NOTE_DECIDES = "To do before this letter goes, by its notes: "
 _DECIDES = re.compile(
     r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
     r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
-    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|(?:(?:^\W*(?:\d+\W+)?|[.,;:!?]\W*)(?:please |first |also |then )?|\b(?:please|must|to|should|and|first|so) )check (?:\w+ ){0,4}(?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
     r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
@@ -229,7 +231,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
             pages[n] = D._page_text(conn, s["document_id"], s["page"] - 1, s["page"] + 1)  # its words may stand one page beside, as in `checked_source`
             got = D.checked_source(conn, {**s, "clause": _clause(s["clause"])}, reader)
             sources.append({"n": n, "document_id": s["document_id"], "name": s["paper"] or D._stored_name(conn, s["document_id"]) or "a paper held without a title", "page": got["page"], "clause": s["clause"],
-                            "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
+                            "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "table" if got["table"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
@@ -262,6 +264,8 @@ def _other_source(letter: str, listed: dict[int, dict], pages: dict[int, str]) -
 
 def _way_to_a_claim(sentence: str) -> bool:
     if _REFUSED.search(sentence) and not _STILL_OPEN.search(sentence):
+        return False
+    if _OWN_RIGHTS.search(sentence) and not _MONEY.search(sentence):
         return False
     return bool((_MONEY.search(sentence) and _WAY.search(sentence)) or _NOTICE.search(sentence))
 
@@ -303,6 +307,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The words behind {_which(gone)} were not found on the page named. Read the page before you rely on the sentence.")
     if seen := sorted(n for n in used if n in listed and listed[n]["found"] == "picture"):
         faults.append(f"The words behind {_which(seen)} were read from the picture of a page. Compare them.")
+    if cells := sorted(n for n in used if n in listed and listed[n]["found"] == "table"):
+        faults.append(f"The words behind {_which(cells)} stand in a table, whose cells the page's own text gives in another order. Compare them.")
     if unseen := sorted(n for n in used if n in listed and listed[n]["found"] == "yes" and not listed[n]["clause_seen"]):
         faults.append(f"The clause number of {_which(unseen)} was not seen on its page. Check it.")
     for clauses, marks in _clauses_and_marks(letter) if said.get("other_source") else []:  # after a person's change too: the sentence as it stands now
@@ -314,7 +320,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
-    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(x)]:
+    if open_notes := [x for x in said.get("notes") or [] if _DECIDES.search(clean(x))]:
         faults.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if said.get("no_list"):
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")

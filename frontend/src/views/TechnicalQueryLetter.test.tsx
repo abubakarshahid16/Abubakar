@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { ReplyLetter } from "../api/technicalQueries";
-import { EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, NOTES_WORDS, SHOW_CHECKS } from "./TechnicalQueryLetter";
+import { decideNotes, EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, NOTES_WORDS, SHOW_CHECKS } from "./TechnicalQueryLetter";
 
 const LETTER: ReplyLetter = {
   header: "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent.",
@@ -138,5 +138,16 @@ describe("LetterWithEvidence", () => {
     expect(screen.getByTestId("decide-first")).toHaveTextContent("which invented edition governs");
     expect(screen.getByTestId("engineer-notes")).not.toHaveTextContent("invented edition");
     expect(screen.getByTestId("engineer-notes")).toHaveTextContent("A plain note.");
+  });
+
+  it("says that the letter was written twice once, apart from the points to settle", () => {
+    const twice = [{ t: "- Decide this first, before the letter is approved: the letter was written a second time and nobody has read it again. Compare every decision.", n: null, flag: false }];
+    const real = [{ t: "- Decide this first, before the letter is approved: which invented edition governs.", n: null, flag: false }];
+    expect(decideNotes([twice, real])).toEqual({ decide: [real], twice: true });
+    expect(decideNotes([twice])).toEqual({ decide: [twice], twice: false }); // it holds the approval, so alone it stays a point
+    render(<LetterWithEvidence letter={{ ...LETTER, notes: [real, twice] }} />);
+    expect(screen.getByTestId("decide-first").querySelectorAll("li")).toHaveLength(1);
+    expect(screen.getByTestId("written-twice")).toHaveTextContent("wrote this letter a second time");
+    expect(screen.getByTestId("engineer-notes")).not.toHaveTextContent("second time");
   });
 });
