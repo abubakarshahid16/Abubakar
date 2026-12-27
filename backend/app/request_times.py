@@ -101,7 +101,7 @@ book = _Book()
 
 class RequestTimes:
     """Plain ASGI, around every check in `main.py`. Only `ai_words.PlainAiNames` stands outside of it, by its own rule: the moment in
-    which that changes the words of a finished answer is not in the time."""
+    which that changes the words of a finished answer is in `ms`, not in `first_ms`."""
 
     def __init__(self, app) -> None:
         self.app = app
