@@ -100,7 +100,8 @@ book = _Book()
 
 
 class RequestTimes:
-    """Plain ASGI and outermost in `main.py`, so it measures all that the browser waits for, the checks in front included."""
+    """Plain ASGI, around every check in `main.py`. Only `ai_words.PlainAiNames` stands outside of it, by its own rule: the moment in
+    which that changes the words of a finished answer is not in the time."""
 
     def __init__(self, app) -> None:
         self.app = app

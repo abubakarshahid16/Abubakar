@@ -606,10 +606,10 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-# Added after every check, so it runs around them: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
-app.add_middleware(ai_words.PlainAiNames)
-# Added LAST, so it runs outermost: the time and number of every request (owner, 27 Dec 2026).
+# Added after every check, so it runs around them: the time and number of every request (owner, 27 Dec 2026).
 app.add_middleware(request_times.RequestTimes)
+# Added LAST, so no layer stands outside it: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
+app.add_middleware(ai_words.PlainAiNames)
 
 
 # ------------------------------------------------------------------ health
