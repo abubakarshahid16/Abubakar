@@ -449,6 +449,24 @@ def test_every_reason_that_holds_an_approval_is_in_the_mail_and_only_small_check
     assert "no source" in _points("COMPANY accepts seal flush plan 53B.", evidence_state="rejected")[0][-1]
 
 
+def test_the_line_of_a_second_writing_stands_apart_from_the_points_to_decide(google):
+    """True of two replies in three, it hid the points a person must really settle (audit, 28 Dec 2026, T17). Alone it stays a point."""
+    from app import technical_query_auto
+    from app.technical_query_decide import SETTLE_FIRST
+    from app.technical_query_second_reader import REWRITTEN
+
+    letter, line = "COMPANY accepts seal flush plan 53B [S1].\n\n**Notes for the engineer (not sent)**\n", f"- {SETTLE_FIRST}{REWRITTEN}"
+    decide, check = _points(f"{letter}- {SETTLE_FIRST}which paint applies.\n{line}")
+    assert len(decide) == 1 and "which paint applies" in decide[0] and sum(REWRITTEN in x for x in check) == 1
+    raw, _kind = M.compose(*M.made_for("q1", ADMIN), to=ENGINEER, code="0123456789")
+    text = " ".join(email.message_from_bytes(raw, policy=policy.default).get_body(("plain",)).get_content().split())
+    assert text.count("nobody has read it again") == 1 and "The letter was written a second time" in text
+    decide, check = _points(letter + line)
+    assert len(decide) == 1 and REWRITTEN in decide[0] and not any(REWRITTEN in x for x in check)
+    held = {"answer": f"{letter}- {SETTLE_FIRST}which paint applies.\n{line}", "model": "claude-x"}
+    assert technical_query_auto.SETTLE_REASON in technical_query_auto.approval_reasons(held)
+
+
 def test_the_mail_names_the_paper_behind_a_mark_and_speaks_to_someone_without_the_app(google):
     notes = "\n\n**Notes for the engineer (not sent)**\n- Decide first: whether plan 53B stands [S1].\n- See also [S7]."
     with db.connect() as conn:
