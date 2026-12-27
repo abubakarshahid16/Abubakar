@@ -251,6 +251,7 @@ def warnings(item: dict[str, Any]) -> list[str]:
     """Open warnings on the reply waiting for approval, in plain words: a bulk approval leaves such a row out unless the person asks
     for it. Never a substitute for the approval checks themselves (`technical_queries.approval_problem`)."""
     from .technical_query_auto import ready
+    from .technical_query_run_notes import MADE
     from .technical_query_unfinished import stored as unfinished
 
     drafts = item.get("drafts") or []
@@ -270,7 +271,8 @@ def warnings(item: dict[str, Any]) -> list[str]:
     if any(e.get("evidence_state") in UNRESOLVED_EVIDENCE_STATES for e in item.get("evidence") or []):
         out.append("A source is not yet confirmed by a reviewer.")
     try:
-        marks = ready(item).get("marks") or []
+        # how the reply was made (`MADE`) is no point to check: the page folds it away
+        marks = [m for m in ready(item).get("marks") or [] if not m.startswith(MADE)]
     except (ValueError, TypeError, KeyError, AttributeError):  # a reading fault is a reason to open the reply, never a silent pass
         marks = ["The reply's checks could not be read."]
     if marks:

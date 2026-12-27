@@ -32,7 +32,7 @@ import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
-import { pointGroups, splitMarks } from "./technicalQueryReadable";
+import { RUN_POINT, pointGroups, splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
 
@@ -698,7 +698,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   /** Approved: nothing is "to check before approval" any more (seen on an approved CFC, 24 Dec 2026); the points are kept in the team notes. */
   const decided = Boolean(selected && DECIDED.includes(selected.status));
   if (selected) {
-    if (decided) decisionMarks.forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">Listed before approval.</strong> {mark}</p> }));
+    if (decided) decisionMarks.forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">{RUN_POINT.test(mark) ? "Found by the app." : "Listed before approval."}</strong> {mark}</p> }));
     const marks = splitMarks(questionMarks, unconfirmedNames.length > 0);
     problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).forEach((p) => teamNotes.push({ key: `problem-${p.words}`, node: <p data-testid="query-problem"><strong className="font-semibold">{p.words}.</strong> {p.why}</p> }));
     if (!selected.confirmed_question && !(selected.ready && questionDraft.trim())) teamNotes.push({ key: "unchecked", node: <p>{questionDraft.trim() ? "The question was suggested by the AI from the email and its files. Nobody has checked it yet." : "No question found. Type it in the box under the question."}</p> });
