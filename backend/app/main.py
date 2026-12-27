@@ -445,11 +445,13 @@ from .api import money as api_money  # noqa: E402
 from .api import heard as api_heard  # noqa: E402
 from .api import learned as api_learned  # noqa: E402
 from .api import news as api_news  # noqa: E402
+from .api import project_view as api_project_view  # noqa: E402
 
 app.include_router(api_money.router)
 app.include_router(api_learned.router)
 app.include_router(api_heard.router)
 app.include_router(api_news.router)
+app.include_router(api_project_view.router)
 
 
 #: The interactive API description. A map of every route, every parameter and
