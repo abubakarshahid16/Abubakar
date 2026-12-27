@@ -117,7 +117,8 @@ def _labels_out(page) -> bool:
             continue
         anchors = list(run.getElementsByTagNameNS("*", "anchor"))
         inside = any(getattr(a, "localName", None) in ("txbxContent", "drawing", "pict") for a in _above(run))
-        if inside or not anchors or _first(run, "txbxContent") is None or not all((v := _first(a, "positionV")) is not None and v.getAttribute("relativeFrom") == "page" for a in anchors):
+        on_page = all((v := _first(a, way)) is not None and v.getAttribute("relativeFrom") == "page" for a in anchors for way in ("positionH", "positionV"))
+        if inside or not anchors or _first(run, "txbxContent") is None or not on_page:
             continue
         own[-1].appendChild(run)  # taken out of its cell by this; the last one, so that nothing of the header moves down
         hit = True

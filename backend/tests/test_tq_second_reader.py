@@ -645,3 +645,4 @@ def test_s24_a_doubt_alone_takes_no_order_out_of_the_letter(now, stays):
     assert D._weaker(first, letter.format(now)) is stays
     assert D._weaker(first, first.replace("COMPANY accepts the larger pump seal of the bid [S1].", "See below."))
     assert not D._weaker(first, first.replace("COMPANY accepts the larger", "COMPANY does not accept the larger"))
+    assert not D._weaker("no headings at all", first)

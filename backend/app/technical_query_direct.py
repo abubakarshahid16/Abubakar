@@ -713,6 +713,10 @@ def _weaker(first: str, second: str) -> bool:
         return [text[a:b] for a, b in sentences(text)]
 
     noes = technical_query_second_reader.sense
+    try:
+        parts_of(first)
+    except NotWritten:  # the first letter could not be read: nothing to compare
+        return False
     orders = said(second, "resolution")
     every = [*said(second, "evaluation"), *orders]
     for part, among in (("evaluation", every), ("resolution", orders)):
