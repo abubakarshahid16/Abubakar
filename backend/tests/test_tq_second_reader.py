@@ -379,7 +379,7 @@ def test_s18_an_item_a_later_paper_removed_goes_back_though_it_asks_less(library
     assert "check that this paper is later" in note and "written again" in note and held(made)
 
 
-@pytest.mark.parametrize("more", [{"quote": "Nothing of this kind stands on the page at all."}, {"later_paper": "no"}, {"effect": "unsafe"}, {"later_paper": ["removed"]}])
+@pytest.mark.parametrize("more", [{"quote": "Nothing of this kind stands on the page at all."}, {"later_paper": "no", "covers": ""}, {"effect": "unsafe"}, {"later_paper": ["removed"], "covers": ""}])
 def test_s18_without_the_later_papers_words_or_when_unsafe_it_does_not_go_back(library, on, more):
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **more})]))
     made = draft(*library, run)
@@ -655,7 +655,7 @@ def two(first, one, other, *again):
 
     def run(system, task, reader, **kw):
         seen.append({"system": system, "task": task, "reader": reader, **kw})
-        text = one if system == R.BRIEF else other if system == R.OTHER_END + R.BRIEF else left.pop(0)
+        text = one if system == R.CLAUSES + R.BRIEF else other if system == R.OTHER_END + R.BRIEF else left.pop(0)
         if isinstance(text, Exception):
             raise text
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
@@ -682,7 +682,7 @@ def test_s25_what_only_one_of_two_readings_finds_goes_back(library, both):
         assert len(run.seen) == 4 and "vent of 50 mm" in run.seen[3]["task"] and held(made)
         readers = [x["reader"] for x in run.seen[:3]]
         assert len({id(r) for r in readers}) == 3 and all("secret" not in r.ids for r in readers)
-        assert {x["system"] for x in run.seen[1:3]} == {R.BRIEF, R.OTHER_END + R.BRIEF} and run.seen[1]["task"] == run.seen[2]["task"]
+        assert {x["system"] for x in run.seen[1:3]} == {R.CLAUSES + R.BRIEF, R.OTHER_END + R.BRIEF} and run.seen[1]["task"] == run.seen[2]["task"]
 
 
 @pytest.mark.parametrize("bad", [None, "It looks fine to me.", RuntimeError("invented")])
@@ -734,3 +734,30 @@ def test_s25_all_points_of_both_stay_and_a_hazard_comes_first():
     other = _read(*(point(better=f"bravo {n}") for n in range(6)))
     points, cut = R.join([one, other])
     assert len(points) == 12 and cut == 0 and [p["effect"] for p in points[:6]] == ["unsafe"] * 6
+
+
+TOO_MUCH = {"effect": "asks too much", "asks": "less", "about": "asked", "decision": "D1", "better": "Plan 11 for small pumps", "covers": "the rule names large pumps only, this one is small"}
+
+
+@pytest.mark.parametrize("effect", ["asks too much", "wrong"])
+def test_s26_a_point_that_asks_less_and_shows_its_page_and_scope_goes_back(library, on, effect):
+    run = sessions(full(choice()), json.dumps([point(**{**TOO_MUCH, "effect": effect})]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
+    made = draft(*library, run)
+    assert R.EASES in run.seen[2]["task"] and "Plan 11 is accepted" in made["result"]["answer"]
+    assert any("Plan 11 for small pumps" in x and "written again" in x for x in notes_of(made)) and held(made)
+    assert not any("not changed for this" in x or "later contract paper" in x for x in notes_of(made))
+
+
+@pytest.mark.parametrize("more", [{"covers": ""}, {"quote": "Nothing of this kind stands on the page at all."}, {"about": "beside"}, {"scope_page": 99}, {"effect": "unsafe"}])
+def test_s26_without_its_page_or_scope_or_on_safety_it_stays_with_the_engineer(library, on, more):
+    run = sessions(full(choice()), json.dumps([point(**{**TOO_MUCH, **more})]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and any("Plan 11 for small pumps" in x for x in notes_of(made))
+
+
+def test_s26_a_hazard_never_gets_the_easier_reading_this_way(library, on):
+    for first in (choice(asked="hazard"), choice()):
+        points = [point(**TOO_MUCH)] + ([point(decision="D1")] if first.get("asked") != "hazard" else [])
+        run = sessions(full(first), json.dumps(points), full({**first, "used": 2}, evaluation="Plan 11 is accepted [S1]."))
+        made = draft(*library, run)
+        assert "Plan 53B is required" in made["result"]["answer"] and "Plan 11 is accepted" not in made["result"]["answer"] and held(made)
