@@ -88,6 +88,12 @@ def asked_of(question: str) -> bool:
     return bool(re.search(rf"\b(?:{_MONEY}|{_TIME})\b|\b(?:costs?|money)[ ](?:and|or)[ ]time\b|\b(?:extra|additional|added|more)[ ]time\b", bare, re.IGNORECASE))
 
 
+def of_both(segment: str) -> bool:
+    """The sentence speaks of cost and of time."""
+    bare = _NAMES.sub(" ", _CITED.sub(" ", segment))
+    return bool((_OF_MONEY.search(bare)) and (_OF_TIME.search(bare) or re.search(r"\btime\b", bare, re.IGNORECASE)))
+
+
 def leaves_open(segment: str) -> bool:
     """The sentence says that this reply does not decide cost or time."""
     bare = _ITEM.sub("", " ".join(_CITED.sub(" ", segment).split()), count=1)

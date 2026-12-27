@@ -3,26 +3,30 @@
 # ruff: noqa: F811 - `library` is the shared fixture
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app import db, library_reader
+from app import technical_query_auto
 from app import technical_query_cost as C
 from app import technical_query_direct as D
 from tests.test_tq_direct import _doc, said
 from tests.test_tq_g_feature_off import storage  # noqa: F401
 from tests.test_wp009_tq_agent import library  # noqa: F401
+from tests.test_tq_second_reader import choice, draft, full, held, notes_of, on, point, sessions  # noqa: F401
 
 PAGE = ("The non-\nreturn valve. The pres-\nsure is 12 bar. Temper\u00adature 40\u00a0\u00b0C. Gap \u2265 50 mm. A size of 50 \u2013 60 mm. H\u2082S area. 5\u00d710. "
-        "di\ufb00erent \ufb02ange. 3/4\u2033 pipe.")  # fmt: skip
+        "di\ufb00erent \ufb02ange. 3/4\u2033 pipe. Load 2,500 kg.")  # fmt: skip
 
 
-@pytest.mark.parametrize("words", ["non-return", "nonreturn", "pressure", "the pressure is 12 bar", "Temperature", "40 \u00b0C", "40\u00b0C", ">= 50 mm", "50-60 mm", "H2S", "5x10", "different flange", '3/4"'])
+@pytest.mark.parametrize("words", ["non-return", "nonreturn", "pressure", "the pressure is 12 bar", "Temperature", "40 \u00b0C", "40\u00b0C", ">= 50 mm", "50-60 mm", "H2S", "5x10", "2500 kg", "2,500 kg", "different flange", '3/4"'])
 def test_s1_a_word_is_found_however_the_page_breaks_it(library, words):
     _doc("dash", "INV-SPEC-300.pdf", PAGE + " A row of 70-\n80 mm.", role="CONTRACT_DOCUMENT")
     assert said(library_reader.Reader({"dash"}).call("find_words", {"words": words})).startswith("1 page(s)")
 
 
-@pytest.mark.parametrize("words", ["pressures", "50-70 mm", "7080 mm", "40 \u00b0F", "100% sure", "under_line"])
+@pytest.mark.parametrize("words", ["pressures", "50-70 mm", "7080 mm", "3500 kg", "40 \u00b0F", "100% sure", "under_line"])
 def test_s1_what_is_not_there_is_not_found_and_the_next_step_is_said(library, words):
     _doc("dash", "INV-SPEC-300.pdf", PAGE + " A row of 70-\n80 mm.", role="CONTRACT_DOCUMENT")
     found = said(library_reader.Reader({"dash"}).call("find_words", {"words": words}))
@@ -42,6 +46,16 @@ def test_s2_other_words_for_not_found(text):
     assert D._not_found(text)
 
 
+@pytest.mark.parametrize("text", ["The letter gives no date for this standard.", "The CFC does not ask for a drawing; the contract applies.", "CONTRACTOR has no objection under the contract.", "The drawing is attached and the reply does not address the pump.",
+                                  "The contract applies and it does not matter which pump is used."])  # fmt: skip
+def test_s2_what_the_letter_or_the_query_does_not_say_is_no_search(text):
+    assert not D._not_found(text)
+
+
+def test_s8_the_word_in_before_a_clause_is_no_inch():
+    assert D.lone_numbers("The gap is 48 in clause 7.1 and 48 in Table 3.", "Clause 7.1: the gap is 48 mm.") == []
+
+
 def test_s8_a_figure_with_another_unit_is_no_proof():
     pages = "The gap is 48 mm. The wall is 12 mm thick. Pressure in bar: 16"
     assert D.lone_numbers("It is 48 bar.", pages) == ["48 bar"] and D.lone_numbers("It is 4.8 cm and 16 bar.", pages) == D.lone_numbers("It is 48 mm.", pages) == []
@@ -56,3 +70,40 @@ def test_t10_more_ways_to_decide_cost_or_time(text):
 def test_t10_the_list_of_decisions_stands_beside_the_words():
     assert C.asked_of("Who bears the cost?") and C.asked_of("Is extra time due?") and not C.asked_of("Which cost breakdown applies to the pump?") and not C.asked_of("How long is the test time?")
     assert C.leaves_open("This reply does not decide cost or time.") and not C.leaves_open("The pump stays.")
+
+
+#: Ways to say it that no list of words was made for (the second look of the re-check): the list of decisions says that the letter settles cost or time.
+UNHEARD = ["CONTRACTOR has a further 14 days.", "COMPANY funds the extra pump.", "The change is free to COMPANY.", "CONTRACTOR has already been paid for this.", "The date of handover is put back by a week.",
+           "This falls inside the agreed price.", "CONTRACTOR recovers nothing for it.", "COMPANY accepts the claim.", "The expense lies with the vendor of CONTRACTOR.", "The deadline is relaxed.", "No money changes hands.",
+           "The milestone stays in place.", "COMPANY grants relief for the late start.", "CONTRACTOR may invoice the work."]  # fmt: skip
+COST = {"id": "D2", "question": "What follows for CONTRACTOR?", "governs": "INV-SPEC-100, page 1", "used": 1, "why": "x", "asked": "yes", "readings": [{"says": "as written", "asks": "same"}]}
+
+
+def with_line(line, *decisions):
+    return full(choice(), *decisions, evaluation=f"Plan 53B is required for hazardous service [S1]. {line}")
+
+
+@pytest.mark.parametrize("line", UNHEARD)
+def test_t10_a_decision_on_cost_or_time_holds_however_the_letter_says_it(library, on, line):
+    made = draft(*library, sessions(with_line(line, {**COST, "cost_or_time": "yes"}), "[]"))
+    said_on = any(D.COST_UNSEEN in x for x in notes_of(made))
+    assert line in made["result"]["answer"] and said_on is not C.states(line)
+    assert held(made) if said_on else any("cost or schedule" in x or "cost or time" in x for x in technical_query_auto.approval_reasons(made["result"] | {"model": "m"}))
+
+
+@pytest.mark.parametrize("line", UNHEARD[4:7])
+def test_t10_a_second_letter_that_decides_it_is_seen_too(library, on, line):
+    made = draft(*library, sessions(full(choice(used=2)), json.dumps([point()]), with_line(line, {**COST, "cost_or_time": "yes"})))
+    assert sum(D.COST_UNSEEN in x for x in notes_of(made)) == (0 if C.states(line) else 1)
+
+
+def test_t10_nothing_is_said_where_the_list_leaves_it_open(library, on):
+    made = draft(*library, sessions(with_line("The pump stays.", {**COST, "cost_or_time": "no"}), "[]"))
+    assert not any(D.COST_UNSEEN in x for x in notes_of(made))
+
+
+def test_s2_the_engineer_always_sees_that_a_held_paper_was_not_read(library, on):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+    made = draft(*library, sessions(full(choice()), "[]"))
+    assert any("held paper(s) could not be read or handed" in x for x in made["unresolved"])
