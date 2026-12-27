@@ -85,18 +85,18 @@ describe("a line of the board", () => {
     const things = (over: object) => firstThings(work(cfc, letter(over)), TODAY, day);
     const late = things({ answer_wanted: 5, answer_late: 2 });
     expect(late.map((t) => t.kind.id).slice(0, 2)).toEqual(["letter", "CFC"]);
-    expect(late[0]).toMatchObject({ ask: "Answer 5 contractor letters", when: "2 late", late: true, go: "Open the letters", stake: "The contractor asks for a reply, and the app knows of none. For 2, the reply date has passed.",
+    expect(late[0]).toMatchObject({ ask: "Answer 5 contractor letters", when: "2 late", late: true, go: "Open the letters", stake: "The contractor asks for a reply, and no reply of KJO is on record. For 2, the reply date has passed.",
       advice: "the late ones first. What speaks of money or the contract goes to the contract person." });
     expect(things({ answer_wanted: 1, answer_late: 1 })[0]!.stake).toContain("Its reply date has passed.");
     const calm = things({ answer_wanted: 1, answer_late: 0 });
     expect(calm.map((t) => t.kind.id).slice(0, 2)).toEqual(["CFC", "letter"]);
     expect([calm[1]!.ask, calm[1]!.when]).toEqual(["Answer 1 contractor letter", undefined]);
     const both = things({ answer_wanted: 5, answer_late: 2, answer_written: 3, answer_written_late: 3 })[0]!;
-    expect(both).toMatchObject({ ask: "Answer 5 contractor letters, and send 3 written replies", when: "5 late" }); // the late ones are of both
-    expect(both).toMatchObject({ when: "5 late", advice: "sign and send the written replies to 3 letters first: that is the quickest to clear. Then the late ones. What speaks of money or the contract goes to the contract person." });
+    expect(both).toMatchObject({ ask: "Answer 5 contractor letters, and check 3 written replies", when: "5 late" }); // the late ones are of both
+    expect(both).toMatchObject({ when: "5 late", advice: "check, then send, the written replies to 3 letters first: the contractor may have written again since. Then the late ones. What speaks of money or the contract goes to the contract person." });
     expect(both.stake).toContain("3 more have a written reply that is not sent.");
-    expect(things({ answer_wanted: 0, answer_written: 1, answer_written_late: 1 })[0]).toMatchObject({ ask: "Sign and send the written reply to 1 letter", when: "1 late", go: "Open the letter" });
-    expect([quickest(work(letter({ answer_written: 3 }))), quickest(work(letter({})))]).toEqual(["sign and send the written replies to 3 letters", undefined]);
+    expect(things({ answer_wanted: 0, answer_written: 1, answer_written_late: 1 })[0]).toMatchObject({ ask: "Check, then send, the written reply to 1 letter", when: "1 late", go: "Open the letter" });
+    expect([quickest(work(letter({ answer_written: 3 }))), quickest(work(letter({})))]).toEqual(["check, then send, the written replies to 3 letters", undefined]);
     for (const none of [{ answer_wanted: 0 }, {}]) expect(things(none).some((t) => t.kind.id === "letter")).toBe(false);
   });
 

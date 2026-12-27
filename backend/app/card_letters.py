@@ -64,30 +64,35 @@ def _meant(m: re.Match, before: str, rows: list[dict[str, Any]], quoted: set[str
     return same[0][0] if len(same) == 1 else None
 
 
-def _out(r: dict[str, Any], named: bool) -> dict[str, Any]:
+def _out(r: dict[str, Any], named: bool, quoted: set[str]) -> dict[str, Any]:
     digits, year = _tail(r["reference"])
-    return {"letter": r["letter"], "ref": f"L-{digits}{f'-{year}' if year else ''}" if digits else r["reference"], "ours": r["side"] == letters.OUT, "named": named}
+    return {"letter": r["letter"], "ref": f"L-{digits}{f'-{year}' if year else ''}" if digits else r["reference"], "ours": r["side"] == letters.OUT, "named": named, "quoted": r["document_id"] in quoted}
 
 
 def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The letters of one card, the one it is about first: the contractor's, as its words name them; then ours. Where its words name none of the
+    """The letters of one card, the one it is about first: the contractor's, the one its title names, then those it quotes, then what it only names (that is a
+    next step; it was opened first, live, 27 Dec 2026); then ours. Where its words name none of the
     contractor's, the first one it quotes stands last, and is said to be quoted only. One that is named and not in the list hides behind no other."""
     named: list[dict[str, Any]] = []
-    lost = False
+    in_title: list[dict[str, Any]] = []
+    lost, behind = False, {p["document_id"] for p in papers if p["document_id"]}
     for field in _FIELDS:
         said = _MORE.sub(_each, str(card.get(field) or ""))
         for m in _WRITTEN.finditer(said):
-            r = _meant(m, said[: m.start()], rows, {p["document_id"] for p in papers if p["document_id"]})
+            r = _meant(m, said[: m.start()], rows, behind)
             if r is None:
                 lost = lost or not (m["y"] or m["x"] or _whose(m, said[: m.start()]) == letters.OUT)
             elif r not in named:
                 named.append(r)
+                if field == "title":
+                    in_title.append(r)
     theirs, ours = [r for r in named if r["side"] != letters.OUT], [r for r in named if r["side"] == letters.OUT]
+    theirs.sort(key=lambda r: 0 if r in in_title else 1 if r["document_id"] in behind else 2)
     quoted = []
     if not theirs and not lost:
         by_paper = {r["document_id"]: r for r in rows if r["document_id"] and r["side"] != letters.OUT}
         quoted = [by_paper[p["document_id"]] for p in papers if p["document_id"] in by_paper][:1]
-    return [*(_out(r, True) for r in (*theirs, *ours)), *(_out(r, False) for r in quoted)]
+    return [*(_out(r, True, behind) for r in (*theirs, *ours)), *(_out(r, False, behind) for r in quoted)]
 
 
 def beside(card: dict[str, Any], analysis: dict[str, Any], about: list[dict[str, Any]]) -> set[str]:

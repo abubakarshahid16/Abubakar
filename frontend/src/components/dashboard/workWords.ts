@@ -53,7 +53,8 @@ const answers = (k: WorkKind) => {
   return [k.answer_wanted > 0 ? `${n(k.answer_wanted)} ${one(k.answer_wanted, "needs", "need")} a reply` : "", written > 0 ? `${n(written)} ${one(written, "has", "have")} a written reply that is not sent` : "", past > 0 ? `${n(past)} late` : ""].filter(Boolean).join(", ") || "none needs a reply";
 };
 /** The letters whose reply is written and only waits to go out: the quickest thing to clear. */
-const writtenWords = (c: number) => `sign and send the written ${one(c, "reply", "replies")} to ${n(c)} ${one(c, "letter", "letters")}`;
+/** Never "sign and send": a reply can be older than the contractor\u2019s newest letter on the matter (live, 27 Dec 2026). */
+const writtenWords = (c: number) => `check, then send, the written ${one(c, "reply", "replies")} to ${n(c)} ${one(c, "letter", "letters")}`;
 export const quickest = (work: Work) => { const c = total(work, (k) => k.answer_written ?? 0); return c > 0 ? writtenWords(c) : undefined; };
 /** The one thing worth knowing about a kind before its list is opened. */
 export function doorWords(k: WorkKind): string {
@@ -136,13 +137,13 @@ export function firstThings(work: Work, today: string, day: (iso: string) => str
     const c = k.answer_wanted ?? 0, w = k.answer_written ?? 0, past = lettersPast(k);
     if (c === 0) {
       const send = writtenWords(w), title = `${send[0]!.toUpperCase()}${send.slice(1)}`, waits = `The contractor still waits: ${one(w, "the reply is", "the replies are")} written, but no sending is recorded.`;
-      out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title, ask: title, stake: waits, why: waits, when: past ? `${n(past)} late` : undefined, advice: "check first which replies went out already.", go: `Open the ${one(w, "letter", "letters")}` });
+      out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title, ask: title, stake: waits, why: waits, when: past ? `${n(past)} late` : undefined, advice: "check first which replies went out already, and whether the contractor has written again since.", go: `Open the ${one(w, "letter", "letters")}` });
       return;
     }
-    const ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}${w > 0 ? `, and send ${n(w)} written ${one(w, "reply", "replies")}` : ""}`; // both are in the number of the late ones
-    const stake = `The contractor asks for a reply, and the app knows of none.${lettersLate ? ` ${lettersLate === c ? one(c, "Its reply date has", "All their reply dates have") : `For ${n(lettersLate)}, the reply date has`} passed.` : ""}${w > 0 ? ` ${n(w)} more ${one(w, "has", "have")} a written reply that is not sent.` : ""}`;
+    const ask = `Answer ${n(c)} contractor ${one(c, "letter", "letters")}${w > 0 ? `, and check ${n(w)} written ${one(w, "reply", "replies")}` : ""}`; // both are in the number of the late ones
+    const stake = `The contractor asks for a reply, and no reply of KJO is on record.${lettersLate ? ` ${lettersLate === c ? one(c, "Its reply date has", "All their reply dates have") : `For ${n(lettersLate)}, the reply date has`} passed.` : ""}${w > 0 ? ` ${n(w)} more ${one(w, "has", "have")} a written reply that is not sent.` : ""}`;
     out.push({ key: `letters-${k.id}`, kind: k, late: past > 0, title: ask, ask, stake, why: stake, when: past ? `${n(past)} late` : undefined,
-      advice: `${w > 0 ? `${writtenWords(w)} first: that is the quickest to clear. ` : ""}${lettersLate && lettersLate < c ? `${w > 0 ? "Then the" : "the"} late ones${w > 0 ? "" : " first"}. ` : ""}${w > 0 || (lettersLate && lettersLate < c) ? "What" : "what"} speaks of money or the contract goes to the contract person.`, go: `Open the ${one(c, "letter", "letters")}` });
+      advice: `${w > 0 ? `${writtenWords(w)} first: the contractor may have written again since. ` : ""}${lettersLate && lettersLate < c ? `${w > 0 ? "Then the" : "the"} late ones${w > 0 ? "" : " first"}. ` : ""}${w > 0 || (lettersLate && lettersLate < c) ? "What" : "what"} speaks of money or the contract goes to the contract person.`, go: `Open the ${one(c, "letter", "letters")}` });
   };
   if (letters && lettersPast(letters) > 0) answerLetters(letters);
   for (const k of kinds.filter((x) => x.soon)) {
