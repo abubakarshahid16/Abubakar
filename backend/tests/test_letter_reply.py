@@ -859,6 +859,7 @@ def _dropped(before, after):
 def test_a_choice_that_stays_never_answers_for_a_like_one_that_went():
     assert _dropped(["Does COMPANY approve the pipe supplier", "Does COMPANY approve the cable supplier"], ["Does COMPANY approve the cable supplier"]) == ["Does COMPANY approve the pipe supplier?"]
     assert _dropped(["May crane 12 be used on site"], ["May crane 14 be used on site"]) == ["May crane 12 be used on site?"]
+    assert _dropped(["Is the visit in January [S3] allowed"], ["May they visit in January, and is it allowed [S4]"]) == []
     assert _dropped(["Is the visit in January allowed", "Is the list accepted"], ["Is the list accepted", "May they visit in January, and is it allowed"]) == []
 
 

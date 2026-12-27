@@ -123,6 +123,7 @@ def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
     """The choices of the first list that the second does not hold, in these words or in others (a word counts when its first five letters agree).
     One entry of the second list stands for one choice only, the same words first, and a choice with a number needs that number: "crane 14" is no
     "crane 12", and "the cable supplier" that stays does not answer for "the pipe supplier" that went."""
+    before, after = ([letter_reply_checks.clean(x) for x in y] for y in (before, after))  # the number of a source mark is no number of the choice
     old, free = [x.partition("?")[0] for x in before if "?" in x], dict(enumerate(after))
 
     def share(question: str, entry: str) -> float:
