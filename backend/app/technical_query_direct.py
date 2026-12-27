@@ -571,8 +571,8 @@ def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, 
 def _looks(matter: str, reply: str, other, others, *, run, stop, heard, laid: str = "") -> list[Any]:
     """The second reading, or two or four side by side, each of `others` with a look into the library of its own (`other` counts for all afterwards). One
     that fails leaves the rest; all failing is a fault, as with one. `laid`, the clauses cut out whole, goes to one that compares clauses only: with them
-    in both hands two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026). Four: each way of reading once more, one of
-    those that compare clauses by its own look alone. Four letters, blind, 100 points: two readings 70 right and 3 unsafe, four 90 right and none unsafe."""
+    in both hands two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026). Four: one
+    compares the clauses, the others have a field each (`FIELDS`)."""
     from . import errors
 
     R = technical_query_second_reader
@@ -582,7 +582,7 @@ def _looks(matter: str, reply: str, other, others, *, run, stop, heard, laid: st
 
     if not others:
         return [look(R.BRIEF, other, beside_it=laid)]
-    ways = ((R.CLAUSES, R.STEP, laid), (R.OTHER_END, f"{R.STEP}-2", ""), (R.CLAUSES, f"{R.STEP}-3", ""), (R.OTHER_END, f"{R.STEP}-4", ""))
+    ways = ((R.CLAUSES, R.STEP, laid), *((way, f"{R.STEP}-{n}", "") for n, way in enumerate((R.OTHER_END,) if len(others) == 1 else R.FIELDS, 2)))
     with ThreadPoolExecutor(1 + len(others), thread_name_prefix="tq-second") as pool:
         every = [pool.submit(look, way + R.BRIEF, eyes, step, given) for (way, step, given), eyes in zip(ways, (other, *others), strict=False)]
         failed = [x.exception() for x in every]
@@ -724,9 +724,13 @@ def _unsourced(letter: str) -> list[str]:
     return [" ".join(text[a:b].split()) for a, b in found]
 
 
+#: A sentence of the evaluation that speaks of a danger: it does not leave without a word.
+_DANGER = re.compile(r"\b(?:hazard\w*|unsafe|danger\w*|explo\w+|flammable|toxic|h2s|ignit\w+|fire|blast|overpressure\w*|surge|gas[ -]test\w*|asphyxia\w*)\b", re.IGNORECASE)
+
+
 def _gone(first: str, second: str) -> list[str]:
     """What the second letter no longer has, each as a note that holds: a sentence of the first one without a source (a refusal of cost or a safety
-    condition may have gone with it), and an order that names a page (unseen CFCs, 27 Dec 2026: a required lining went as "not asked")."""
+    condition may have gone with it), a danger in the evaluation, and an order that names a page (unseen CFCs, 27 Dec 2026: a required lining went as "not asked")."""
     from .technical_query_unsupported import sentences
 
     parts = parts_of(second)  # read whole before (`_written_whole`)
@@ -744,10 +748,11 @@ def _gone(first: str, second: str) -> list[str]:
         return any(2 * len(words(said) & words(x)) >= len(words(said)) for x in now)
 
     try:
-        orders = plain_marks("\n".join(parts_of(first)["resolution"]))
+        orders, why = (plain_marks("\n".join(parts_of(first)[k])) for k in ("resolution", "evaluation"))
     except NotWritten:  # the first letter could not be read: nothing to compare
-        orders = ""
+        orders = why = ""
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
+    lost += [" ".join(why[a:b].split()) for a, b in sentences(why) if re.search(r"\[S\d", why[a:b]) and _DANGER.search(why[a:b]) and not kept(why[a:b])]
     # the numbers of the first letter's sources name other pages now
     return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
 

@@ -673,7 +673,7 @@ def two(first, one, other, *again):
 
     def run(system, task, reader, **kw):
         seen.append({"system": system, "task": task, "reader": reader, **kw})
-        text = one if system == R.CLAUSES + R.BRIEF else other if system == R.OTHER_END + R.BRIEF else left.pop(0)
+        text = one if system == R.CLAUSES + R.BRIEF else other if system in (R.OTHER_END + R.BRIEF, R.FIELDS[-1] + R.BRIEF) else "[]" if system.removesuffix(R.BRIEF) in R.FIELDS else left.pop(0)
         if isinstance(text, Exception):
             raise text
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
@@ -725,7 +725,7 @@ def test_s27_four_readings_side_by_side_and_what_only_the_last_finds_goes_back(l
     made = draft(*library, run)
     readers = run.seen[1:5]
     assert len(run.seen) == 6 and {x["step"] for x in readers} == {R.STEP, *(f"{R.STEP}-{n}" for n in (2, 3, 4))} and len({id(x["reader"]) for x in run.seen[:5]}) == 5
-    assert sorted(x["system"] for x in readers) == sorted([R.CLAUSES + R.BRIEF, R.OTHER_END + R.BRIEF] * 2) and all("secret" not in x["reader"].ids for x in readers)
+    assert {x["system"] for x in readers} == {w + R.BRIEF for w in (R.CLAUSES, *R.FIELDS)} and all("secret" not in x["reader"].ids for x in readers)
     assert "vent of 50 mm" in run.seen[5]["task"] and held(made)
     failed = draft(*library, two(full(choice()), "[]", RuntimeError("invented"), full(choice())))
     assert any(R.HALF_READ in x for x in notes_of(failed))
@@ -739,11 +739,17 @@ def test_s27_points_of_one_page_and_decision_stand_together_each_with_its_questi
 
 def test_s27_words_beside_the_list_are_said_to_be_missing_and_an_odd_page_costs_nothing(library, both):
     beside = json.dumps([point()]) + "\nNot in the list: the letter lets the contractor purge with air where gas may stand."
-    assert R.objections(beside, lambda *a: True)[1] == 1 and R.objections("Here it is: " + json.dumps([point()]), lambda *a: True)[1] == 0
+    assert R.objections(beside, lambda *a: True)[1] == 1 and R.objections("No gas test. " + json.dumps([point()]), lambda *a: True)[1] == 1
     made = draft(*library, two(full(choice()), beside, "[]", full(choice())))
     assert held(made) and any("1 more point" in x for x in notes_of(made))
     odd = draft(*library, two(full(choice()), json.dumps([point(page=[1])]), json.dumps([point(page={"a": 1})]), full(choice())))
     assert not any("did not finish" in x for x in notes_of(odd))
+
+
+def test_s27_a_danger_that_leaves_the_evaluation_is_named(library, both):
+    first = full(choice(), evaluation="Plan 53B is required [S1]. A gas test comes before entry into the hazardous pit [S1].")
+    made = draft(*library, two(first, json.dumps([point()]), "[]", full(choice(), evaluation="Plan 53B is required [S1].")))
+    assert held(made) and any("hazardous pit" in x for x in notes_of(made))
 
 
 def _read(*points, good=True):
