@@ -752,6 +752,34 @@ def test_s27_a_danger_that_leaves_the_evaluation_is_named(library, both):
     assert held(made) and any("hazardous pit" in x for x in notes_of(made))
 
 
+ROOF = {"id": "D2", "question": "From where is the height of the upstand measured?", "governs": "INV-99", "used": 1, "why": "clause 4", "asked": "yes", "rests_on": "final",
+        "readings": [{"says": "300 mm above the highest invented membrane", "asks": "more"}, {"says": "300 mm above the finished roof", "asks": "less"}]}  # fmt: skip
+
+
+def _roof(says, asks="more"):
+    return [{**ROOF, "used": 3, "readings": [*ROOF["readings"], {"says": says, "asks": asks}]}]
+
+
+def test_s28_an_answer_that_asks_the_same_and_more_is_not_taken_for_less():
+    hazard = _read(point(decision="D2"))[0]
+    assert not R.first_stays([ROOF], _roof("300 mm above the invented membrane and also above the finished roof, whichever is higher"), hazard)
+    told = R.changes([ROOF], _roof("300 mm above the finished roof and the invented membrane of the roof"), {})
+    assert any(R.NEARER in x and R.weighs(x) for x in told.values())  # used, and held by name
+    assert not R.first_stays([{**ROOF, "readings": [{"says": "under code 77 measured not less than 300 mm from above the highest invented membrane", "asks": "more"}, ROOF["readings"][1]]}],
+                             _roof("300 mm above the finished roof and above the membrane, where both stand"), hazard)
+    for says in ("300 mm above the invented membrane or above the finished roof", "200 mm above the finished roof and the invented membrane", "300 mm above the finished roof",
+                 "300 mm above the invented membrane is not needed above the finished roof"):  # fmt: skip
+        assert R.first_stays([ROOF], _roof(says), hazard), says
+    assert R.first_stays([ROOF], _roof("300 mm above the invented membrane and above the finished roof", "less"), hazard)
+
+
+def test_s28_a_hazard_that_names_no_decision_reaches_only_the_decision_it_speaks_of():
+    easier = [{**ROOF, "used": 2}]
+    other, same = _read(point(decision="", question="Is a gas test needed?", letter="is silent", better="A gas test comes before entry"))[0], _read(point(decision="", question="From where is the upstand measured?"))[0]
+    assert not R.first_stays([ROOF], easier, other) and R.first_stays([ROOF], easier, same)
+    assert any(R.LESS in x for x in R.changes([ROOF], easier, {}).values())  # it is said, and holds
+
+
 def _read(*points, good=True):
     return R.objections(json.dumps(list(points)), lambda *a: good)
 

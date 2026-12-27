@@ -56,6 +56,13 @@ def record_pages(pages: list[tuple[int, str]], title: str) -> set[int]:
             and (is_record(title, text) or any(no + d in labelled for d in range(-NEAR, NEAR + 1) if d))}  # fmt: skip
 
 
+def page_texts(conn, document_id: str, first: int = 1, last: int = 99_999) -> list[tuple[int, str]]:
+    """The pages of a paper in order; a scanned page (its own text is thin) with the words recognised on its picture."""
+    rows = conn.execute("SELECT p.page_no AS n, COALESCE(p.text, '') AS t, COALESCE(o.text, '') AS seen FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id "
+                        "AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id = ? AND p.page_no BETWEEN ? AND ? ORDER BY p.page_no", (document_id, first, last))  # fmt: skip
+    return [(n, t if len(t.strip()) >= len(seen.strip()) // 2 else seen) for n, t, seen in rows]
+
+
 def records_of(conn, contracts: list[str]) -> dict[str, tuple[tuple, set[int]]]:
     """{document: (its stamp, its pages that belong to a record of clarifications)} of the contracts that hold one."""
     if not contracts:
@@ -72,8 +79,7 @@ def records_of(conn, contracts: list[str]) -> dict[str, tuple[tuple, set[int]]]:
         now = (stamps.get(doc), titles.get(doc, ""))
         known_as, found = _SEEN.get((base, doc), (None, set()))
         if known_as != now:
-            pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id=?", (doc,))]
-            found = record_pages(pages, titles.get(doc, ""))
+            found = record_pages(page_texts(conn, doc), titles.get(doc, ""))
             _SEEN[base, doc] = (now, found)
         if found:
             records[doc] = (now, found)

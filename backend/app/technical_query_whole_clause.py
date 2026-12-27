@@ -99,10 +99,10 @@ def cut(pages: list[tuple[int, str]], quote: str) -> dict[str, Any] | None:
 
 
 def _pages(conn, document_id: str, page: int) -> list[tuple[int, str]]:
-    """The page and its neighbours; a page's recognised text only where its own is thin (`library_reader` reads it the same way)."""
-    rows = conn.execute("SELECT p.page_no AS n, p.text AS t, o.text AS seen FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND "
-                        "o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id = ? AND p.page_no BETWEEN ? AND ? ORDER BY p.page_no", (document_id, page - 1, page + 1))  # fmt: skip
-    return [(r["n"], r["t"] if len((r["t"] or "").strip()) >= len((r["seen"] or "").strip()) // 2 else r["seen"]) for r in rows]
+    """The page and its neighbours."""
+    from .technical_query_bid_answers import page_texts
+
+    return page_texts(conn, document_id, page - 1, page + 1)
 
 
 def whole_clauses(conn, sources: Iterable[dict[str, Any]], ids: frozenset[str]) -> tuple[list[dict[str, Any]], list[tuple[str, int]]]:
@@ -176,14 +176,14 @@ def split_entries(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:
 
 def bid_answers(conn, contracts: list[str]) -> list[dict[str, Any]]:
     """The entries of the contracts' records of clarifications, each whole (`split_entries`); one held in two files, once."""
-    from .technical_query_bid_answers import records_of
+    from .technical_query_bid_answers import page_texts, records_of
 
     base = str(conn.execute("PRAGMA database_list").fetchone()[2])
     known: dict[str, dict[str, Any]] = {}
     for doc, (stamp, on) in records_of(conn, contracts).items():
         seen = _SPLIT.get((base, doc))
         if seen is None or seen[0] != stamp:
-            pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,)) if r[0] in on]
+            pages = [p for p in page_texts(conn, doc) if p[0] in on]
             seen = _SPLIT[base, doc] = (stamp, split_entries(pages))
         for e in seen[1]:
             known.setdefault(_squash(e["text"]), {"document_id": doc, **e})
@@ -218,6 +218,8 @@ def split_notes(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:
 
 def design_notes(conn, contracts: list[str]) -> list[dict[str, Any]]:
     """The design notes of these contracts (`split_notes`); of a note held in two files the one with its own pages."""
+    from .technical_query_bid_answers import page_texts
+
     if not contracts:
         return []
     base = str(conn.execute("PRAGMA database_list").fetchone()[2])
@@ -226,8 +228,7 @@ def design_notes(conn, contracts: list[str]) -> list[dict[str, Any]]:
     for doc, *stamp in conn.execute(f"SELECT document_id, COUNT(*), MAX(rowid) FROM pages WHERE document_id IN ({marks}) GROUP BY document_id", contracts).fetchall():
         seen = _NOTES.get((base, doc))
         if seen is None or seen[0] != tuple(stamp):
-            pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (doc,))]
-            seen = _NOTES[base, doc] = (tuple(stamp), split_notes(pages))
+            seen = _NOTES[base, doc] = (tuple(stamp), split_notes(page_texts(conn, doc)))
         for e in seen[1]:
             if e["name"] not in known or (len(e["own"]), len(e["row"])) > (len(known[e["name"]]["own"]), len(known[e["name"]]["row"])):
                 known[e["name"]] = {"document_id": doc, **e}
@@ -326,7 +327,7 @@ def _bare(text: str) -> str:
     return " ".join(re.sub(r"[\"\u201c\u201d]", "", _MARK.sub(" ", text)).split())
 
 
-def _values(text: str) -> dict[tuple[str, str], str]:
+def values_of(text: str) -> dict[tuple[str, str], str]:
     """{(figure in one form, its unit): as written}: "2 psig" says nothing about "two detectors"."""
     from . import technical_query_second_reader as R
 
@@ -366,22 +367,38 @@ def _counted(figure: str, things: set[str], text: str) -> bool:
                for m in re.finditer(rf"(?<![\w.])(?:{figure}|{word})(?![\w.])(.{{0,60}})", " ".join(text.split()), re.IGNORECASE))  # fmt: skip
 
 
-def added(first: list[str], second: list[str], asked: str, page_of: Callable[[int], str]) -> list[str]:
-    """Notes on the second letter: a value neither the first letter nor the query had, that the page its sentence names does not have (`page_of`: the
-    text of the page of a source number, "": not found)."""
+#: Things the letter counts for itself, in its own list of papers or points.
+_OF_THE_LETTER = frozenset({"paper", "document", "layout", "drawing", "sheet", "page", "clause", "point", "item", "reason", "condition", "place", "source"})
+
+
+def _rounded(figure: str, there: set[str]) -> bool:
+    """The page has the figure, or one that gives it when it is rounded to the figure's own digits (595.7271 for 595.73)."""
+    if figure in there:
+        return True
+    part = figure.partition(".")[2]
+    return bool(part) and re.fullmatch(r"\d+\.\d+", figure) is not None and any(
+        re.fullmatch(r"\d+\.\d+", x) and len(x.partition(".")[2]) > len(part) and abs(Decimal(x) - Decimal(figure)) * 2 <= Decimal(10) ** -len(part) for x in there)
+
+
+def added(first: list[str], second: list[str], asked: str, page_of: Callable[[int], str], every: Iterable[int] = ()) -> list[str]:
+    """Notes on the second letter: a value neither the first letter nor the query had, that neither the page its sentence names nor any
+    other source page of the letter (`every`) has, also rounded (`page_of`: the text of the page of a source number, "": not found)."""
     from . import technical_query_second_reader as R
 
     old = [_bare(s) for s in first]
-    had, known = "\n".join([*old, _bare(asked)]), set(_values("\n".join([*old, _bare(asked)])))
+    had, known = "\n".join([*old, _bare(asked)]), set(values_of("\n".join([*old, _bare(asked)])))
     out = []
     for sentence in second:
         bare = _bare(sentence)
-        new = {k: v for k, v in _values(bare).items() if k not in known}
-        counts = {k: v for k, v in _counts(bare).items() if not _counted(*v, had)}
+        new = {k: v for k, v in values_of(bare).items() if k not in known}
+        counts = {k: v for k, v in _counts(bare).items() if not _counted(*v, had) and not v[1] & _OF_THE_LETTER}
         if not (new or counts) or bare in old:
             continue
-        pages = [p for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark) if (p := page_of(int(n)))]
-        pairs, plain = {k for p in pages for k in _values(p)}, {n for p in pages for n in R._figures(p)}  # a table keeps the unit in its heading
-        if missing := [*(v for k, v in new.items() if k not in pairs and not set(R._figures(v)) & plain), *(k for k, v in counts.items() if not any(_counted(*v, p) for p in pages))]:
+        for look in ([int(n) for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark)], every):  # its own page, then the others
+            pages = [p for n in look if (p := page_of(n))]
+            pairs, plain = {k for p in pages for k in values_of(p)}, {n for p in pages for n in R._figures(p)}  # a table keeps the unit in its heading
+            new = {k: v for k, v in new.items() if k not in pairs and not any(_rounded(f, plain) for f in R._figures(v))}
+            counts = {k: v for k, v in counts.items() if not any(_counted(*v, p) for p in pages)}
+        if missing := [*new.values(), *counts]:
             out.append(NOT_THERE.format(values=", ".join(missing), sentence=bare))
     return list(dict.fromkeys(out))

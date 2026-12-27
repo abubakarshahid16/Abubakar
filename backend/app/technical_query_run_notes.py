@@ -22,9 +22,10 @@ CUT = "Page not read whole: "
 RUN = "About this run: "
 #: The openings of the lines on how the reply was made (`technicalQueryReadable.ts` MADE folds them; the check mail leaves them out).
 PICTURE = "Read from a picture: "
+TABLE = "Read from a table: "
 CONTEXT = "Named, but no authority: "
 CLAUSE = "Clause number not seen on its page: "
-MADE = (PICTURE, CONTEXT, CLAUSE)
+MADE = (PICTURE, TABLE, CONTEXT, CLAUSE)
 #: The most characters of a sentence that a point repeats.
 _LONGEST = 300
 #: Between two papers of a stored line: each ends with its page (`technical_query_direct._name`), and a title may hold a semicolon.
@@ -104,7 +105,7 @@ def points(draft: dict[str, Any] | None) -> list[str]:
 
 def made(draft: dict[str, Any] | None) -> list[str]:
     """How the reply was made, in plain words, for the fold "How this was made"."""
-    from .technical_query_direct import CLAUSE_NOTE, CONTEXT_NOTE, PICTURE_NOTE
+    from .technical_query_direct import CLAUSE_NOTE, CONTEXT_NOTE, PICTURE_NOTE, TABLE_NOTE
 
     stored = _stored(draft)
     answer = str((draft or {}).get("answer") or "")
@@ -116,7 +117,7 @@ def made(draft: dict[str, Any] | None) -> list[str]:
         more = len(found) - len(named)
         return "; ".join([*named, *([f"{more} paper{'s' if more > 1 else ''} that the reply does not name"] if more else [])])
 
-    return [f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
+    return [f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (TABLE, TABLE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
 
 
 def beside_numbers(letter: dict[str, Any] | None, draft: dict[str, Any] | None) -> None:
