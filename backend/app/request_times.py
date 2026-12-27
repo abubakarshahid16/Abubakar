@@ -135,6 +135,10 @@ class RequestTimes:
 
         try:
             await self.app(scope, receive, answer)
+        except Exception as exc:
+            # the plain "internal error" is sent outside of here, without the number: this line ties it to the traceback that follows
+            log.warning("request %s broke off (%s)", number, type(exc).__name__)
+            raise
         finally:
             self.beside -= 1
             current.reset(token)

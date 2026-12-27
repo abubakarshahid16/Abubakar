@@ -9,44 +9,54 @@ import { loadRunning, type Running } from "../api/running";
 import { formatWhen } from "../format/when";
 import { tabHidden } from "../hooks/usePoll";
 import { Card, Notice, Small, Stack } from "./kit/Kit";
+import { Waiting } from "./kit/KitWaiting";
 import { NavLink } from "./NavLink";
 
 export const LOOK_EVERY_MS = 60_000;
 
 function useRunning(on: boolean, load: typeof loadRunning) {
-  const [seen, setSeen] = useState<{ running: Running | null; failure: string | null } | null>(null);
+  const [seen, setSeen] = useState<{ running: Running | null; failure: string | null; last: Running | null } | null>(null);
   useEffect(() => {
     if (!on) return;
     let live = true;
-    const ask = () => { if (!tabHidden()) void load().then((r) => { if (live) setSeen(r.ok ? { running: r.data, failure: null } : { running: null, failure: r.error.message }); }); };
+    let newest = 0;
+    const ask = () => {
+      if (tabHidden()) return;
+      const mine = ++newest; // a late answer never stands over a newer one
+      void load().then((r) => {
+        if (live && mine === newest) setSeen((was) => (r.ok ? { running: r.data, failure: null, last: r.data } : { running: null, failure: r.error.message, last: was?.last ?? null }));
+      });
+    };
     ask();
     const timer = window.setInterval(ask, LOOK_EVERY_MS);
-    return () => { live = false; window.clearInterval(timer); };
+    document.addEventListener("visibilitychange", ask);
+    return () => { live = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", ask); };
   }, [on, load]);
   return seen;
 }
 
-/** The menu's foot: silent while all is well, and while the state is not known (the connection line says when the app is away). */
+/** The menu's foot: silent while all is well. What was last known stays when one question fails. The empty line stands ready, so a screen
+ * reader says the words when they come. */
 export function RunningLine({ on, load = loadRunning }: { on: boolean; load?: typeof loadRunning }) {
-  const count = useRunning(on, load)?.running?.problems.length ?? 0;
-  if (!on || count === 0) return null;
+  const count = useRunning(on, load)?.last?.problems.length ?? 0;
+  if (!on) return null;
   return (
     <p role="status" className="text-xs font-semibold text-warn-500">
-      <NavLink view="admin" className="underline">{count === 1 ? "1 thing in the app needs a look" : `${count} things in the app need a look`}</NavLink>
+      {count > 0 ? <NavLink view="admin" className="underline">{count === 1 ? "1 thing in the app needs a look" : `${count} things in the app need a look`}</NavLink> : null}
     </p>
   );
 }
 
 export function RunningSection({ load = loadRunning }: { load?: typeof loadRunning }) {
   const seen = useRunning(true, load);
-  if (seen === null) return null;
+  if (seen === null) return <Card title="Is everything running"><Waiting label="Looking at the app" rows={1} /></Card>;
   const { running, failure } = seen;
   return (
     <Card title="Is everything running">
       <Stack gap={3}>
         {!running ? <Notice tone="problem" title="This could not be looked at">{failure}</Notice> : (<>
           {running.problems.length === 0
-            ? <p>Yes. Every background job is at work: the mailbox, the replies, the papers and the reviews.</p>
+            ? <p>Yes. No problem was found with the mailbox, the replies, the papers or the reviews.</p>
             : <Notice tone="warn" title="Something needs a look"><ul>{running.problems.map((p) => <li key={p}>{p}</li>)}</ul></Notice>}
           {running.started_again.map((s) => <Small key={s.what}>{s.what}: had stopped and was started again by itself{s.times > 1 ? `, ${s.times} times in the last hour` : ""}. Last: {formatWhen(s.last)}.</Small>)}
           <Small>{running.backup}{running.backup_at ? ` ${formatWhen(running.backup_at)}.` : ""}</Small>

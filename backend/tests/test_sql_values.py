@@ -5,7 +5,8 @@ tables and columns cannot travel that way, so the app writes them into the text 
 
 This reads every query text in `app/` and fails where something that is not a fixed name stands in the place of a VALUE: between quote
 marks, or right after `=`, `<`, `>`, LIKE, LIMIT or OFFSET. A place that is safe for a reason the code itself shows is listed in `KNOWN`.
-It reads f-strings and texts joined by `+`, the two ways this app builds a query; `.format` and `%` it does not see.
+It reads f-strings and texts joined by `+`, the two ways this app builds a query. It does NOT see `.format` and `%`, nor what is written
+inside `IN (...)`, `VALUES (...)` or after BETWEEN: there the app writes its `?` marks, which look the same as a value from here.
 """
 
 from __future__ import annotations
@@ -19,7 +20,10 @@ APP = Path(__file__).resolve().parents[1] / "app"
 HOLE = "\0"
 _QUERY = re.compile(
     r"\b(?:SELECT|INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\b.*\b(?:FROM|INTO|SET|WHERE|VALUES)\b"
-    r"|\b(?:AND|OR|WHERE|LIKE)\b.*(?:[=<>]|\bLIKE\b|\bIN\b)|\bLIKE\b",
+    r"|\b(?:AND|OR|WHERE|LIKE)\b.*(?:[=<>]|\bLIKE\b|\bIN\b)|\bLIKE\b"
+    r"|\b(?:LIMIT|OFFSET)\b"
+    # in small letters only a text that begins as a query: anywhere else these are the words of a sentence
+    r"|\A\s*(?i:select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from)\b",
     re.DOTALL,
 )
 _VALUE_NEXT = re.compile(r"(?:[=<>]|\bLIKE|\bLIMIT|\bOFFSET)\s*$", re.IGNORECASE)
@@ -107,6 +111,8 @@ def test_the_check_finds_each_way_of_writing_a_value_in():
         'f"SELECT * FROM users LIMIT {count}"',
         '"SELECT * FROM users WHERE name = \'" + name + "\'"',
         "f\" AND title LIKE '%{typed}%'\"",
+        'f" ORDER BY id LIMIT {limit} OFFSET {offset}"',
+        'f"select * from users where id = {user_id}"',
     ):
         assert written_in(f"x = {bad}"), bad
 

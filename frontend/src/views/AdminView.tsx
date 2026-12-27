@@ -353,6 +353,8 @@ export interface AdminViewProps {
   busyKey: string | null;
   /** #620: Company standards waiting for an administrator's confirmation. */
   companyStandardsSection?: React.ReactNode;
+  /** Is everything running: first on the page, where the menu's line leads. */
+  runningSection?: React.ReactNode;
   /** One press closes the contract papers, prices and letters. */
   contractPapersSection?: React.ReactNode;
   /** The read-only Database section, passed in already built so this view
@@ -489,6 +491,8 @@ export function AdminView(props: AdminViewProps) {
           </p>
         </>)}
       </div>
+
+      {props.runningSection}
 
       {summary.length > 0 && (
         <section

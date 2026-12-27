@@ -6,6 +6,7 @@ import json
 import threading
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +29,7 @@ def job(monkeypatch):
 
     def start():
         module.started += 1
+        module._thread = _dead()
 
     module.start = start
     monkeypatch.setattr(watch, "import_module", lambda _name: module)
@@ -85,6 +87,75 @@ def test_a_job_that_keeps_stopping_is_left_and_said(job, others_well):
     assert "stops again" in watch.state()["problems"][0]
 
 
+def test_never_a_second_line_while_a_reply_is_in_hand(job, others_well):
+    """The new line would not know what the old one handed out and would prepare the same query again."""
+    watch.LINES[0].workers = "invented-reply"
+    go_on = threading.Event()
+    worker = threading.Thread(target=go_on.wait, daemon=True, name="invented-reply")
+    worker.start()
+    job._thread = _dead()
+    watch.look()
+    assert job.started == 0
+    assert "in hand" in watch.state()["problems"][0]
+    go_on.set()
+    worker.join()
+    watch.look()
+    assert job.started == 1
+
+
+def test_the_tq_line_names_the_threads_it_really_starts():
+    line = next(x for x in watch.LINES if x.module == "technical_query_jobs")
+    source = Path(import_module("app.technical_query_jobs").__file__).read_text()
+    assert f'name="{line.workers}"' in source
+
+
+def test_the_job_in_hand_is_released_before_the_line_starts(job):
+    done = []
+    job.release = lambda: done.append(job.started)
+    watch.LINES[0].recover = "release"
+    job._thread = _dead()
+    watch.look()
+    assert done == [0]
+    assert job.started == 1
+
+
+def test_a_start_that_declines_is_no_problem_and_no_restart(job, others_well):
+    """Mail reading declines to start when no mailbox is connected any more."""
+    job.start = lambda: None
+    job._thread = _dead()
+    watch.look()
+    told = watch.state()
+    assert told["problems"] == []
+    assert told["started_again"] == []
+
+
+def test_nothing_starts_after_the_stop(monkeypatch):
+    begun, go_on, after = threading.Event(), threading.Event(), []
+
+    def slow_round():
+        begun.set()
+        go_on.wait(3)
+        after.append(watch._stop.is_set())
+
+    monkeypatch.setattr(watch, "EVERY", 0.01)
+    monkeypatch.setattr(watch, "look", slow_round)
+    monkeypatch.setattr(settings, "startup_warmup", True)
+    watch.start()
+    assert begun.wait(3)
+    threading.Timer(0.1, go_on.set).start()
+    watch.stop()
+    assert after
+    assert not watch._thread.is_alive()
+
+
+def test_only_an_administrator_is_answered():
+    from app import admin
+    from app.api import running
+
+    route = next(r for r in running.router.routes if r.path == "/api/admin/running")
+    assert admin.current_admin in {d.call for d in route.dependant.dependencies}
+
+
 def test_a_start_that_fails_does_not_end_the_watch(job):
     job._thread = _dead()
 
@@ -113,7 +184,10 @@ def test_a_mailbox_nobody_reads(monkeypatch):
 
     def held(minutes):
         at = (now - timedelta(minutes=minutes)).isoformat()
-        rows = [{"last_checked_at": at}, {"last_checked_at": None}]
+        rows = [
+            {"connection_state": "active", "looked": at},
+            {"connection_state": "needs_label", "looked": None},
+        ]
         answer = SimpleNamespace(fetchall=lambda: rows)
         monkeypatch.setattr(
             watch, "connect", lambda: SimpleNamespace(execute=lambda *_: answer)
@@ -122,7 +196,21 @@ def test_a_mailbox_nobody_reads(monkeypatch):
     held(20)
     assert watch._mail(now) == []
     held(45)
-    assert watch._mail(now) == ["The mailbox was last read 45 minutes ago."]
+    assert watch._mail(now) == ["The mailbox has not been read for 45 minutes."]
+
+
+@pytest.mark.parametrize("state", ["revoked", "error"])
+def test_a_mailbox_that_is_not_read_any_more_is_said(monkeypatch, state):
+    from app import gmail_sync
+
+    monkeypatch.setattr(gmail_sync, "enabled", lambda: True)
+    answer = SimpleNamespace(
+        fetchall=lambda: [{"connection_state": state, "looked": None}]
+    )
+    monkeypatch.setattr(
+        watch, "connect", lambda: SimpleNamespace(execute=lambda *_: answer)
+    )
+    assert "not read any more" in watch._mail(datetime.now(UTC))[0]
 
 
 def test_what_the_keeper_wrote(tmp_path, monkeypatch):
@@ -140,9 +228,16 @@ def test_what_the_keeper_wrote(tmp_path, monkeypatch):
     wrote(
         "watch.json",
         1,
-        problems=["the pages: not running", "backup: the newest is 40 hours old"],
+        problems=[
+            "the pages: not running",
+            "backup: the last one failed at copy: OSError",
+            "backup: the newest is 40 hours old",
+        ],
     )
-    assert watch._keeper(now) == ["Backup: the newest is 40 hours old."]
+    assert watch._keeper(now) == [
+        watch.NOT_FINISHED,
+        "Backup: the newest is 40 hours old.",
+    ]
     wrote("watch.json", 180, problems=[])
     assert "3 hours" in watch._keeper(now)[0]
     wrote("backup.json", 60, failed="second copy: OSError")

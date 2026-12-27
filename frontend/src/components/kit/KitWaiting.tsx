@@ -1,7 +1,7 @@
 /**
  * WAITING (owner, 27 Dec 2026: loading shapes, and nothing on the page jumps). Until a page or a list is here, grey shapes in about its
- * size stand in its place, with the words that say what is coming. After `LONG_MS` it says that the app is busy and that nothing needs to
- * be pressed: a page that only waits looks broken, and a reload asks a busy app for the same thing again.
+ * size stand in its place, with the words that say what is coming. After `LONG_MS` it says that the app is busy and asks
+ * for patience: a page that only waits looks broken, and a reload asks a busy app for the same thing again.
  */
 import { useEffect, useState } from "react";
 
@@ -9,7 +9,7 @@ import "./kitWaiting.css";
 
 /** When a wait is long enough to say something about it. */
 export const LONG_MS = 8000;
-export const LONG_WORDS = "This takes longer than usual because the app is busy. It opens by itself, you need not press anything.";
+export const LONG_WORDS = "This takes longer than usual because the app is busy. Please wait a little longer.";
 
 export function Waiting({ label, shape = "rows", rows = 6 }: { /** What is coming: "Loading your papers". */ label: string; shape?: "page" | "rows"; rows?: number }) {
   const [long, setLong] = useState(false);

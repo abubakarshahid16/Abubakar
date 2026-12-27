@@ -393,6 +393,7 @@ export function AdminScreen({
       onSetTeams={(id, teams) => void setTeams(id, teams)}
       onRetry={() => void load()}
       busyKey={busyKey}
+      runningSection={<RunningSection />}
       companyStandardsSection={<CompanyStandardsSection client={api} />}
       databaseSection={owner ? <DatabaseSection client={api} /> : undefined}
       systemOwner={owner}
@@ -400,7 +401,7 @@ export function AdminScreen({
       reviewModelSection={owner ? <ReviewModelSection /> : undefined}
       qualitySection={<QualitySection />}
       libraryHealthSection={<LibraryHealthSection />}
-      appHealthSection={<><RunningSection /><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
+      appHealthSection={<><ClaudeConnection isAdmin /><AppHealthSection isAdmin /></>}
       technicalQueryReviewersSection={<><TechnicalQueryReviewersSection users={users} /><ReplyApprovalModeSection /></>}
       checkMailSection={<CheckMailSection />}
       projectFactsSection={<ProjectFactsSection />}
