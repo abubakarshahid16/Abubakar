@@ -376,7 +376,7 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def holds(note: str) -> bool:
     """A sentence of the note names a step for COMPANY before this letter goes."""
-    if _SAYS_SO.search(note) and not _BY_CONTRACTOR.search(note):
+    if _SAYS_SO.search(_BY_CONTRACTOR.sub(" ", note)):  # only the contractor's own step goes, not what COMPANY has to do beside it
         return True
     return any(_DECIDES.search(x) and not (_ANOTHER_DAY.search(x) and not _THIS_LETTER.search(x)) for x in re.split(r"(?<=[.!?;])\s+", note))
 

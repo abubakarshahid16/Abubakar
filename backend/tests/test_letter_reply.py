@@ -1348,6 +1348,7 @@ def test_a_note_that_asks_for_a_decision_holds(ai):
 @pytest.mark.parametrize(("note", "holds"), [
     ("It is for COMPANY to choose the vendor.", True), ("The vendor is COMPANY's choice.", True), ("A manager has to approve the amount.", True), ("Do not send this before the legal team has seen it.", True),
     ("Verify the date with the planner.", True), ("The date needs the agreement of the manager.", True), ("Someone at COMPANY has to make the choice.", True), ("The bond is old. Make sure that a new one came.", True),
+    ("CONTRACTOR should check the valve. COMPANY must confirm the amount before the payment.", True), ("The vendor must check the seal, and COMPANY must confirm the price before the payment.", True), ("The vendor must check the seal. You should check whether the date still fits.", True),
     ("The contractor should check that the valve is closed.", False), ("Confirm the address before the pass is printed.", False), ("Ask for the status before any order.", False), ("Confirm that the report arrived before point 2 takes it on record.", True), ("Confirm that day before using the text for yes.", True), ("Letter 12 needs its own reply; check it then.", True), ("Letter 12 needs its own reply and a decision.", False), ("The records are old, so have them at hand.", False), ("Confirm the date before this letter goes.", True), ("You should check whether the date still fits.", True), ("If the pass has expired, check whether a new one came.", True), ("COMPANY must confirm the amount before the payment.", True), ("CONTRACTOR must confirm the date in its next letter.", False), ("The site team checked that the area is free.", False), ("The clause was decided in the earlier letter.", False)])  # fmt: skip
 def test_a_note_holds_by_who_has_to_do_it(note, holds):
     assert bool(letter_reply_checks.holds(note)) is holds
@@ -1377,6 +1378,9 @@ def test_todays_checks_reach_a_reply_written_before_them_but_not_an_approved_one
         letter_reply.approve(_row_now(), text["version"], False, None)
     assert store([f"{letter_reply_checks.NOTE_DECIDES}only this one", *whole])["faults"] == whole  # said once
     assert store([], "2031-12-20T08:00:00Z")["faults"] == []
+    text = store([])
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    assert letter_reply.shown(_row_now())["text"]["faults"] == whole  # what was settled stays readable
 
 
 @pytest.mark.parametrize(("held", "wrong"), [

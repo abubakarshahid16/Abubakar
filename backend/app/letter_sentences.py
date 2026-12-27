@@ -53,7 +53,8 @@ _TURNS = {
     "a leave": re.compile(r"\b(?:(?-i:may)|can|free to|allowed|permitted|at liberty|(?:go|goes) ahead|not (?:required|obliged|needed|necessary))\b", re.IGNORECASE),
     "a duty": re.compile(r"\b(?:must|shall|has to|have to|is to|are to|required)\b", re.IGNORECASE),
     "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a refusal": re.compile(r"\b(?:reject\w*|refus\w*|declin\w*)\b", re.IGNORECASE),
-    "CONTRACTOR's cost": re.compile(r"\bCONTRACTOR.?s (?:own )?(?:costs?|expense|account)\b"), "COMPANY's cost": re.compile(r"\bCOMPANY.?s (?:own )?(?:costs?|expense|account)\b"), "a place to decide": re.compile(r"\[\s*COMPANY to decide\b", re.IGNORECASE)}
+    "CONTRACTOR's cost": re.compile(r"\bCONTRACTOR.?s (?:own )?(?:costs?|expense|account)\b"), "COMPANY's cost": re.compile(r"\bCOMPANY.?s (?:own )?(?:costs?|expense|account)\b"), "a place to decide": re.compile(r"\[\s*COMPANY to decide\b", re.IGNORECASE),
+    "a place to confirm": re.compile(r"\[\s*COMPANY to confirm\b", re.IGNORECASE)}
 #: "Only" that goes loosens a rule; one that comes gives nothing away.
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _ACTS = re.compile(r"\b(COMPANY|CONTRACTOR)\s+(?:(?:shall|must|will|may|can|also|then|first|only|therefore)\s+)*([a-z]{3,})")

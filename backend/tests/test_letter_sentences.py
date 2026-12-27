@@ -163,3 +163,7 @@ def test_two_very_long_letters_are_compared_in_time():
     began = time.monotonic()
     S.turned(one, one.replace("when", "and"))
     assert time.monotonic() - began < 5
+
+
+def test_a_name_that_became_a_place_to_confirm_is_said():
+    assert S.turned("The visit is led by Mr. Invented of the pump team.", "The visit is led by [COMPANY to confirm: A or B] of the pump team.")

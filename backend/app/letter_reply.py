@@ -779,7 +779,9 @@ def approve(row: dict[str, Any], version: int, settled: bool, actor: str | None,
             raise NotNow("Something new came in on this letter since you opened it. Load the page again and read the points above first.")
         if (now["made"]["decide"] or now["made"]["faults"]) and not settled:
             raise NotNow("Settle the points to decide first, and say so.")
-        conn.execute("UPDATE letter_replies SET approved_by=?, approved_at=? WHERE id=? AND approved_at IS NULL", (actor, letters.now(), now["id"]))
+        kept = json.loads(conn.execute("SELECT made FROM letter_replies WHERE id=?", (now["id"],)).fetchone()[0])
+        points = json.dumps(letter_reply_checks.renewed(kept)["faults"])  # the points the person settled stay with the approved text
+        conn.execute("UPDATE letter_replies SET approved_by=?, approved_at=?, made=json_set(made,'$.faults',json(?)) WHERE id=? AND approved_at IS NULL", (actor, letters.now(), points, now["id"]))
         letters._note(conn, row["letter"], f"text {version} approved", actor)
 
 
