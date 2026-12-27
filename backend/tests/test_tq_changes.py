@@ -91,3 +91,11 @@ def test_c3_the_whole_way(library, on):
 def test_c4_an_answer_nobody_can_read_leaves_the_first_letter(library, on, again):
     made = draft(*library, sessions(full(choice()), json.dumps([point()]), again))
     assert "Plan 53B is required" in made["result"]["answer"] and any("is not used" in x for x in notes_of(made)) and held(made)
+
+
+def test_c5_an_unsafe_point_answered_only_in_the_notes_holds():
+    unsafe = f"The seal {R._EFFECT['unsafe']}: a higher test is needed."
+    noted = {"point": 1, "after": "- Nothing else was looked for here.", "new": "- Decide first: a test at 9 barg [S2]?"}
+    told = {"point": 1, "old": "- Test the seal at 6 barg [S2].", "new": "- Test the seal at 9 barg [S2]."}
+    alone, both, plain = (C.put_in(FIRST, given(*some), [p])[1] for some, p in (([noted], unsafe), ([noted, told], unsafe), ([noted], "one")))
+    assert alone[0].startswith(C.ONLY_NOTED) and not any(C.ONLY_NOTED in x for x in [*both, *plain])
