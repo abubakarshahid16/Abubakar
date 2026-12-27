@@ -309,3 +309,11 @@ it("a point that the letter already answers says so and keeps its place among th
   expect(first!.textContent).not.toContain("already says so");
   expect(second!.textContent).toContain("Does the list stay? The letter already says so: nothing to do if you agree.");
 });
+
+it("the first writing can be read when the reply was written a second time", async () => {
+  api.draft.mockImplementation(() => ok(draft({}, { first_letter: "COMPANY refused.\nThe first reason." })));
+  render(<LetterReplyPart letter={letter()} />);
+  const fold = (await screen.findByText("The first writing, before the second AI reader")).closest("details")!;
+  expect(fold.open).toBe(false);
+  expect(fold.textContent).toContain("The first reason.");
+});

@@ -145,6 +145,7 @@ ALONE = ("THE LETTER NAMES SOMETHING ATTACHED OR ENCLOSED, AND NO FILE OF IT IS 
 SHORT = 2
 #: The app's texts for so many letters of the same sender go beside those that answer each other.
 CITED = 3
+CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
 ROOM = 12_000
 #: Written before the letter, so that each request is decided once and the letter holds no more; `letter_reply_checks` compares it with what is held.
@@ -413,7 +414,7 @@ def _write(job: Job) -> dict[str, Any]:
         made["decide"] = [named, *made["decide"]]
     if examples:
         made["notes"] = [*made["notes"], company_way_of_deciding.USED.format(n=len(examples))]
-    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given)}
+    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "files": sorted(own_files)}
     return {"made": made, "model": got.model, "seconds": seconds}
 
 
@@ -607,7 +608,14 @@ def stop(letter: str) -> None:
 
 def _newest(conn, letter: str) -> dict[str, Any] | None:
     r = conn.execute("SELECT * FROM letter_replies WHERE letter=? ORDER BY version DESC LIMIT 1", (letter,)).fetchone()
-    return {**dict(r), "made": json.loads(r["made"])} if r else None
+    if not r:
+        return None
+    made = json.loads(r["made"])
+    if "files" in made:  # counted at every look, never stored: a text does not know what comes after it
+        later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"]]
+        if later:
+            made["faults"] = [CAME_LATER.format(n=len(later), files="file" if len(later) == 1 else "files"), *made["faults"]]
+    return {**dict(r), "made": made}
 
 
 def edit(row: dict[str, Any], version: int, subject: str, references: list[str], text: str, actor: str | None, rows: list[dict[str, Any]]) -> None:
@@ -672,7 +680,7 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
             "choices": letter_choices.cut_all(now["made"]["decide"], by_person=bool(now["by_person"])), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
-            "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
+            "first_letter": letter_reply_checks.clean(now["made"].get("first_letter") or "") or None, "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
             "approved_at": now["approved_at"], "approved_by": names.get(now["approved_by"] or "") or ("a person" if now["approved_at"] else None),
         }  # fmt: skip
     return out

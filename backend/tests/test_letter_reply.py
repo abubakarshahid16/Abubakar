@@ -1180,3 +1180,17 @@ def test_a_fault_after_the_second_reading_keeps_its_points(ai, second, monkeypat
     ai[1][:] = [_said(), json.dumps([_point()]), _said("Another letter. [S1]")]
     text = _write()["text"]
     assert text["letter"].startswith("COMPANY does not send") and any("nobody asked about" in f for f in text["faults"]) and not any("reading of the decisions did not finish" in f for f in text["faults"])
+
+
+def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_read(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point(better="Take it out. " + "word " * 200 + "END")]), _said("Another letter. [S1]")]
+    text = _write()["text"]
+    assert text["first_letter"].startswith("COMPANY does not send") and "[S1]" not in text["first_letter"]
+    assert any("word END" in f for f in text["faults"]) and not any("came in after" in f for f in text["faults"])
+    _paper("n15", f"{MINE}00015 CV.pdf", "Invented CV.")
+    letters.read_files()
+    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == KEY)
+    later = letter_reply.shown(row)["text"]["faults"]
+    assert later[0].startswith("1 file of this letter came in after") and later[1:] == text["faults"]
+    letter_reply.edit(row, letter_reply.shown(row)["text"]["version"], "S", [], "Changed. [S1]", None, [])
+    assert sum("came in after" in f for f in letter_reply.shown(row)["text"]["faults"]) == 1
