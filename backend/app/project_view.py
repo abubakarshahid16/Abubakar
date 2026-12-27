@@ -16,7 +16,7 @@ the card. It is seen before sign-in too, so the same holds for it: no name, labe
 THE PROJECT'S NAME (`NAME`; owner, 27 Dec 2026) stands on the sign-in page, the card and the page of the view. It is one line of text in
 the data folder too: the repository is public and does not say it. It is the only word of a project that is shown before sign-in.
 
-It is a concept picture: the page says so beside it. Read only: no model, no network. The way-back switch: PROJECT_3D_VIEW_ENABLED.
+It is a concept picture: the guide inside the visual says so. Read only: no model, no network. The way-back switch: PROJECT_3D_VIEW_ENABLED.
 """
 
 from __future__ import annotations

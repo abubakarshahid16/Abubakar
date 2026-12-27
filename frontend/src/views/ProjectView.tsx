@@ -1,7 +1,7 @@
 /**
  * THE PROJECT IN 3D (owner, 27 Dec 2026), opened from the Dashboard (`/dashboard/3d`). The visual was made outside the app: it runs in a closed
- * frame (`ClosedFrame`) that has no part in the sign-in and cannot read a record. It looks real, so the line that says what it is always
- * stands above it. An administrator says here who else may open it.
+ * frame (`ClosedFrame`) that has no part in the sign-in and cannot read a record. No line above it says what it is (owner, 27 Dec 2026,
+ * "remove this"): the guide inside the visual, its "?", says that it is no approved layout. An administrator says here who else may open it.
  */
 import { useEffect, useState } from "react";
 
@@ -9,8 +9,6 @@ import { letOpen, projectView, projectViewPage, type ProjectViewState } from "..
 import { Button, CheckField, Fold, Notice, PageHeader, Small, Stack } from "../components/kit/Kit";
 import { useProjectName } from "../hooks/useProjectName";
 import { ClosedFrame } from "../components/kit/KitManager";
-
-export const WHAT_IT_IS = "Concept picture. Not the approved layout, not to scale, not progress.";
 
 export function ProjectView({ onBack }: { onBack: () => void }) {
   const name = useProjectName();
@@ -36,10 +34,7 @@ export function ProjectView({ onBack }: { onBack: () => void }) {
     <Stack gap={4}>
       <PageHeader title={`${name ?? "The project"} in 3D`} lead="Drag to turn, scroll to zoom, press a place to read about it." actions={back} />
       {failed ? <Notice tone="problem" title="The 3D view could not be opened">It is not on this computer, or an administrator has not opened it for you.</Notice> : (
-        <>
-          <Notice tone="warn" title={WHAT_IT_IS}>For what is built, late or approved, use the app’s own pages.</Notice>
-          {page === null ? <div role="status"><Small>Loading the 3D view.</Small></div> : <ClosedFrame title={`The project in 3D. ${WHAT_IT_IS}`} page={page} />}
-        </>
+        page === null ? <div role="status"><Small>Loading the 3D view.</Small></div> : <ClosedFrame title="The project in 3D" page={page} />
       )}
       {state?.may_set ? (
         <Fold title="Who may open the 3D view" testId="project-3d-people">
