@@ -32,6 +32,7 @@ it("runs only while it is in sight, and one press stops it here and on the next 
   seen(true); expect(play).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Play the film" }));
   seen(true); expect(play).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Stop the film" })).toBeInTheDocument(); // the press did not take it away
 });
 
 it("is not there without a film, or for a reader who asks for less movement", () => {

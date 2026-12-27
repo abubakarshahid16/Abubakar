@@ -122,6 +122,24 @@ def _boxes(whole: bytearray, start: int, end: int):
         at += size
 
 
+#: What a film needs, level by level; every other part is blanked.
+_KEPT = {
+    None: (b"ftyp", b"moov", b"mdat"),
+    b"moov": (b"mvhd", b"trak"),
+    b"trak": (b"tkhd", b"edts", b"mdia"),
+    b"edts": (b"elst",),
+    b"mdia": (b"mdhd", b"hdlr", b"minf"),
+    b"minf": (b"vmhd", b"dinf", b"stbl"),
+    b"stbl": (b"stsd", b"stts", b"stss", b"ctts", b"cslg", b"stsc", b"stsz", b"stz2", b"stco", b"co64", b"sdtp", b"sgpd", b"sbgp"),
+}
+
+
+def _blank(whole: bytearray, start: int, end: int, stop: int) -> None:
+    end = min(end, stop)
+    if start < end:
+        whole[start:end] = bytes(end - start)
+
+
 def film(source: Path) -> bytes:
     """The film without sound, and without what was written into the file beside it: such a part is blanked where it stands, so the film stays whole."""
     whole = bytearray(source.read_bytes())
@@ -129,18 +147,22 @@ def film(source: Path) -> bytes:
         raise NotAVisual("the film is not an MP4")
     if len(whole) > FILM_MOST:
         raise NotAVisual(f"the film is larger than {FILM_MOST // 1_000_000} MB")
-    keep = {None: (b"ftyp", b"moov", b"mdat"), b"moov": (b"mvhd", b"trak"), b"trak": (b"tkhd", b"edts", b"mdia")}
     tracks = []
 
     def clean(within: bytes | None, start: int, end: int) -> None:
         for kind, at, inside, stop in _boxes(whole, start, end):
-            if kind not in keep[within]:
+            if kind in (b"moof", b"mvex"):
+                raise NotAVisual("the film is kept in pieces; save it as one whole MP4")
+            if kind not in _KEPT[within]:
                 whole[at + 4 : at + 8] = b"free"
                 whole[inside:stop] = bytes(stop - inside)
-            elif kind in keep:
+            elif kind in _KEPT:
                 clean(kind, inside, stop)
-            elif kind == b"mdia":
-                tracks.extend(bytes(whole[i + 8 : i + 12]) for k, _, i, _ in _boxes(whole, inside, stop) if k == b"hdlr")
+            elif kind == b"hdlr":
+                tracks.append(bytes(whole[inside + 8 : inside + 12]))
+                _blank(whole, inside + 24, stop, stop)  # the name of the program or camera
+            elif kind == b"stsd":
+                _blank(whole, inside + 58, inside + 90, stop)  # the name of the packer
 
     clean(None, 0, len(whole))
     if tracks != [b"vide"]:

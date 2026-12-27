@@ -14,6 +14,7 @@ export function Film({ src, className }: { src: string; /** Where it lies: the c
   const box = useRef<HTMLVideoElement>(null);
   const [stopped, setStopped] = useState(wasStopped);
   const [seen, setSeen] = useState(false); // its first picture is there
+  const [button, setButton] = useState(stopped); // once there it stays: a press must not take it away
   const [none, setNone] = useState(lessMovement);
   useEffect(() => {
     const film = box.current;
@@ -29,8 +30,8 @@ export function Film({ src, className }: { src: string; /** Where it lies: the c
   return (
     <>
       <video ref={box} className={`${className} kit-film`} data-seen={seen || undefined} src={src} muted loop playsInline preload="none" aria-hidden="true" tabIndex={-1}
-        onPlaying={() => setSeen(true)} onError={() => setNone(true)} />
-      {seen || stopped ? (
+        onPlaying={() => { setSeen(true); setButton(true); }} onError={() => setNone(true)} />
+      {button ? (
         <button type="button" className="kit-film__stop" aria-label={stopped ? "Play the film" : "Stop the film"} title={stopped ? "Play the film" : "Stop the film"}
           onClick={() => { keep(!stopped); setStopped(!stopped); }}>
           <svg viewBox="0 0 16 16" aria-hidden="true">{stopped ? <path d="M5 3 L13 8 L5 13 Z" /> : <path d="M4 3 h3 v10 h-3 Z M9 3 h3 v10 h-3 Z" />}</svg>

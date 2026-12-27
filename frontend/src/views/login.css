@@ -40,7 +40,7 @@ main.sign-in .sign-in__form :is(input.kit-input, button.kit-btn--primary) { widt
 .sign-in__band[data-photo] .sign-in__photo, .sign-in__band[data-photo]::before { opacity: 1; }
 .sign-in__band[data-photo] .sign-in__picture { visibility: hidden; }
 @media (max-width: 899.98px), (max-height: 619.98px) { .sign-in__band::before { background: rgb(11 20 36 / 0.78); } }
-@media (max-width: 899.98px) { .sign-in__photo { object-position: 50% 80%; } }
+@media (max-width: 899.98px) { .sign-in__photo { object-position: 50% 80%; } .sign-in__band button.kit-film__stop { top: 12px; bottom: auto; } } /* the name stands at the foot */
 @media (prefers-reduced-motion: reduce) { .sign-in__photo, .sign-in__band::before { transition: none; } }
 
 /* the project's name: the caption of the picture, at the band's foot. In a narrow window its place is always kept free, so nothing moves

@@ -178,14 +178,14 @@ def box(kind: bytes, inside: bytes) -> bytes:
 def a_film(*kinds: bytes) -> bytes:
     """The parts of a film in the right order, with a word written beside it in three places; its pictures are invented bytes."""
     note = box(b"udta", b"made by Zorvo")
-    tracks = b"".join(box(b"trak", box(b"tkhd", bytes(4)) + note + box(b"mdia", box(b"hdlr", bytes(8) + k + bytes(4)))) for k in kinds)
+    tracks = b"".join(box(b"trak", box(b"tkhd", bytes(4)) + note + box(b"mdia", box(b"hdlr", bytes(8) + k + bytes(12) + b"Zorvo camera") + box(b"minf", note + box(b"stbl", box(b"stsd", bytes(58) + b"Zorvo packer".ljust(32)) + note)))) for k in kinds)
     return box(b"ftyp", b"isom") + box(b"moov", box(b"mvhd", bytes(4)) + tracks + note) + box(b"uuid", b"Zorvo") + box(b"mdat", b"0123456789")
 
 
 def test_the_film_is_silent_says_nothing_beside_its_pictures_and_comes_in_parts_before_sign_in(visual, ask, monkeypatch):
     nobody = person(None)
     assert ask(nobody, path="/film").status_code == 204
-    given = {"sound": a_film(b"vide", b"soun"), "none": a_film(), "cut": a_film(b"vide")[:-4], "page": b"<!doctype html>", "good": a_film(b"vide")}
+    given = {"sound": a_film(b"vide", b"soun"), "none": a_film(), "cut": a_film(b"vide")[:-4], "pieces": a_film(b"vide") + box(b"moof", b""), "page": b"<!doctype html>", "good": a_film(b"vide")}
     for name, content in given.items():
         (visual / name).write_bytes(content)
         assert tool.main(["--film", str(visual / name), "--data-dir", str(visual)]) == (0 if name == "good" else 1), name
