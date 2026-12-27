@@ -252,7 +252,7 @@ def _about(scope: AccessScope, ids: set[str]) -> dict[str, str]:
 
 
 #: Said of the letters on contract and money alone, never of all letters (live, 27 Dec 2026).
-_LONGEST = re.compile(r"\b([Tt])he one waiting longest is\b")
+_LONGEST = re.compile(r"\b([Tt])he one waiting longest is(?= (?:letter )?(?:[A-Z0-9]+-)*L-\d)")
 
 
 def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:

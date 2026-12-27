@@ -537,7 +537,7 @@ def _letters(user_id: str | None, is_admin: bool, allowed: frozenset[str], attac
             parts = [ref, "from us" if r["side"] == letters.OUT else "from the contractor" if r["side"] else "sender not known", dated or "", _cut(r["subject"] or "", 140) if open_ else "", r["state"] or "",
                      f"answer due {due}" if due else "", f"{late} day{'' if late == 1 else 's'} late" if late else "",
                      "answered by " + ", ".join(f"{x['reference']}{' (' + x['step'] + ')' if x['step'] else ''}" for x in r["replies"][:3]) if r["replies"] else "",
-                     _APP_WROTE.get(drafts.get(r["letter"]) or "", "") if r["side"] != letters.OUT else "",
+                     _APP_WROTE.get(drafts.get(r["letter"]) or "", "") if r["side"] != letters.OUT and r["state"] == letters.OPEN else "",  # a letter that was answered since needs no word of it
                      f"paper {paper}" if open_ and paper in may_go else "its paper is not in the library" if open_ else "its words may not be used here"]  # fmt: skip
             lines.append(" | ".join(" ".join(p.split()) for p in parts if p))
             days = [date.fromisoformat(d) for d in (dated, due) if d]

@@ -873,12 +873,12 @@ def test_the_reader_knows_which_replies_the_app_has_written(monkeypatch, admin):
     """27 Dec 2026: a card asked for a reply the app had written hours before. Its texts are the administrator's alone."""
     from app import chat_analyst, letter_reply, letters
 
-    rows = [_letter("INV-L-9"), _letter("INV-L-8")]
+    rows = [_letter("INV-L-9"), _letter("INV-L-8"), _letter("INV-L-7", state=letters.WRITTEN)]
     monkeypatch.setattr(letters, "overview", lambda scope, today: {"rows": rows})
-    monkeypatch.setattr(letter_reply, "states", lambda rows: {"INV-L-9": "written", "INV-L-8": "failed"})
+    monkeypatch.setattr(letter_reply, "states", lambda rows: {"INV-L-9": "written", "INV-L-8": "failed", "INV-L-7": "written"})
     reader = type("R", (), {"_may_go": staticmethod(lambda papers: papers)})()
     text = chat_analyst._letters("u", admin, frozenset(), frozenset(), reader).text
-    assert ("the app has written a reply, not approved and not sent" in text.split("\n")[0]) == admin and "the app has written" not in text.split("\n")[1]
+    assert ("the app has written a reply, not approved and not sent" in text.split("\n")[0]) == admin and "the app has written" not in "".join(text.split("\n")[1:])
 
 
 @pytest.mark.parametrize("card, doubtful", (

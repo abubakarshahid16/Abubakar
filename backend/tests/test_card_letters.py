@@ -143,10 +143,37 @@ def test_c2_the_letter_it_quotes_comes_before_the_one_that_is_a_next_step():
     assert refs(["d12"], **words) == ["L-00012", "L-00074"] and refs(
         ["d74", "d12"], **words
     ) == ["L-00074", "L-00012"]
+    only = {"do": words["do"]}
+    assert refs(["d12"], **only) == ["L-00012", "L-00074"] and refs([], **only) == [
+        "L-00074"
+    ]  # quoted, and named nowhere
+    about = card_letters.of(only, [{"document_id": "d12"}], ROWS)
+    assert (
+        card_letters.beside(
+            only | {"questions": [{"id": "q1", "ref": "TQ-9"}]}, {"evidence": []}, about
+        )
+        == set()
+    )
     assert refs(["d12"], title="Read letter L-00074", **words) == [
         "L-00074",
         "L-00012",
     ]  # the title says it
+
+
+def test_c2_the_other_copy_of_a_letter_is_the_same_letter():
+    rows = [_row(f"{THEIRS}00012", "in", "d12") | {"read_from": "copy"}]
+    assert card_letters.of({"do": "Answer L-00012."}, [{"document_id": "copy"}], rows)[
+        0
+    ]["quoted"]
+
+
+def test_the_one_waiting_longest_is_said_again_only_of_a_letter():
+    from app.assistant_today import _LONGEST
+
+    assert _LONGEST.search("the one waiting longest is L-00029.") and _LONGEST.search(
+        "The one waiting longest is letter ABC-L-00029."
+    )
+    assert not _LONGEST.search("the one waiting longest is CFC-9.")
 
 
 def test_c3_a_question_only_our_draft_connects_stands_beside():

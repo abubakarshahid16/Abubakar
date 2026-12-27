@@ -58,21 +58,25 @@ def _meant(m: re.Match, before: str, rows: list[dict[str, Any]], quoted: set[str
     same = [(r, *_tail(r["reference"])) for r in rows]
     same = [x for x in same if x[1] and int(x[1]) == int(digits) and (not year or x[2] == year) and (x[1] == digits or not digits.startswith("0"))]
     if not year and not digits.startswith("0"):
-        same = [x for x in same if x[0]["side"] != letters.OUT and x[0]["document_id"] in quoted and _whose(m, before) != letters.OUT]
+        same = [x for x in same if x[0]["side"] != letters.OUT and _quoted(x[0], quoted) and _whose(m, before) != letters.OUT]
     elif not year and (whose := _whose(m, before)):  # with its year a number says itself whose it is
         same = [x for x in same if (x[0]["side"] == letters.OUT) == (whose == letters.OUT)]
     return same[0][0] if len(same) == 1 else None
 
 
-def _out(r: dict[str, Any], named: bool, quoted: set[str]) -> dict[str, Any]:
+def _quoted(r: dict[str, Any], behind: set[str]) -> bool:
+    return r["document_id"] in behind or r.get("read_from") in behind  # its other copy is the same letter
+
+
+def _out(r: dict[str, Any], named: bool, behind: set[str]) -> dict[str, Any]:
     digits, year = _tail(r["reference"])
-    return {"letter": r["letter"], "ref": f"L-{digits}{f'-{year}' if year else ''}" if digits else r["reference"], "ours": r["side"] == letters.OUT, "named": named, "quoted": r["document_id"] in quoted}
+    return {"letter": r["letter"], "ref": f"L-{digits}{f'-{year}' if year else ''}" if digits else r["reference"], "ours": r["side"] == letters.OUT, "named": named, "quoted": _quoted(r, behind)}
 
 
 def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The letters of one card, the one it is about first: the contractor's, the one its title names, then those it quotes, then what it only names (that is a
     next step; it was opened first, live, 27 Dec 2026); then ours. Where its words name none of the
-    contractor's, the first one it quotes stands last, and is said to be quoted only. One that is named and not in the list hides behind no other."""
+    contractor's, the first one it quotes stands last (before one that is a next step only), and is said to be quoted only. One that is named and not in the list hides behind no other."""
     named: list[dict[str, Any]] = []
     in_title: list[dict[str, Any]] = []
     lost, behind = False, {p["document_id"] for p in papers if p["document_id"]}
@@ -87,18 +91,21 @@ def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, 
                 if field == "title":
                     in_title.append(r)
     theirs, ours = [r for r in named if r["side"] != letters.OUT], [r for r in named if r["side"] == letters.OUT]
-    theirs.sort(key=lambda r: 0 if r in in_title else 1 if r["document_id"] in behind else 2)
+    theirs.sort(key=lambda r: 0 if r in in_title else 1 if _quoted(r, behind) else 2)
+    # one that is named as a next step only does not hide the letter the card proves something from
+    only_next = bool(theirs) and theirs[0] not in in_title and not _quoted(theirs[0], behind)
     quoted = []
-    if not theirs and not lost:
-        by_paper = {r["document_id"]: r for r in rows if r["document_id"] and r["side"] != letters.OUT}
+    if not lost and (only_next or not theirs):
+        by_paper = {d: r for r in rows if r["side"] != letters.OUT for d in (r["document_id"], r.get("read_from")) if d}
         quoted = [by_paper[p["document_id"]] for p in papers if p["document_id"] in by_paper][:1]
-    return [*(_out(r, True, behind) for r in (*theirs, *ours)), *(_out(r, False, behind) for r in quoted)]
+    said, proof = [_out(r, True, behind) for r in (*theirs, *ours)], [_out(r, False, behind) for r in quoted]
+    return [*proof, *said] if only_next else [*said, *proof]
 
 
 def beside(card: dict[str, Any], analysis: dict[str, Any], about: list[dict[str, Any]]) -> set[str]:
     """The ids of the questions that only stand beside the matter: the card's words name a contractor's letter, and neither they name the question
     nor its proof quotes the contractor's own text of it (live, 27 Dec 2026: a draft of ours was all that connected the two). They are said, never opened first."""
-    if not any(x["named"] and not x["ours"] for x in about):
+    if not about or not about[0]["named"] or not any(x["named"] and not x["ours"] for x in about):
         return set()
     proofs = [e for e in analysis["evidence"] if e["found"] and e["n"] in (card.get("sources") or []) and e.get("where") != "draft"]
     said = {n.upper() for n in named_in(" ".join([*(str(card.get(f) or "") for f in _FIELDS), *(str(e.get("quote") or "") for e in proofs)]))}

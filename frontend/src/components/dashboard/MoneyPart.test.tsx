@@ -185,6 +185,9 @@ describe("the button of a point about a letter", () => {
     const aside = card("Seek a credit", [], { letters: [theirs], questions: [{ id: "q5", ref: "TQ-5", beside: true }] });
     expect([actOn(aside, vi.fn()).go, actOn(aside, vi.fn()).rest, matterOf(aside)]).toEqual(["Open letter L-00074", [], ["letter-INV-ABC-XYZ-L-74"]]);
     expect([matterOf(card("Decide the pipe", [], { letters: [quoted] })), matterOf(card("A", [], { letters: [quoted], questions: [] }))]).toEqual([["q5"], ["letter-INV-ABC-XYZ-L-74"]]);
+    const step = card("Decide the pipe", [], { letters: [{ ...theirs, named: false }, { ...theirs, letter: "INV-9", ref: "L-00009", quoted: false }] });
+    expect([actOn(step, vi.fn()).go, actOn(step, vi.fn()).rest.map((r) => r.name), matterOf(step)]).toEqual(["Open TQ-5", ["letter L-00074", "letter L-00009"], ["q5"]]);
+    expect(matterOf({ ...step, questions: [] })).toEqual(["letter-INV-ABC-XYZ-L-74"]);
     const more = card("Seek a credit", [], { questions: [], letters: [theirs, { ...ours, quoted: false }] });
     const { container, unmount } = render(<Why c={more} rest={actOn(more, vi.fn()).rest} />);
     expect(container.textContent).toContain("It also names: KJO letter"); // named, not quoted: the card does not rest on it

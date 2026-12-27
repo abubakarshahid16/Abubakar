@@ -19,14 +19,15 @@ export function actOn(c: TodayCard, onOpen: Open) {
   const letter = (l: (typeof letters)[number]) => ({ key: `letter-${l.letter}`, only: l.quoted === false, name: l.ours ? `KJO letter ${l.ref}` : `letter ${l.ref}`, title: undefined as string | undefined, go: l.ours ? `Open KJO letter ${l.ref}` : `Open letter ${l.ref}`, onOpen: () => onOpen({ view: "technicalQueries", search: letterSearch(l.letter) }) });
   const question = (q: (typeof c.questions)[number]) => ({ key: q.id, only: false, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) });
   const paper = (p: (typeof papers)[number]) => ({ key: `${p.document_id}-${p.page}`, only: false, name: paperWord(p.name, p.page), title: p.name as string | undefined, go: openWords(p.name), onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) });
-  const own = c.questions.filter((q) => !q.beside), inTitle = own.filter((q) => c.title.includes(q.ref)), named = letters.filter((l) => l.named !== false);
+  const own = c.questions.filter((q) => !q.beside), inTitle = own.filter((q) => c.title.includes(q.ref)), next = letters[0]?.named === false && letters.length > 1; // the letter it proves something from stands before one that is a next step only
+  const named = next ? [] : letters.filter((l) => l.named !== false);
   const all = [...inTitle.map(question), ...named.map(letter), ...own.filter((q) => !inTitle.includes(q)).map(question), ...letters.filter((l) => !named.includes(l)).map(letter), ...papers.map(paper)];
   return { rest: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
 }
 /** What makes two points one matter: a question, or the contractor's letter they are about. A letter that is only quoted counts where nothing else does. */
 export function matterOf(c: TodayCard): string[] {
-  const own = c.questions.filter((q) => !q.beside).map((q) => q.id), theirs = (c.letters ?? []).filter((l) => !l.ours), said = theirs.filter((l) => l.named !== false), proven = said.filter((l) => l.quoted !== false), named = proven.length > 0 ? proven : said; // one that is only a next step joins no two cards
-  return [...own, ...(named.length > 0 || own.length > 0 ? named : theirs).map((l) => `letter-${l.letter}`)];
+  const own = c.questions.filter((q) => !q.beside).map((q) => q.id), theirs = (c.letters ?? []).filter((l) => !l.ours), named = theirs.filter((l, i) => l.named !== false && (i === 0 || l.quoted !== false)); // the one it is about, and what it quotes: one that is only a next step joins no two cards
+  return [...own, ...(named.length > 0 || own.length > 0 ? named : theirs.slice(0, 1)).map((l) => `letter-${l.letter}`)];
 }
 
 /** The reason, the papers and who read it, for who wants to know more than the two lines. */
