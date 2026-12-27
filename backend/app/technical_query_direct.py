@@ -97,6 +97,11 @@ IN_FORCE = "Contract papers held in more than one revision; the ones in force ar
 BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
 {answers}"""
 BID_CHARS = 1200
+#: Beside the second engineer's points: the record looked through again in HIS words. The query's words did not lead to the answer on a subject it never names
+#: (count of 27 Dec 2026: of the 42 questions of ten CFCs the new letters left nine out with a loss; one answer stood second for his question and nowhere for the query's words).
+BID_ANSWERS_AGAIN = """MORE OF COMPANY'S WRITTEN BID ANSWERS, found with the second engineer's questions (not handed over before). Read each one to its answer. One that answers a point for this same item is COMPANY's decision for that point, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest the point on it. One about another item, size, service or condition decides nothing here: leave it out.
+{answers}"""
+BID_MORE = 20
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
 
 _HEADS = {"evaluation": r"company evaluation", "resolution": r"resolution\s*/?\s*(?:and\s+)?instructions?", "notes": r"(?:internal|engineer['\u2019]?s) notes?|notes? (?:for|to) [\w '\u2019]{0,40}engineer(?: \(not sent\))?|notes? \(not sent\)", "sources": r"sources"}
@@ -385,9 +390,9 @@ def writer_facts() -> tuple[str, ...]:
     return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
 
 
-def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> str:
+def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
     """COMPANY's written answers to the bidders nearest this query, chosen by code (`technical_query_bid_answers`), each with the page to open.
-    `may_open`: the papers the session can open; no other is shown.
+    `may_open`: the papers the session can open; no other is shown. `points`: the second engineer's questions, looked for instead of the query; `had`: what the writer was given before, not shown twice.
     Why (25 Dec 2026): 14 of 41 approved answers rest on one, and twice the session wrote that none was found; the words of the query are not the
     words of the record. A help: "" when the contract holds no record or it cannot be read (logged by its class)."""
     from . import technical_query_auto
@@ -398,7 +403,8 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
     try:
         contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))
         with connect() as conn:
-            found = B.nearest(conn, contracts, str(item.get("subject") or ""), lead_of(question), technical_query_auto.items_of_question(question) or [question])
+            found = (B.nearest(conn, contracts, "", "", points, BID_MORE) if points
+                     else B.nearest(conn, contracts, str(item.get("subject") or ""), lead_of(question), technical_query_auto.items_of_question(question) or [question]))  # fmt: skip
         given = gate(frozenset(e["document_id"] for e in found)) if found else frozenset()
     except Exception as exc:  # noqa: BLE001 - a help, never a reason to lose the reply
         log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
@@ -408,7 +414,8 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
         if e["document_id"] in given:
             text = " ".join(e["text"].split())
             shown.append(f"- document_id {e['document_id']}, page {e['page_start']}: {text if len(text) <= BID_CHARS else text[:BID_CHARS].rsplit(' ', 1)[0] + ' [goes on: open the page]'}")
-    return BID_ANSWERS.format(answers="\n".join(shown)) if shown else ""
+    shown = [x for x in shown if x not in had.splitlines()]
+    return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join(shown)) if shown else ""
 
 
 def _progress(query_id: str, stop: threading.Event, began: float):
@@ -487,6 +494,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
             answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet,
+                                                           again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
@@ -531,23 +539,23 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
-    second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does). A fault in here never costs the letter: it is held as not read a second time."""
+    second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does); `again`: the bid answers nearest some questions. A fault in here never costs the letter: it is held as not read a second time."""
     from . import errors
 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
@@ -596,6 +604,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         once_more = f"{once_more}\n\n{technical_query_chooser.KEEP.format(lines=chr(10).join('- ' + c['question'] + ': ' + c['theirs']['says'] for c in chosen['kept']))}"
     if sheet:
         once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
+    if again and (asked := [o["question"] or o["better"] for o in points if o["about"] != "not asked"]) and (more := again(asked)):
+        once_more = f"{once_more}\n\n{more}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
@@ -607,13 +617,16 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
     lines, beside = [x for x in lines if x not in untrue], [x for x in beside if x.removeprefix("- ") not in untrue]
-    told_now = R.changes(decisions, after, grounds).values()
+    told_now = R.changes(decisions, after, grounds)
+    parts = parts_of(text)  # read whole before (`_written_whole`)
+    whole_lines = R.joined([(o, line) for o, line in told if line in lines], told_now, _BRACKET.sub(" ", "\n".join([*parts["evaluation"], *parts["resolution"]])))
+    told_now = list(told_now.values())
     beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
     still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes([x for x in lines if x not in agreed], again=True), *R.notes([x for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
@@ -625,17 +638,10 @@ def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, 
     if not C.enabled() or not (asked := C.choices(decisions, points)):
         return None, 0.0
     seconds = 0.0
-
-    def choose(questions: list) -> dict[str, dict]:
-        nonlocal seconds
-        got = run(C.BRIEF, C.task(matter, questions), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
-        seconds += got.seconds
-        return C.picked(got.text, questions, proven) if got.ended == claude_session.FINISHED else {}
-
     try:
-        picks = choose(asked)
-        if (again := C.giving_way(asked, picks)) and not stop.is_set():
-            picks = C.agreed(picks, again, choose(again))
+        got = run(C.BRIEF, C.task(matter, asked), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
+        seconds = got.seconds
+        picks = C.picked(got.text, asked, proven) if got.ended == claude_session.FINISHED else None
         out = C.settled(asked, picks, points, told) if picks else None
     except Exception as exc:  # noqa: BLE001 - logged by type; the second reader's points go the way before
         out, seconds = errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, seconds))

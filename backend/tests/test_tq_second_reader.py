@@ -389,7 +389,7 @@ def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_agains
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
     unused = "Plan 11 is accepted" not in made["result"]["answer"]
-    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x for x in notes_of(made)))
+    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x or R.NOW in x for x in notes_of(made)))
     assert unused or not any(m.get("effect") == "unsafe" for m in more)
 
 
@@ -540,3 +540,71 @@ def test_a_position_without_a_source_goes_back():
     assert D._unsourced(letter) == ["COMPANY accepts the single pit."] and D._unsourced("no letter") == []
     assert D._unsourced(letter.replace("seal [S1].", "seal. [S1]")) == ["COMPANY accepts the single pit."]
     assert D._gone(letter, letter.replace("COMPANY accepts the single pit. ", "")) == [f"{R.REMOVED}COMPANY accepts the single pit."] and D._gone(letter, letter.replace("pit.", "pit [S1].")) == []
+
+
+def _unsafe(better: str) -> dict:
+    return {"effect": "unsafe", "better": better, "decision": "D1"}
+
+
+def test_a_figure_that_stands_in_the_letter_in_another_form_is_there():
+    for point, said in (("A rail to clause 7.1.9", "Provide a rail to clause 7.1.9."), ("A tank of 1500 litres", "A tank of 1,500 litres."),
+                          ("A gap of 1.5 m", "A gap of 1.50 m."), ("Test it 3 times", "Test it three times.")):  # fmt: skip
+        assert R.not_there(_unsafe(point), said) == ""
+    assert "9." in R.not_there(_unsafe("A gap of 9 m"), "A gap of 3 m.") and "85" in R.not_there(_unsafe("At most 85 dB(A) at the skid"), "Keep the skid quiet, at most.")
+
+
+def test_a_clause_number_or_several_sentences_are_no_alarm():
+    assert R.not_there(_unsafe("Provide a guard rail at the platform to clause 7.1.9 of INV-B-054, table 3"), "Provide a rail. It is a guard rail. It stands at the platform.") == ""
+    assert R.not_there(_unsafe("Provide a rail to 8.3 in the invented rule"), "Provide a rail to the invented rule.") == ""
+    assert R.not_there(_unsafe("Provide a guard rail at the platform"), "The pump is blue.").startswith(R.NOT_THERE)
+
+
+def test_the_same_words_on_two_decisions_tell_both_changes():
+    points = [{"effect": "same", "better": "x", "decision": d} for d in ("D1", "D2", "D1")]
+    changed = {"d1": "Q. Before: 3. Now: 9 bar. End.", "d2": "Q. Before: 3. Now: 5 bar. End."}
+    out = R.joined([(o, "One line") for o in points], changed, "")
+    assert "9 bar" in out["One line"] and "5 bar" in out["One line"] and "Before: 3" in out["One line"] and not changed
+
+
+def test_a_point_that_names_two_decisions_takes_no_change_with_it():
+    changed = {"d1": "Question: Run? Before: 1 hour. Now: 4 hours.", "d2": "Question: Guarantee? Before: 24 months. Now: 12 months. It asks less."}
+    out = R.joined([({"effect": "wrong", "better": "x", "decision": "D1 and D2"}, "One line")], changed, "")
+    assert out == {"One line": "One line"} and len(changed) == 2
+
+
+def test_a_direction_lost_or_added_turns_an_answer():
+    for a, b in (("shall fail closed", "shall fail open or closed"), ("a minimum gap of 3 m", "a gap of 3 m"), ("valves upstream and downstream of it", "valves upstream of it"),
+                 ("vent outside the building", "vent at the building"), ("carbon steel pipe", "stainless steel pipe")):  # fmt: skip
+        assert R._turns(a, b), (a, b)
+    assert not R._turns("each valve is tested", "the valve is tested")
+
+
+def test_the_bid_answers_are_looked_through_again_with_the_second_readers_question(library, on, monkeypatch):
+    from app import technical_query_bid_answers as B
+
+    asked = []
+
+    def nearest(conn, contracts, title, lead, requests, most=B.MOST):
+        asked.append((title, requests))
+        old = {"document_id": "spec", "page_start": 1, "text": "Answer 7: the pump is blue."}
+        return [old, {"document_id": "spec", "page_start": 2, "text": "Answer 9: a flood study is done."}] if len(asked) > 1 else [old]
+
+    monkeypatch.setattr(B, "nearest", nearest)
+    run = sessions(full(choice(used=2)), json.dumps([point(question="Is a flood study needed?"), point(question="Is the paint asked?", about="not asked")]), full(choice()))
+    draft(*library, run)
+    first, _reader, second = (s["task"] for s in run.seen)
+    assert len(asked) == 2 and asked[1] == ("", ["Is a flood study needed?"])
+    more = second.split("found with the second engineer's questions")[1]
+    assert "Answer 9" in more and "Answer 7" not in more and "Answer 9" not in first and "Answer 7" in first
+    asked.clear()
+    draft(*library, sessions(full(choice()), "[]"))
+    assert len(asked) == 1  # nothing goes back: nothing is looked for again
+
+
+def test_values_and_names_of_a_point_in_the_letter():
+    for point, said in (("18 to 27 \u00b0C", "18-27 \u00b0C"), ("10 to 15 bar", "10-15 bar"), ("60 seconds", "30/60 seconds"), ("5 %", "+/-5 %"), ("1,500 mm", "1500 mm"), ("two hours", "2 hours"), ("-7 \u00b0C", "-7 \u00b0C")):
+        assert R.not_there(_unsafe(point), said) == "", point
+    for point, said in (("15 metres", "10 metres"), ("50 deg C", "45 deg C"), ("40 MPa", "35 MPa"), ("500 m\u00b3/h", "400 m\u00b3/h"), ("5-10 m", "5-8 m"), ("-7 \u00b0C", "-29 \u00b0C"), ("50 Hz", "60 Hz"), ("12 in", "10 in")):
+        assert R.not_there(_unsafe(point), said).startswith(R.NOT_THERE + ":"), point
+    point = _unsafe("Check the building again with the later QRX and FZZ studies of the building")
+    assert "QRX, FZZ" in R.not_there(point, "Check the building again. The later studies of the building stand.") and R.not_there(point, "Check the building again with the later QRX and FZZ studies.") == ""
