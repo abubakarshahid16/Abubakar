@@ -32,13 +32,14 @@ from . import (
     technical_query_records,
     technical_query_remark,
     technical_query_second_reader,
+    technical_query_steps,
 )
 from .db import connect
 
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v9"
+PROMPT_VERSION = "tq-direct-v10"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -462,6 +463,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     asked = f"{item.get('subject') or ''}\n{question}"
     own_number = f"{item.get('ref_type')}-{item.get('ref_number')}"
     earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""))
+    run = technical_query_steps.kept(query_id, run)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())
     with shown():  # the look through the bid answers too: a second press waits for it, and "being written" is said
@@ -519,7 +521,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     beside = [R.advice(line) for o, line in told if R.advice_only(o)]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
-    back = R.goes_back(found, points)
+    mend = R.to_mend(decisions)
+    back = [*R.goes_back(found, points, decisions), *mend]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
@@ -527,11 +530,11 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     after, text = R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after)):
-        return letter, [*R.notes(lines), *beside], sources, named  # the first letter stands, with every point open
-    still = [*(f for f in R.faults(after) if f not in found), *([R.NOT_COMPARED] if eased is None else [])]
+    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points)):
+        return letter, [*R.notes([*lines, *mend]), *beside], sources, named  # the first letter stands, with every point open
+    still = [*(f for f in R.faults(after) if f not in found), *R.after_mending(decisions, after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
+    return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _written_whole(letter: str, first: str) -> bool:
