@@ -288,17 +288,19 @@ def _form_first(conn, query_id: str, rows: list) -> list:
 
 def form_begun(document_id: str) -> bool:
     """COMPANY has written in a box of this attachment: its page pictures are not shown to the one who writes."""
-    from .technical_query_company_words import written
+    from .library_reader import _also_seen
+    from .technical_query_company_words import names_box, written
 
     with connect() as conn:
         queries = conn.execute(
             "SELECT DISTINCT m.query_id, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE a.document_id = ? AND m.is_inbound = 1", (document_id,)).fetchall()  # fmt: skip
         pages = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
         seen = _as_seen(conn, document_id, [int(p[0]) for p in pages], [str(p[1] or "") for p in pages])
-        # whatever the page is marked as: the session may read a recognised text beside the page's own words (`library_reader`)
-        read = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT page_no, text FROM page_ocr WHERE document_id = ?", (document_id,))}
-        recognised = [read.get(int(p[0]), "").strip() and read[int(p[0])] or t for p, t in zip(pages, seen, strict=True)]
-        return any(written(str(name or ""), texts, _own(conn, query_id)) for query_id, name in queries for texts in (seen, recognised))
+        # the session may read a recognised text beside a page's own words (`library_reader`): where that adds anything to a page with a COMPANY
+        # box, nobody can tell whose words they are, so its pages stay closed (a scan's recognised text is judged below, as `seen`)
+        read = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT o.page_no, o.text FROM page_ocr o JOIN pages p ON p.document_id = o.document_id AND p.page_no = o.page_no WHERE o.document_id = ? AND NOT p.needs_ocr", (document_id,))}  # fmt: skip
+        unsure = any(_also_seen(t, read.get(int(n))) and any(names_box(line) for line in [*str(t or "").splitlines(), *read[int(n)].splitlines()]) for n, t in pages)
+        return unsure or any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
 
 
 def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False, room: tuple[int, int] = (MAX_CHARS, MAX_EMAIL_CHARS)) -> tuple[str, frozenset[str]]:

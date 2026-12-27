@@ -39,7 +39,8 @@ NO_TEXT = "(no text on this page: look at it as a picture)"
 RECOGNISED = "(recognised from the picture of the page by this computer: check it on the picture)"
 #: On a page that has words of its own: the lines only the recognition read (a drawing whose text layer holds the stamps and little else).
 ALSO_SEEN = "(more on this page, recognised from its picture by this computer: check it on the picture)"
-_WORD, _FIGURE = re.compile(r"[^\W\d_]{2,60}"), re.compile(r"[<>\u2264\u2265\u00b1+-]?\d+(?:[.,]\d+)*")
+#: A word or a figure with its decimals, or a sign that changes what a figure says.
+_MARK = re.compile(r"\d+(?:[.,]\d+)+|\w+|[<>\u2264\u2265\u00b1+=/%\u00b0-]")
 NOT_OPEN = "No document with this id is open to you. Use find_documents or search_library to get an id."
 
 _INT, _NUM, _STR = {"type": "integer"}, {"type": "number"}, {"type": "string"}
@@ -343,29 +344,27 @@ def _page_words(text: str | None, recognised: str | None) -> str:
     return "\n".join(p for p in (words, RECOGNISED, seen) if p)
 
 
-def _near(word: str) -> set[str]:
-    """The word and what is left of it when one letter is taken out: two words that share one of these are one letter apart, or a misread one."""
-    return {word, *(word[:i] + word[i + 1 :] for i in range(len(word)))}
+def _marks(text: str) -> str:
+    """The words, figures and signs in their order, one space around each; a dash or a comparison written another way is the same sign."""
+    text = re.sub(r"[\u2010-\u2015\u2212]", "-", text.casefold()).replace(">=", "\u2265").replace("<=", "\u2264")
+    return f" {' '.join(_MARK.findall(text))} "
 
 
 def _also_seen(text: str | None, recognised: str | None) -> str:
-    """The recognised lines that say something the page's own words do not: on a drawing the text layer is often only the stamps, while the
-    search and the quote check know the rest. A line comes in for a figure (with its sign) or a word the page does not have; a misread word or
-    two words run together bring no line in a second time."""
-    words, seen = str(text or "").strip().casefold(), str(recognised or "").strip()
-    if len(words) < THIN_PAGE or not seen:
+    """The recognised lines that the page's own words do not have: on a drawing the text layer is often only the stamps, while the search and the
+    quote check know the rest. Only a line that stands there word for word, figure for figure and sign for sign is left out: a misread line
+    comes in twice, but no other tag, unit, sign or "not" is ever dropped without a word (review of 27 Dec 2026)."""
+    seen = str(recognised or "").strip()
+    if len(str(text or "").strip()) < THIN_PAGE or not seen:
         return ""
-    figures, known = set(_FIGURE.findall(words)), set(_WORD.findall(words))
-    near = {n for w in known if len(w) > 3 for n in _near(w)}
-    joined = re.sub(r"\W+", "", words)
-
-    def new(line: str) -> bool:
-        line = line.casefold()
-        return bool(set(_FIGURE.findall(line)) - figures) or any(
-            w not in known and w not in joined if len(w) < 4 else w not in joined and not _near(w) & near for w in set(_WORD.findall(line)))  # fmt: skip
-
-    more = [line for line in seen.splitlines() if new(line)]
+    words = _marks(str(text))
+    more = [line for line in seen.splitlines() if (marks := _marks(line)).strip() and marks not in words]
     return "\n".join([ALSO_SEEN, *more]) if more else ""
+
+
+def own_words(pages: str) -> str:
+    """What `read_pages` gave, without the lines only the recognition read beside a page's own words."""
+    return re.sub(re.escape(ALSO_SEEN) + r".*?(?=\n===== page |\Z)", "", pages, flags=re.DOTALL)
 
 
 def _whole(text: str) -> str:

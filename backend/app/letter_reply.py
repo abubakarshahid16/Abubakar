@@ -351,7 +351,7 @@ def _write(job: Job) -> dict[str, Any]:
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
     earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
     pages = _pages_of(job.document_id)
-    names_one = not beside and job.kind == REPLY and letter_reply_checks.names_attachment(own[0]["text"])
+    names_one = not beside and job.kind == REPLY and letter_reply_checks.names_attachment(library_reader.own_words(own[0]["text"]))
     alone = names_one and pages <= SHORT  # in a longer file it can stand behind the letter: then only the session is told to look
     whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (

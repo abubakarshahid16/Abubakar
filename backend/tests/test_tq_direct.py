@@ -1001,11 +1001,12 @@ def test_a_page_with_words_of_its_own_also_gives_what_only_the_picture_reading_s
     from app import library_reader as L
 
     stamps = "Issued for design. Checked by the invented office. Sheet 1 of 2, revision B, not to scale."
-    more = "\n".join(("PIT 7 DEPTH 3.2 m", "Level -2", "REV B AREA", "GAP 40"))
-    assert L._also_seen(stamps, f"{stamps}\n{more}\nSheet 1 of 2") == f"{L.ALSO_SEEN}\n{more}" and L._page_words(stamps, more) == stamps
-    for known in ("sheet 1 OF 2\nIssued for design", "Issued for desigm", "Checkedby the invented office", None, ""):  # known, misread, run together
-        assert L._also_seen(stamps, known) == ""
-    assert L._also_seen(f"{stamps} Attachments: None", "Attachments: Nonc") == "" and L._also_seen("", "PIT 7") == ""
+    page = f"{stamps} Pit level 2, gap 40, pump P-101A east. Weld notes: zone A, 40 m long, see the comments. Set at -5."
+    more = "\n".join(("PIT 7 DEPTH 3.2 m", "PIT LEVEL \u2212 2", "GAP \u2265 40", "GAP >= 40", "PUMP P-101B", "PUMP WEST", "ZONE C", "GAP 40 mm", "WELD NOT PERMITTED"))
+    assert L._also_seen(page, f"{page}\n{more}\nSheet 1 of 2") == f"{L.ALSO_SEEN}\n{more}" and L._page_words(page, more) == page
+    for known in ("sheet 1 OF 2\nIssued for design", "set at \u22125", " . ", None, ""):
+        assert L._also_seen(page, known) == ""
+    assert L._also_seen("", "PIT 7") == "" and L.own_words(f"one\n{L.ALSO_SEEN}\nAttachments: N0ne\n===== page 2 =====\ntwo\n{L.ALSO_SEEN}\nx") == "one\n\n===== page 2 =====\ntwo\n"
     assert L._page_words("", "PIT 7") == f"{L.RECOGNISED}\nPIT 7" and L._page_words(None, None) == L.NO_TEXT
 
 

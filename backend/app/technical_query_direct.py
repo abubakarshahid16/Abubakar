@@ -613,7 +613,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or R.first_stays(decisions, after, points) or (
-            all(b.endswith(R.IN_DOUBT) for b in back) and R.eased(decisions, after, points) is not False):  # a doubt alone never makes a letter easier
+            all(b.endswith(R.IN_DOUBT) for b in back) and any(R.LESS in x or x == R.NOT_COMPARED for x in R.changes(decisions, after, {}).values())):  # a doubt alone never makes a letter easier
         return letter, [*R.notes([*lines, *(c["line"] for c in (chosen["changed"] if chosen else [])), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
