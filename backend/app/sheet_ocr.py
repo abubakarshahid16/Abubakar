@@ -21,8 +21,10 @@ Runs in the recognition worker. Nothing leaves the machine. The way back: OCR_SH
 
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 from functools import lru_cache
+from math import ceil, sqrt
 from pathlib import Path
 from typing import NamedTuple
 
@@ -30,7 +32,8 @@ from . import errors, pdf_guard, stored_paths
 from .config import settings
 
 #: Stored with every page read here (`ocr.model_signature`). 2: weak lines are read both ways round, and a cut half may end 20 dots early.
-WAY = 2
+#: 3: a line with a number gets a second look in a tighter box (`_second_look`).
+WAY = 3
 #: A sheet: a side of A3 or longer, in PDF points (`drawing_sheet.SHEET_SIDE`).
 SHEET_SIDE = 1150.0
 #: Letters a square inch of page. Under this a sheet's text layer misses words (15 sheets of Volume 4 looked at one by one: under 2 it
@@ -51,6 +54,9 @@ SURE = 0.60
 SURER, CLEARLY = 0.90, 0.20
 #: A reading this much inside a better one says nothing new.
 INSIDE = 0.80
+#: How far the detector widens a line's box, and how far for the second look. Lines a call, and how like the first reading the second one
+#: must be: a line that stands on its head gives sure nonsense.
+WIDENED, TIGHTER, A_CALL, LIKE = 2.0, 1.4, 32, 0.5
 #: Letters two halves of a cut line must both have read, and how many beside them the edge may have spoiled.
 BOTH_READ, SPOILED = 3, 4
 #: The longest place (dots) that is read again in one piece.
@@ -137,7 +143,7 @@ def _recogniser():
             "Rec.model_path": str(
                 settings.ocr_model_dir / settings.ocr_sheet_rec_model
             ),
-            "Det.unclip_ratio": 2.0,
+            "Det.unclip_ratio": WIDENED,
             "Global.text_score": 0.0,  # the weak lines come back too: `_read_part` reads them again, both ways round
         }
     )
@@ -379,24 +385,79 @@ def _read_part(
     return out
 
 
-def _in_one_piece(engine, parts: list[tuple], box: tuple, turned: bool) -> Line | None:
-    """The line at `box`, read from a picture put together from the parts, so that no edge cuts it. None when it is too long for that, or
-    the recogniser does not find one line over the whole place."""
+def _from_parts(parts: list[tuple], box: tuple[int, int, int, int], least: int = 0):
+    """The picture at `box`, put together from the parts, on white."""
     import numpy as np
 
-    border = 0.3 * min(box[2] - box[0], box[3] - box[1])
-    x0, y0 = (max(0, int(v - border)) for v in box[:2])
-    x1, y1 = (int(v + border) + 1 for v in box[2:])
-    if max(x1 - x0, y1 - y0) > LONGEST:
-        return None
-    picture = np.full(
-        (max(y1 - y0, LEAST_SIDE), max(x1 - x0, LEAST_SIDE)), 255, np.uint8
-    )
+    x0, y0, x1, y1 = box
+    picture = np.full((max(y1 - y0, least), max(x1 - x0, least)), 255, np.uint8)
     for part, (left, top) in parts:
         high, wide = part.shape[:2]
         a0, b0, a1, b1 = max(x0, left), max(y0, top), min(x1, left + wide), min(y1, top + high)  # fmt: skip
         if a0 < a1 and b0 < b1:
             picture[b0 - y0 : b1 - y0, a0 - x0 : a1 - x0] = part[b0 - top : b1 - top, a0 - left : a1 - left]  # fmt: skip
+    return picture
+
+
+def _digits(text: str) -> str:
+    """The digits of the words that hold one, I and O in them read as the digits they look like: many drawings write both alike."""
+    alike = str.maketrans("I|LO\u00d8\u2205", "111000")
+    words = re.findall(r"[A-Z0-9\u00d8\u2205|]+", text.upper())
+    return "".join(c for w in words if any(x.isdigit() for x in w) for c in w.translate(alike) if c.isdigit())
+
+
+def _tighter(box: tuple) -> tuple[float, float, float, float]:
+    """The box the detector would have given with TIGHTER: it widens a line by ratio x area / edge length on every side."""
+    long, short = sorted((box[2] - box[0], box[3] - box[1]), reverse=True)
+    more = long - short  # the same before and after, as every side moves alike; then the short side before is the root of a square
+    b = (1 + WIDENED) * more - 2 * short
+    before = (-b + sqrt(b * b + 4 * (2 + WIDENED) * short * more)) / (2 * (2 + WIDENED)) if more else 2 * short / (2 + WIDENED)
+    step = (WIDENED - TIGHTER) * before * (before + more) / (2 * (2 * before + more))
+    return (box[0] + step, box[1] + step, box[2] - step, box[3] - step)
+
+
+def _second_look(engine, parts: list[tuple], found: list[Line]) -> list[Line]:
+    """A NUMBER IS LOOKED AT TWICE (27 Dec 2026). A revision cloud that touches a line, or a wide box, made the recogniser lose or change
+    digits. The line is read again in a tighter box; that reading is taken when it says another number, has no digit less and is as sure.
+    Measured on 25 sheets whose text layer has the answer: of 5,855 lines with a number 111 were mended and 22 spoiled."""
+    import numpy as np
+
+    read = getattr(engine, "recognize_txt", None)
+    asked = [(i, _tighter(one.box)) for i, one in enumerate(found) if _digits(one.text)]
+    asked = [(i, b) for i, b in asked if min(b[2] - b[0], b[3] - b[1]) >= 5]
+    out = list(found)
+    for start in range(0, len(asked) if read else 0, A_CALL):
+        some = asked[start : start + A_CALL]
+        pieces = []
+        for i, b in some:
+            piece = _from_parts(parts, (max(0, int(b[0])), max(0, int(b[1])), ceil(b[2]), ceil(b[3])))
+            piece = np.rot90(piece, -1) if found[i].turned else piece
+            pieces.append(np.repeat(piece[:, :, None], 3, axis=2))
+        try:
+            seen = read(pieces)
+        except Exception as exc:  # noqa: BLE001 - the first reading stands
+            return errors.fell_back("sheet_ocr: no second look at the numbers, logged; the first reading stands", exc, out)
+        for (i, _), text, score in zip(some, seen.txts, seen.scores, strict=True):
+            one, text = found[i], str(text)
+            if (
+                float(score) >= one.score
+                and len(_digits(text)) >= len(_digits(one.text))
+                and _digits(text) != _digits(one.text)
+                and SequenceMatcher(None, one.text, text, autojunk=False).ratio() >= LIKE
+            ):
+                out[i] = one._replace(text=text, score=float(score))
+    return out
+
+
+def _in_one_piece(engine, parts: list[tuple], box: tuple, turned: bool) -> Line | None:
+    """The line at `box`, read from a picture put together from the parts, so that no edge cuts it. None when it is too long for that, or
+    the recogniser does not find one line over the whole place."""
+    border = 0.3 * min(box[2] - box[0], box[3] - box[1])
+    x0, y0 = (max(0, int(v - border)) for v in box[:2])
+    x1, y1 = (int(v + border) + 1 for v in box[2:])
+    if max(x1 - x0, y1 - y0) > LONGEST:
+        return None
+    picture = _from_parts(parts, (x0, y0, x1, y1), LEAST_SIDE)
     # nothing is cut here: `whole` is the picture's own size
     read = _read_part(engine, picture, (0, 0), picture.shape[::-1], (turned,))
     read = [r._replace(box=(r.box[0] + x0, r.box[1] + y0, r.box[2] + x0, r.box[3] + y0)) for r in read]  # fmt: skip
@@ -471,7 +532,7 @@ def lines(stored_path: str, page_no: int, engine=None) -> list[Line] | None:
             else None
         )
 
-    joined = _once(found, again)
+    joined = _second_look(engine, parts, _once(found, again))
     read = [one._replace(said=_on_text(one.box, text_layer)) for one in joined]
     return _in_order(read, whole[0])
 

@@ -638,3 +638,52 @@ def test_a_half_that_ends_before_the_edge_has_no_spoiled_digit():
     last = Line("P-1238 TO TANK", 0.70, (810, 100, 1300, 130), near=True)
     assert sheet_ocr._joined(first, last) is None
     assert sheet_ocr._joined(first._replace(cut=True), last).text == "LINE P-1238 TO TANK"  # there the edge may have spoiled the 4
+
+
+def test_the_tighter_box_is_the_one_the_detector_would_have_given():
+    """Widened by hand from the detector's own rule: distance = ratio x area / edge length."""
+    for wide, high in ((300.0, 20.0), (40.0, 40.0), (25.0, 200.0)):
+        far, near = (r * wide * high / (2 * (wide + high)) for r in (2.0, 1.4))
+        got = sheet_ocr._tighter((100 - far, 100 - far, 100 + wide + far, 100 + high + far))
+        assert got == pytest.approx((100 - near, 100 - near, 100 + wide + near, 100 + high + near))
+
+
+@pytest.mark.parametrize(
+    ("text", "score", "taken"),
+    [
+        ("FLOW 1500 M3/H", 0.95, True),  # the lost zero comes back
+        ("FLOW 1500 M3/H", 0.80, False),  # less sure than the first
+        ("FLOW 15 M3/H", 0.99, False),  # a digit less
+        ("FLOW 15O M3/N", 0.99, False),  # the same number: the letters stay as they were
+        ("H/8M 0091 MOTE", 0.99, False),  # on its head: sure nonsense
+    ],
+)
+def test_a_number_is_looked_at_twice(text, score, taken):
+    import numpy as np
+
+    asked = []
+
+    class Engine:
+        def recognize_txt(self, pieces):
+            asked.extend(p.shape for p in pieces)
+            return SimpleNamespace(txts=[text] * len(pieces), scores=[score] * len(pieces))
+
+    page = [(np.zeros((400, 1000), np.uint8), (0, 0))]
+    first = [Line("FLOW 150 M3/H", 0.9, (100, 100, 400, 140)), Line("NOTES", 0.9, (100, 200, 400, 240)), Line("FLOW 150 M3/H", 0.9, (600, 20, 640, 320), turned=True)]
+    got = sheet_ocr._second_look(Engine(), page, first)
+    assert got[1] == first[1] and len(asked) == 2, "only lines with a number are asked"
+    assert [g.text == text for g in (got[0], got[2])] == [taken, taken]
+    assert all(high < 40 and wide > 250 and deep == 3 for high, wide, deep in asked), "tighter, and the turned one laid flat"
+    assert [g.box for g in got] == [f.box for f in first]
+
+
+def test_without_a_second_look_the_first_reading_stands():
+    import numpy as np
+
+    class Broken:
+        def recognize_txt(self, pieces):
+            raise RuntimeError("nothing came back")
+
+    first = [Line("P-1178", 0.9, (100, 100, 200, 140))]
+    page = [(np.zeros((400, 400), np.uint8), (0, 0))]
+    assert sheet_ocr._second_look(Broken(), page, first) == first == sheet_ocr._second_look(object(), page, first)

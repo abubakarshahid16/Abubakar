@@ -12,7 +12,9 @@ READ writes nothing into the database: it opens it read only, for a moment for e
 process of its own. Run it under `nice -n 19`. It can be stopped at any time and goes on where it was. Local only, no AI.
 
 NOTHING THAT WAS READ IS LOST. The new text of a page is the new reading, then every line of the old text that does not stand whole in one
-line of the new one. A page whose new reading adds nothing keeps its row as it is, and so does one the reader failed on.
+line of the new one. Such a line begins with "[other reading]": where the two differ, nobody knows which is right without the drawing.
+Only a line that is spelled a little differently, every number and tag in it the same, is let go. A page whose new reading adds nothing
+keeps its row as it is, and so does one the reader failed on.
 
 APPLY needs the server STOPPED. Without --write it only counts. A live database is cleared by `live_guard` first (backup and restore
 drill). A page is brought in only when its file and its stored text are still the ones that were read; the old row is kept in WORK. The
@@ -32,6 +34,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -45,6 +48,10 @@ ONE_PAGE = 900
 FAILURES_IN_A_ROW = 10
 #: Papers whose passages may be cut again: the server has read them, whether or not it has finished their vectors.
 HELD_STATES = ("ready", "indexing_keyword", "partially_searchable")
+#: Before every old line that is kept: neither it nor the new line like it is proven.
+OTHER = "[other reading] "
+#: Two spellings of one long word.
+ALIKE = 0.8
 #: `applied` while a paper is being changed: found again, the change was cut short, and the old rows go back first.
 STARTED = "started"
 
@@ -88,11 +95,33 @@ def _stands_in(line: list[str], page: str) -> bool:
     return False
 
 
+def _spelled_otherwise(line: list[str], new_lines: dict[tuple[str, ...], list[list[str]]]) -> bool:
+    """A new line says the same with a letter or two read differently in its longer words. Every word with a digit, every short word and
+    every "not" is the same: P-101A is another pump than P-101B."""
+
+    def fixed(word: str) -> bool:
+        return len(word) < 4 or not word.isalpha()
+
+    for other in new_lines.get(tuple(w for w in line if fixed(w)), []):
+        if len(other) == len(line) and all(a == b or (not fixed(a) and not fixed(b) and a[0] == b[0] and abs(len(a) - len(b)) <= 1
+                                                      and SequenceMatcher(None, a, b, autojunk=False).ratio() >= ALIKE) for a, b in zip(line, other, strict=True)):  # fmt: skip
+            return True
+    return False
+
+
 def with_what_is_missing(new: str, old: str) -> tuple[str, int]:
     """(the new text and, under it, every old line that does not stand whole in one new line; how many)."""
-    page = "\n" + "\n".join(" ".join(words(line)) for line in new.split("\n")) + "\n"
-    kept = [line for line in dict.fromkeys(old.split("\n")) if any(c.isalnum() for c in line) and not _stands_in(words(line), page)]
-    return "\n".join([new, *kept]), len(kept)
+    said = [words(line) for line in new.split("\n")]
+    page = "\n" + "\n".join(" ".join(line) for line in said) + "\n"
+    alike: dict[tuple[str, ...], list[list[str]]] = {}
+    for line in said:
+        alike.setdefault(tuple(w for w in line if len(w) < 4 or not w.isalpha()), []).append(line)
+    kept = [
+        line
+        for line in dict.fromkeys(one.removeprefix(OTHER) for one in old.split("\n"))
+        if any(c.isalnum() for c in line) and not _stands_in(words(line), page) and not _spelled_otherwise(words(line), alike)
+    ]
+    return "\n".join([new, *(OTHER + line for line in kept)]), len(kept)
 
 
 def judged(new: str, old: str) -> tuple[str, str, int, int]:
