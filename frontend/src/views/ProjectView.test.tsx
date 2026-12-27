@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ProjectViewCard, useProjectCard } from "../components/dashboard/ProjectViewCard";
 import type { Target } from "../components/dashboard/needsYou";
 import { parseRoute, pathForView, VIEW_3D } from "../routing";
-import { ProjectView, WHAT_IT_IS } from "./ProjectView";
+import { ProjectView } from "./ProjectView";
 
 const Card = ({ onOpen }: { onOpen: (to: Target) => void }) => <ProjectViewCard card={useProjectCard()} onOpen={onOpen} />;
 const PAGE = "<!doctype html><p>Zorvo</p>";
@@ -43,20 +43,20 @@ it("the card is the picture where there is one, and a plain card where there is 
   for (const has of [true, false]) {
     pictured = has; serve({}); const one = render(<Card onOpen={() => undefined} />);
     expect(await screen.findByRole("button", { name: "Open the 3D view" })).toBeVisible(); await settle();
-    expect(screen.queryByText(/approved layout/)).toBeNull(); // the view's own page says it (owner, 27 Dec 2026)
+    expect(screen.queryByText(/approved layout/)).toBeNull(); // the visual's own guide says it (owner, 27 Dec 2026)
     expect(one.container.querySelector("img")?.getAttribute("src") ?? null).toBe(has ? "blob:one" : null);
     one.unmount();
   }
 });
 
-it("shows the visual in a closed frame, under the line that says what it is", async () => {
+it("shows the visual in a closed frame", async () => {
   const back = vi.fn();
   serve({}); render(<ProjectView onBack={back} />);
   const frame = await screen.findByTitle(/^The project in 3D/);
   expect(frame).toHaveAttribute("sandbox", "allow-scripts"); // nothing more: with allow-same-origin it could act as the person
   expect(frame).toHaveAttribute("srcdoc", PAGE);
   expect(frame).not.toHaveAttribute("src");
-  expect(screen.getByText(WHAT_IT_IS)).toBeVisible();
+  expect(screen.queryByText(/approved layout/)).toBeNull(); // the visual's own guide says it (owner, 27 Dec 2026)
   expect(screen.queryByTestId("project-3d-people")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to the Dashboard" }));
   expect(back).toHaveBeenCalled();
