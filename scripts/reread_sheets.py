@@ -30,6 +30,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -50,8 +51,8 @@ FAILURES_IN_A_ROW = 10
 HELD_STATES = ("ready", "indexing_keyword", "partially_searchable")
 #: Before every old line that is kept: neither it nor the new line like it is proven.
 OTHER = "[other reading] "
-#: Two spellings of one long word.
-ALIKE = 0.8
+#: Two spellings of one long word, and how many letters that has: PDSH and PDAH are two switches.
+ALIKE, LONG_WORD = 0.8, 6
 #: `applied` while a paper is being changed: found again, the change was cut short, and the old rows go back first.
 STARTED = "started"
 
@@ -100,7 +101,7 @@ def _spelled_otherwise(line: list[str], new_lines: dict[tuple[str, ...], list[li
     every "not" is the same, and the ends of every word: P-101A is another pump than P-101B, UNIT B another unit even when it is read UNITB."""
 
     def fixed(word: str) -> bool:
-        return len(word) < 4 or not word.isalpha()
+        return len(word) < LONG_WORD or not word.isalpha()
 
     for other in new_lines.get(tuple(w for w in line if fixed(w)), []):
         if len(other) == len(line) and all(a == b or (not fixed(a) and not fixed(b) and a[0] == b[0] and a[-1] == b[-1] and abs(len(a) - len(b)) <= 1
@@ -109,18 +110,23 @@ def _spelled_otherwise(line: list[str], new_lines: dict[tuple[str, ...], list[li
     return False
 
 
+def _unspaced(line: str) -> str:
+    """Without the spaces beside a letter, which the reader leaves out or puts in. One between numbers says something: 1 1/2 is not 11/2."""
+    return re.sub(r"(?<=[^\W\d_])\s+|\s+(?=[^\W\d_])", "", line.casefold().strip())
+
+
 def with_what_is_missing(new: str, old: str) -> tuple[str, int]:
     """(the new text and, under it, every old line that does not stand whole in one new line; how many)."""
     said = [words(line) for line in new.split("\n")]
     page = "\n" + "\n".join(" ".join(line) for line in said) + "\n"
     alike: dict[tuple[str, ...], list[list[str]]] = {}
     for line in said:
-        alike.setdefault(tuple(w for w in line if len(w) < 4 or not w.isalpha()), []).append(line)
-    unspaced = {"".join(line) for line in said}  # the reader leaves spaces out or puts them in: the same signs in the same order are the same line
+        alike.setdefault(tuple(w for w in line if len(w) < LONG_WORD or not w.isalpha()), []).append(line)
+    unspaced = {_unspaced(line) for line in new.split("\n")}
     kept = [
         line
         for line in dict.fromkeys(one.removeprefix(OTHER) for one in old.split("\n"))
-        if any(c.isalnum() for c in line) and "".join(words(line)) not in unspaced and not _stands_in(words(line), page) and not _spelled_otherwise(words(line), alike)
+        if any(c.isalnum() for c in line) and _unspaced(line) not in unspaced and not _stands_in(words(line), page) and not _spelled_otherwise(words(line), alike)
     ]
     return "\n".join([new, *(OTHER + line for line in kept)]), len(kept)
 
@@ -130,7 +136,7 @@ def judged(new: str, old: str) -> tuple[str, str, int, int]:
     if not new.strip():
         return "same", old, 0, 0
     text, kept = with_what_is_missing(new, old)
-    gained = sum(sum(c.isalnum() for c in w) >= 3 for w in set(words(new)) - set(words(old)))
+    gained = sum(sum(c.isalnum() for c in w) >= 3 or any(c.isdigit() for c in w) for w in set(words(new)) - set(words(old)))
     return ("better" if gained else "same"), text, gained, kept
 
 

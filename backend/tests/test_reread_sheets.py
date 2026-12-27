@@ -135,6 +135,12 @@ def test_an_old_line_that_is_only_spelled_otherwise_goes_and_every_other_one_is_
         assert tool.with_what_is_missing(new, old) == (new + "\n" + tool.OTHER + old, 1), old
     assert tool.with_what_is_missing("FOR UNITA ONLY", "FOR UNITB ONLY")[1] == 1
     assert tool.with_what_is_missing(new, "INLETPRESSURE 5BARG")[1] == 0, "only the spaces differ"
+    for read, old in (
+        ('LINE 11/2" DRAIN', 'LINE 1 1/2" DRAIN'), ("SET AT 15 BAR", "SET AT 1. 5 BAR"), ("1025 40", "10 25 40"), ("4-20 MA", "4 -20 MA"),
+        ("SWITCH PDAHH", "SWITCH PDSHH"),
+    ):  # fmt: skip
+        assert tool.with_what_is_missing(read, old)[1] == 1, old
+    assert tool.judged("SIZE 8 BOLT", "SIZE 6 BOLT")[0] == "better", "one mended digit is worth a page"
     # read once more, the mark does not grow
     assert tool.with_what_is_missing(new, tool.OTHER + "PUMP P-101B") == (new + "\n" + tool.OTHER + "PUMP P-101B", 1)
 
