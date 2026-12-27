@@ -443,10 +443,13 @@ def first_stays(before: list | None, after: list | None, points: list[dict[str, 
     return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
 
 
-_FIGURE = re.compile(r"(?<![\w.,/-])\d+(?:[.,]\d+)*")
+_FIGURE = re.compile(r"(?<![\w.])\d{1,20}(?:[.,]\d{1,20}){0,6}")
 #: A figure that is a value: it has a unit. The number of a clause, a paper, a table or a year says where to look, not what is asked.
-_VALUE = re.compile(r"(?<![\w.,/-])(\d+(?:[.,]\d+)*)[ \t-]?(?:%|\u00b0|percent\b|mm\b|cm\b|m\b|m2\b|m3\b|km\b|in\b|inch(?:es)?\b|ft\b|feet\b|bar[ag]?\b|psi[ag]?\b|k?pa\b|kw\b|mw\b|kv\b|v\b|a\b|"
-                    r"db\w*\b|ppm\b|kg\b|t\b|tons?\b|tonnes?\b|lit(?:er|re)s?\b|l\b|gpm\b|s\b|sec\w*\b|min\w*\b|h\b|hours?\b|days?\b|weeks?\b|months?\b|years?\b|storeys?\b|stor(?:y|ies)\b|times\b)", re.IGNORECASE)  # fmt: skip
+_VALUE = re.compile(
+    r"(?<![A-Za-z]-)(?<![\w.])(\d{1,9}(?:[.,]\d{1,9}){0,4})[ \t-]?(?:%|\u00b0|(?:percent|per cent|deg(?:rees?)?|[mck]?m[\u00b2\u00b323]?|(?:centi|milli|kilo)?met(?:er|re)s?|inch(?:es)?|in(?!\s+(?:the|a|an|this|that|its|all|any|each|which|case|force)\b)|ft|feet|"
+    r"m?bar[ag]?|psi[agd]?|[mkg]?pa|[kmg]?wh?|[km]?va?|ma|amps?|[kmg]?hz|rpm|db\w*|ppm|[mk]?g|t|tons?|tonnes?|lit(?:er|re)s?|l|gpm|s|sec\w*|min|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|storeys?|stor(?:y|ies)|times)\b)", re.IGNORECASE)  # fmt: skip
+#: A name in capitals (a study, a body), not the beginning of a paper's number.
+_NAME = re.compile(r"\b[A-Z]{3,8}\b(?!-)")
 _WORDED = {w: str(n) for n, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
 
 
@@ -469,6 +472,9 @@ def not_there(o: dict[str, Any], letter: str) -> str:
     values = [x for key, x in _figures(" ".join(_VALUE.findall(o["better"]))).items() if key not in there]
     if values:
         return f"{NOT_THERE}: {', '.join(values)}."
+    names = [x for x in dict.fromkeys(_NAME.findall(o["better"])) if x.casefold() not in letter.casefold()]
+    if len(names) > 1:  # the studies or bodies the point rests on, though its common words stand somewhere
+        return f"{NOT_THERE}: {', '.join(names)}."
     words = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", o["better"].casefold())}
     held = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", letter.casefold())}  # a point may stand in several sentences
     return f"{NOT_THERE} in these words." if words and 2 * len(words & held) < len(words) else ""

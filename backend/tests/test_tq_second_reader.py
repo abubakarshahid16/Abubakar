@@ -555,6 +555,7 @@ def test_a_figure_that_stands_in_the_letter_in_another_form_is_there():
 
 def test_a_clause_number_or_several_sentences_are_no_alarm():
     assert R.not_there(_unsafe("Provide a guard rail at the platform to clause 7.1.9 of INV-B-054, table 3"), "Provide a rail. It is a guard rail. It stands at the platform.") == ""
+    assert R.not_there(_unsafe("Provide a rail to 8.3 in the invented rule"), "Provide a rail to the invented rule.") == ""
     assert R.not_there(_unsafe("Provide a guard rail at the platform"), "The pump is blue.").startswith(R.NOT_THERE)
 
 
@@ -598,3 +599,12 @@ def test_the_bid_answers_are_looked_through_again_with_the_second_readers_questi
     asked.clear()
     draft(*library, sessions(full(choice()), "[]"))
     assert len(asked) == 1  # nothing goes back: nothing is looked for again
+
+
+def test_values_and_names_of_a_point_in_the_letter():
+    for point, said in (("18 to 27 \u00b0C", "18-27 \u00b0C"), ("10 to 15 bar", "10-15 bar"), ("60 seconds", "30/60 seconds"), ("5 %", "+/-5 %"), ("1,500 mm", "1500 mm"), ("two hours", "2 hours"), ("-7 \u00b0C", "-7 \u00b0C")):
+        assert R.not_there(_unsafe(point), said) == "", point
+    for point, said in (("15 metres", "10 metres"), ("50 deg C", "45 deg C"), ("40 MPa", "35 MPa"), ("500 m\u00b3/h", "400 m\u00b3/h"), ("5-10 m", "5-8 m"), ("-7 \u00b0C", "-29 \u00b0C"), ("50 Hz", "60 Hz"), ("12 in", "10 in")):
+        assert R.not_there(_unsafe(point), said).startswith(R.NOT_THERE + ":"), point
+    point = _unsafe("Check the building again with the later QRX and FZZ studies of the building")
+    assert "QRX, FZZ" in R.not_there(point, "Check the building again. The later studies of the building stand.") and R.not_there(point, "Check the building again with the later QRX and FZZ studies.") == ""
