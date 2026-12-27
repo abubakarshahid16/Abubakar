@@ -401,6 +401,17 @@ def test_companys_answer_in_the_html_version_alone_is_not_given(answer):
     assert "purple" not in mail(body)
 
 
+@pytest.mark.parametrize("choice", ["[a sign the app cannot read] Accepted \u2610 Rejected", "\u25a0 Accepted \u2610 Rejected", "Accepted / [crossed out: Rejected]"])
+@pytest.mark.parametrize("layout", ["COMPANY Decision: {}", "COMPANY Decision:\n{}", "| Status | {} |", "| COMPANY Approval |  |\n| {} |  |"])
+def test_no_mark_of_any_kind_tells_companys_choice(layout, choice):
+    from app import technical_query_company_words as W
+
+    page = HEAD + "The gap is [crossed out: 50] 40 mm\n" + layout.format(choice)
+    (given,) = W.separate("x.docx", [page], f"{PRE}CFC-908")
+    assert "[crossed out: 50] 40 mm" in given and not any(m in given.split("40 mm", 1)[1] for m in ("cannot read", "\u25a0", "crossed out"))
+    assert "crossed out" not in W.mail("COMPANY Response: Accepted / [crossed out: Rejected]")
+
+
 def test_a_tick_in_a_text_box_of_companys_is_not_told():
     from app import technical_query_company_words as W
 

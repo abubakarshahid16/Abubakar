@@ -119,6 +119,16 @@ def piece(run: ET.Element, node: ET.Element, before: str) -> str:
     return tick_box(node) if node.tag == _W + "fldChar" else ""
 
 
+#: What can mark a choice: a ticked or filled box, a sign nobody knows, words crossed out.
+MARK = re.compile(r"[\u2611-\u2613\u2713-\u2718\u25a0\u25aa\u25c6\u25cf]|" + re.escape(UNKNOWN) + "|" + re.escape(STRUCK))
+
+
+def unmarked(text: str) -> str:
+    """The words alone, no choice marked: as the readers gave them before 28 Dec 2026."""
+    text = re.sub(re.escape(STRUCK) + r"([^\]]*)\]", r"\1", text)
+    return " ".join(MARK.sub(" ", text).replace(NOT_TICKED, " ").split())
+
+
 def squash(text: str) -> str:
     """The letters and numbers alone, without the notes above: the same place of a file, whichever reader read it. Greek letters are left out
     too: a page stored before 28 Dec 2026 lacks those of the Symbol font."""

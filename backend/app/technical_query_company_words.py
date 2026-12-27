@@ -216,7 +216,6 @@ def _once(pages: list[str]) -> list[str] | None:
 
 #: A short title that may be COMPANY's, whatever the form calls its decision ("COMPANY Approval", "Decision").
 _MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|reply|evaluation|resolution|review status)\b", re.IGNORECASE)
-_TICK = re.compile(r"\s*[\u2611-\u2613\u2713-\u2718]\s*")
 
 
 #: What only the one who decides ticks, whatever the box is called.
@@ -224,11 +223,11 @@ _VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?
 
 
 def _unmarked(pages: list[str]) -> list[str]:
-    """The pages of a Word file without the marks of its tick boxes from the first short title that may be COMPANY's on, up to the contractor's own title, and of
+    """The pages of a Word file without its marks (ticked boxes, crossed-out choices) from the first short title that may be COMPANY's on, up to the contractor's own title, and of
     every ticked verdict: the words stay, as they always did. A ticked "Accepted" is a decision, and neither a list of titles nor one of layouts covers every form's box."""
 
-    def bare(text: str) -> str:
-        return " ".join(re.sub(r"[\u2610-\u2613\u2713-\u2718]", " ", text).split())
+    from .docx_signs import MARK, STRUCK
+    from .docx_signs import unmarked as bare
 
     def ours(text: str) -> bool:
         return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text))
@@ -244,9 +243,10 @@ def _unmarked(pages: list[str]) -> list[str]:
                 elif ours(part):
                     inside = True
                     break
-            if _TICK.search(line) and (inside or _VERDICT.search(line)):
+            verdict = _VERDICT.search(line) and (STRUCK not in line or len(line.split()) <= 12)  # crossed-out words of a sentence are no choice
+            if MARK.search(line) and (inside or verdict):
                 lines[n] = " | ".join(parts).strip()
-        out.append("\n".join(lines) if len(_TICK.findall(page)) != len(_TICK.findall("\n".join(lines))) else page)
+        out.append("\n".join(lines) if lines != page.splitlines() else page)
     return out
 
 
@@ -370,12 +370,18 @@ def pictures_left_out(query_id: str) -> list[str]:
     return [f"{', '.join(sorted(set(names)))}: {PICTURES_OUT}"] if names else []
 
 
+def _choices_unmarked(text: str) -> str:
+    from .docx_signs import STRUCK
+
+    return _unmarked([text])[0] if STRUCK in text else text
+
+
 def mail(body: str | None) -> str:
     """An e-mail's own text without what stands under the title of a COMPANY box pasted into it, up to the next empty line, the end of the quoted lines or the
     contractor's own title. The text is left whole when nothing ends an answer under a loose title or when what would go asks something: a new question may stand under it."""
     from . import tq_form_boxes as T
 
-    text = str(body or "")
+    text = _choices_unmarked(str(body or ""))
     if "company" not in text.casefold():
         return text
     out: list[str] = []
@@ -402,6 +408,7 @@ def mail(body: str | None) -> str:
 
 def shows_answer(body: str) -> bool:
     """An e-mail's text still holds words beside or under a COMPANY title after `mail`."""
+    body = _choices_unmarked(body)
     text = mail(body)
     return _table_boxes([text])[0] != [text] or any(names_box(line.strip(" >\t")) and (_says(line.partition(":")[2].strip()) or (text == body and not line.partition(":")[2].strip())) for line in text.splitlines())
 
