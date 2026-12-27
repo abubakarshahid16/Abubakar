@@ -351,6 +351,20 @@ def test_companys_answer_in_a_table_is_not_given_and_the_rest_is(rows, numbered)
     assert all(word in given for word in ("Blue lid", "Green lid") if word in rows)
 
 
+@pytest.mark.parametrize("rows", [
+    "| COMPANY Decision | \u2612 Accepted \u2610 Rejected |", "| COMPANY Approval | \u2610 Accepted | \u2611 Rejected |", "| Decision | \u2612 | Accepted | \u2610 | Rejected |",
+    "| Item | COMPANY Review Status |\n| 1 | \u2612 Accepted \u2610 Rejected |", "COMPANY Final Decision:\n\u2612 Accepted\n\u2610 Rejected",
+    "COMPANY Disposition: \u2612 Accepted \u2610 Rejected", "| For COMPANY use only |\n| \u2612 Accepted \u2610 Rejected |", "| Response | \u2612 Accepted \u2610 Rejected |",
+])
+def test_a_tick_beside_a_title_that_may_be_companys_is_not_told(rows):
+    from app import technical_query_company_words as W
+
+    page = f"{HEAD}| Discipline | \u2612 Piping \u2610 Civil |\n{rows}"
+    pages = [{"filename": "x.docx", "page": 1, "text": page}]
+    given = W.for_the_app(W.context(pages, f"{PRE}CFC-908"), f"{PRE}CFC-908")[0][0]["text"]
+    assert given.count("\u2612") + given.count("\u2611") == 1 and "\u2612 Piping \u2610 Civil" in given
+
+
 @pytest.mark.parametrize("rows", ["| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| COMPANY Response | Agreed, the purple lid applies. |",
                                   "| CONTRACTOR Query | COMPANY Response |\n| Blue lid | \u2612 Accepted \u2610 Rejected |"])
 @pytest.mark.parametrize("more", ["", "\nCOMPANY Response:\nThe lid is green."])

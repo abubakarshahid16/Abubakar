@@ -210,7 +210,62 @@ def _once(pages: list[str]) -> list[str] | None:
     return out
 
 
+#: A short title that may be COMPANY's, whatever the form calls its decision ("COMPANY Approval", "Decision").
+_MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|reply|evaluation|resolution|review status)\b", re.IGNORECASE)
+_TICK = re.compile(r"\s*[\u2611-\u2613\u2713-\u2718]\s*")
+
+
+def _unmarked(pages: list[str]) -> list[str]:
+    """The pages of a Word file with the tick boxes beside, under or in the column of a title that may be COMPANY's given without their marks, as they
+    always were: a ticked "Accepted" is a decision, and no list of titles names every form's box for it."""
+
+    def ours(text: str) -> bool:
+        return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text)) and not re.search(r"\bcontractor\b", text, re.IGNORECASE)
+
+    def bare(text: str) -> str:
+        return " ".join(re.sub(r"[\u2610-\u2613\u2713-\u2718]", " ", text).split())
+
+    out = []
+    columns: set[int] = set()
+    under = False
+    for page in pages:
+        lines = page.splitlines()
+        for n, line in enumerate(lines):
+            if not line.strip():
+                continue
+            if "|" not in line:
+                columns = set()
+                title = ours(bare(line.partition(":")[0]))
+                if _TICK.search(line) and (title or under):
+                    lines[n] = bare(line)
+                else:
+                    under = title
+                continue
+            cells = [cell.strip() for cell in line.split("|")]
+            titles = {k for k, cell in enumerate(cells) if not _TICK.search(cell) and ours(cell)}
+            columns = {*titles} if titles else columns
+            first = min(titles, default=len(cells))
+            marked = [k for k, cell in enumerate(cells) if _TICK.search(cell) and (under or k > first or k in columns or ours(bare(cell).partition(":")[0]))]
+            for k in marked:
+                cells[k] = bare(cells[k])
+            if marked:
+                cells = [cell.replace("\u2610", "").strip() if k > first or under else cell for k, cell in enumerate(cells)]
+                lines[n] = " | ".join(cells).strip()
+            else:
+                under = bool(titles) and not any(cells[first + 1 :])
+        now = "\n".join(lines)
+        out.append(now if len(_TICK.findall(now)) != len(_TICK.findall(page)) else page)
+    return out
+
+
 def separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
+    """`_separate`, and in a Word file no mark of a tick box where the box may be COMPANY's (`_unmarked`)."""
+    bare = _unmarked(pages) if filename.lower().endswith(".docx") else pages
+    out = _separate(filename, bare, own)
+    return pages if out == pages else out
+
+
+def _separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
     """One attachment's pages without COMPANY's words; the same pages when they hold none; None when it is not certain which words are whose."""
     from . import technical_query_bundle as B
     from . import technical_query_files as F
@@ -408,7 +463,7 @@ def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, An
 def before_the_boxes(pages: list[str]) -> list[str]:
     """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given.
     COMPANY's cells of a table before it are left out too."""
-    pages = _table_boxes(pages)[0]
+    pages = _table_boxes(_unmarked(pages))[0]
     out: list[str] = []
     for n, (page, titles) in enumerate(zip(pages, _titles(pages), strict=True)):
         if titles:
