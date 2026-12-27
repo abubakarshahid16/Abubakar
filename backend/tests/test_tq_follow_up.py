@@ -174,7 +174,8 @@ def test_what_a_later_mail_quotes_never_hides_or_repeats_a_question():
 
 
 @pytest.mark.parametrize("line, asks", [("Kindly expedite your response.", False), ("Please provide your reply to TQ-0012 at the earliest.", False),
-                                        ("Can you please advise the status?", False), ("Please send the drawing as soon as possible.", True)])  # fmt: skip
+                                        ("Can you please advise the status?", False), ("Please send the drawing as soon as possible.", True), ("Can we follow API-610?", True),
+                                        ("Please advise on the following:\n\n1. The drawing shows class 300, the data sheet class 600.", True)])  # fmt: skip
 def test_a_reminder_is_no_question(line, asks):
     assert (LATER in _shown("Please confirm the pipe size.", line)) is asks
 

@@ -321,7 +321,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       setBusy(false);
       if (!result.ok) { setError(result.error.message); return; }
       setItems((current) => [result.data.item, ...current]);
-      setSelected(result.data.item);
+      setSelected(result.data.item); setEdit(editOf(result.data.item.drafts?.at(-1))); // never the words typed for another query
       wanted.current = result.data.item.id;
       onShow?.(result.data.item.id);
       setHandOpen(false); setHandSubject(""); setHandContractor(""); setHandBody(""); setHandFiles([]);
@@ -458,7 +458,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (wanted.current !== id) return;
       setOpening(false);
       if (!detail.ok) { setError(detail.error.message); return; }
-      setSelected(detail.data); topOf.current = id; setEdit(editOf(detail.data.drafts?.at(-1)));
+      const again = openId.current === id; // the open query itself: words typed there stay
+      setSelected(detail.data); topOf.current = id; setEdit((now) => (again ? takenIn(now, detail.data.drafts?.at(-1)) : editOf(detail.data.drafts?.at(-1))));
     });
   };
   /** Corrected Word replies were loaded: the list again, and the open query when it is one of them. */

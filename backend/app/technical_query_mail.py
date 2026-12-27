@@ -318,10 +318,11 @@ _REMINDER_WORDS = frozenset(
     "tq cfc clarification clarifications response responses reply replies respond answer answers feedback comments status update advise provide send give let know when "
     "expect expected look looking forward attention action needful do revert back further delay".split()
 )
+_QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
 
 
 def _reminds(line: str) -> bool:
-    return all(w in _REMINDER_WORDS or any(c.isdigit() for c in w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
+    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
 
 
 #: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
@@ -343,7 +344,7 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
             own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
             own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
             more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
-            if any(_asks(line) and not _reminds(line) for line in more.splitlines()):
+            if not all(_reminds(line) for line in more.splitlines()):
                 parts.append((f"{LATER}\n" if parts else "") + more)
         said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
