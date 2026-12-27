@@ -1468,6 +1468,8 @@ class Settings(SettingsExt, BaseSettings):
     review_progress_bar_enabled: bool = True
     #: Owner, 25 Dec 2026: people read "the AI"; the engine's exact name stays in the records (`ai_words`). False = the way back.
     plain_names_enabled: bool = True
+    #: Owner, 27 Dec 2026: the time and number of every request, in `<data>/logs/requests.jsonl` (`request_times`). False = the way back.
+    request_times_enabled: bool = True
     review_progress_stall_amber_s: int = 120  # env REVIEW_PROGRESS_STALL_AMBER_S
     #: Owner order 3 Nov 2026: a requirement pairs with a datasheet field only when its SUBJECT is the same quantity
     #: (`subject_pairing`); a requirement with no subject stays unpaired, an engineer's question. Off by default.

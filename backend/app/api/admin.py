@@ -23,6 +23,7 @@ from ..paging import limit_param, offset_param, page_body
 from . import library_health as library_health_api
 from . import ocr_boxes as ocr_boxes_api
 from . import review_model as review_model_api
+from . import running as running_api
 from . import rule_equipment as rule_equipment_api
 from . import rule_labels as rule_labels_api
 from . import rule_second as rule_second_api
@@ -33,6 +34,7 @@ router.include_router(rule_second_api.router)  # second-model approvals import
 router.include_router(rule_equipment_api.router)  # equipment-labels import
 router.include_router(ocr_boxes_api.router)  # OCR boxes import
 router.include_router(review_model_api.router)  # the Review model section (local default and per step)
+router.include_router(running_api.router)  # is every background job at work
 router.include_router(library_health_api.router)  # the Library health section (stale vectors, kinds, classification gaps)
 
 

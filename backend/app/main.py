@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import agent_review_open_points as agent_open_points_mod
-from . import ai_words
+from . import ai_words, background_watch, request_times
 from .brand import APP_NAME
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
@@ -309,8 +309,10 @@ async def lifespan(app: FastAPI):
     from . import morning
 
     morning.start()  # once a day after 07:00 PKT: public news, then the Dashboard's readings
+    background_watch.start()  # a job that ends by itself is started again and told to an administrator
     warmup_mod.start()
     yield
+    background_watch.stop()
     morning.stop()
     citations_ahead_mod.stop()
     gmail_sync_mod.stop()
@@ -606,7 +608,9 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-# Added LAST, so it runs outermost: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
+# Added after every check, so it runs around them: the time and number of every request (owner, 27 Dec 2026).
+app.add_middleware(request_times.RequestTimes)
+# Added LAST, so no layer stands outside it: the words of every answer say "the AI", never the engine's name (owner, 25 Dec 2026).
 app.add_middleware(ai_words.PlainAiNames)
 
 

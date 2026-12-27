@@ -4,6 +4,7 @@
 - Every Claude call is recorded in `claude_spend.jsonl` (step, model, cost; never the document text).
 - Application events are recorded in `audit_events`.
 - Every code change is recorded in git and on GitHub.
+- The wait of every request is in `<data>/logs/requests.jsonl` (route pattern, number, status, time; no document, no person), kept 90 days. `python scripts/request_times.py` prints the slowest routes with their p95.
 - Server logs carry ids and counts only, never document text (CLAUDE.md, standing rule 1).
 
 **Added by this control:**

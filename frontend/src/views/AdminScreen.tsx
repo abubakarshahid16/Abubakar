@@ -40,6 +40,7 @@ import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { QualitySection } from "./admin/QualitySection";
 import { LibraryHealthSection } from "./admin/LibraryHealthSection";
 import { AppHealthSection } from "./AppHealth";
+import { RunningSection } from "../components/RunningState";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 import { CheckMailSection } from "./admin/CheckMailSection";
 import { ReplyApprovalModeSection } from "./admin/ReplyApprovalModeSection";
@@ -392,6 +393,7 @@ export function AdminScreen({
       onSetTeams={(id, teams) => void setTeams(id, teams)}
       onRetry={() => void load()}
       busyKey={busyKey}
+      runningSection={<RunningSection />}
       companyStandardsSection={<CompanyStandardsSection client={api} />}
       databaseSection={owner ? <DatabaseSection client={api} /> : undefined}
       systemOwner={owner}

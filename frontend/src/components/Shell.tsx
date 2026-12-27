@@ -14,6 +14,7 @@ import { NEW_LOOK } from "../look";
 import { useSidebarLayout, SIDEBAR_MIN, SIDEBAR_MAX, clampWidth } from "../layout/layoutPrefs";
 import { MenuAccount } from "./MenuAccount";
 import { InfoFold, NavIcon } from "./look/LookParts";
+import { RunningLine } from "./RunningState";
 import { LettersOpen } from "./letters/LettersOpen";
 import { asksLetters, LETTERS } from "../routing";
 
@@ -398,6 +399,7 @@ export function Shell({
             : claudeSeen.connected ? "AI: connected" : "AI: waiting for the AI"}
         </p>
       )}
+      <RunningLine on={online && hasAdminCapability(auth)} />
       </div>
       <div className={NEW_LOOK ? "mt-2" : "mt-4"}>
         <ThemeToggle theme={theme} onChange={onThemeChange} />
