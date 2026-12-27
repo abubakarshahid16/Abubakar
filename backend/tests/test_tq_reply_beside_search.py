@@ -94,3 +94,21 @@ def test_no_second_search_while_the_first_one_runs(asked, monkeypatch):
     J._set(job["id"], state="done")
     line._search_again(row["id"], caller)
     assert calls == [1]
+
+
+def _draft(query_id, question, model="claude-invented"):
+    tq.add_draft(query_id, "Plan 53B is required.", [], [], "u1", "u1", False, True, model=model, question=question)
+
+
+@pytest.mark.parametrize("model, now, again", [("claude-invented", "Is Plan 32 allowed?", True), ("claude-invented", None, False), (None, "Is Plan 32 allowed?", False)])
+def test_a_question_corrected_meanwhile_gets_its_reply(asked, monkeypatch, model, now, again):
+    _happened, row, _job = asked()
+    line_up = []
+    monkeypatch.setattr(line, "enqueue", lambda q, caller: line_up.append(caller))
+    _draft(row["id"], row["proposed_question"], model)
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET edited_question=? WHERE id=?", (now, row["id"]))
+    assert line.again_for_new_words(row["id"], {"user_id": "u1"}) is again and [c.get("reworded") for c in line_up] == [True] * again
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='approved' WHERE id=?", (row["id"],))
+    assert not line.again_for_new_words(row["id"], {"user_id": "u1"})

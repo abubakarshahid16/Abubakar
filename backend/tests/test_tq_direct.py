@@ -1097,3 +1097,20 @@ def test_a_sign_before_a_number_counts_in_a_table():
     assert D.in_table(conn, "Minimum design temperature | -29 degC", "d", 1) and D.in_table(conn, "Chloride content of water \u2264 50 ppm", "d", 1)
     assert not D.in_table(conn, "Minimum design temperature 29 degC", "d", 1) and not D.in_table(conn, "Chloride content of water \u2265 50 ppm", "d", 1)
     assert not D.in_table(conn, "Chloride content of water 50 ppm", "d", 1)
+
+
+@pytest.mark.parametrize("cell, quote", [("\u2264 -29 degC of metal", "\u2265 -29 degC of metal"), ("\u2264 DN 50 for the line", "\u2265 DN 50 for the line"), ("< -29 degC of metal", "-29 degC of metal"),
+                                         ("+/- 5 mm of the wall", "- 5 mm of the wall"), (".5 mm of the wall", "5 mm of the wall"), ("5 > the level x", "5 < the level x"), ("a = b in all cases", "a \u2260 b in all cases"),
+                                         ("\u2265 approx. 5 mm of wall", "\u2264 approx. 5 mm of wall"), ("\u2a7d 5 mm of the wall", "\u2a7e 5 mm of the wall"), ("10-20 mm of the wall", "10 20 mm of the wall")])  # fmt: skip
+def test_no_sign_of_a_table_is_lost(cell, quote):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[["Invented value", cell]]]),))
+    assert D.in_table(conn, f"Invented value | {cell}", "d", 1) and not D.in_table(conn, f"Invented value {quote}", "d", 1) and not D.in_table(conn, quote, "d", 1)
+
+
+def test_only_a_search_in_the_papers_counts_as_not_found():
+    assert D._not_found("No clause on this was found in the contract.") and D._not_found("The value is not stated in the specification.") and D._not_found("The standard is silent on it.")
+    assert not D._not_found("No defect was found. The contract applies.") and not D._not_found("The pump is not included in CONTRACTOR's scope.")

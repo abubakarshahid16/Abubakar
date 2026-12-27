@@ -336,6 +336,8 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     # CLAUDE ONLY (owner, 16 Dec 2026): while the Claude app lane is on, a NEW query's first reply waits on the app's own line, one at a
     # time, and is written when the app can take it; an existing one is never re-drafted in bulk (technical_query_app_draft). The local
     # AI below writes only with that lane switched off (the way back).
+    if any(begun):
+        technical_query_app_draft.again_for_new_words(query_id, caller)  # corrected after the reply was saved, while the search still ran
     if any(begun) or technical_query_app_draft.after_preparation(row["query_id"], caller):
         _set(job_id, state="done", label="done")
         return True

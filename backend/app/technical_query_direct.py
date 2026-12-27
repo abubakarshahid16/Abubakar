@@ -292,15 +292,20 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
     return " ".join(f"{r['t'] or ''} {r['seen'] or ''}" for r in rows)
 
 
+#: What must stand the same in a quote from a table: its words and numbers, and each sign that changes a value.
+_CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\u00b1\u2213\u2248~\u2260-\u226b\u2a7d-\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
+
+
 def in_table(conn, quote: str, document_id: str, page: int) -> bool:
-    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ (a sign before a number counts): the session was given
+    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ (a comparison, a plus or minus, a decimal point and the dash of a number count): the session was given
     that text, and the page's own text may have the cells in another order."""
     row = conn.execute("SELECT tables_json FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
     if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
         return False
     with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
-        table, wanted = (" ".join(re.findall(r"(?:(?<![\w.])[-+\u00b1<>\u2264\u2265]=?\s*(?=[\d.]))?\w+(?:[.,]\d+)*", x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
-        return len(wanted) >= 8 and f" {wanted} " in f" {table} "
+        table, wanted = (" ".join(_CELL_WORDS.findall(x.translate(_SAME).casefold())) for x in (json.dumps(json.loads(row[0]), ensure_ascii=False).replace("\\n", " "), quote))
+        # a sign just outside the quote belongs to its value: "-29" cut out of "< -29"
+        return len(wanted) >= 8 and bool(re.search(rf"(?:^|(?<=[\w%\u00b0] )){re.escape(wanted)}(?=$| [\w%\u00b0])", table))
     return False
 
 
@@ -429,7 +434,15 @@ def writer_facts() -> tuple[str, ...]:
 BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS QUERY by code. Look for them yourself with find_words, and never write that none exists."
 BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
 #: The letter says that something does not stand in the papers, though some of them were out of reach.
-_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained|included) in\b|\b(?:is|are) silent\b", re.IGNORECASE)
+_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b", re.IGNORECASE)
+_PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?)\b", re.IGNORECASE)
+
+
+def _not_found(text: str) -> bool:
+    """A sentence says so of the papers ("No defect was found" is about the work)."""
+    return any(_NOT_FOUND.search(x) and _PAPER.search(x) for x in re.split(r"(?<=[.;])\s+|\n", text))
+
+
 OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI. Look there before you approve."
 
 
@@ -553,7 +566,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
     away = len(reader.unread | reader.withheld | gate.refused)
-    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *([OUT_OF_REACH.format(n=away)] if away and _NOT_FOUND.search(answer.text) else [])]), *first]
+    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *([OUT_OF_REACH.format(n=away)] if away and _not_found(answer.text) else [])]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if second and technical_query_sheet.enabled() and not sheet:
         made["beside"].append(technical_query_sheet.NOT_MADE)

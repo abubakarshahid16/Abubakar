@@ -449,7 +449,7 @@ def _eases(mine: str, now: str, easier: list[str]) -> bool:
     a good second letter was thrown away for it (whole run of 28 Dec 2026). Such an answer is used and holds by name (`NEARER`)."""
     from .technical_query_whole_clause import values_of
 
-    a, b = (re.sub(r"\b(?:not?|never) (?:less|lower|smaller|shorter) than\b", "at least", _plain(x, whole=True).casefold()) for x in (mine, now))
+    a, b = (re.sub(r"\b(?:not?|never) (?:less|lower|smaller|shorter) than\b", " ", _plain(x, whole=True).casefold()) for x in (mine, now))
     one, two = set(_SWAPS.findall(a)), set(_SWAPS.findall(b))
     return (any(same_words(now, x) for x in easier) or bool(set(values_of(a)) - set(values_of(b))) or len(_EITHER.findall(b)) > len(_EITHER.findall(a))
             or bool(set(_WAYS.findall(a)) - set(_WAYS.findall(b)) and set(_WAYS.findall(b)) - set(_WAYS.findall(a))) or sense(a)[1] != sense(b)[1]
