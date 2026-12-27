@@ -58,6 +58,6 @@ it("is not there, and asks nothing, where the questions are switched off", async
 });
 
 it("names the browser tab after the list shown", () => {
-  expect(titleForView("technicalQueries", "?kind=LETTER")).toBe("Letters · RAG Intelligence System");
-  expect(titleForView("technicalQueries", "?show=overdue")).toBe("Technical Queries and CFCs · RAG Intelligence System");
+  expect(titleForView("technicalQueries", "?kind=LETTER")).toBe("Letters · Sanad");
+  expect(titleForView("technicalQueries", "?show=overdue")).toBe("Technical Queries and CFCs · Sanad");
 });

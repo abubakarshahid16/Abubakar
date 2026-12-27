@@ -4,6 +4,7 @@
  * Documents, Chat and Dashboard are built. Ingestion is listed but visibly
  * marked, so the navigation never implies capability that does not exist.
  */
+import { APP_LINE, APP_NAME } from "../brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type Health } from "../api/client";
@@ -456,7 +457,7 @@ export function Shell({
       </a>
 
       <header className="flex items-center justify-between border-b border-ink-700 px-4 py-3 min-[48rem]:hidden">
-        <span className="font-semibold tracking-wide text-slateish-200">RAG Intelligence System</span>
+        <span className="font-semibold tracking-wide text-slateish-200">{APP_NAME}</span>
         <div className="flex items-center gap-2">
           <ThemeToggle theme={theme} onChange={onThemeChange} compact />
           <button
@@ -503,15 +504,15 @@ export function Shell({
             than a boxed callout. */}
         <div className="menu-name hidden px-4 pb-3 pt-5 min-[48rem]:block">
           {/* ONE TEXT NODE. A <br/> here set the name on two tidy lines and
-              split it into two nodes, so `getByText("RAG Intelligence System")`
+              split it into two nodes, so `getByText("Sanad")`
               stopped finding it - and a screen reader stopped hearing one
               name. It wraps on its own at this size; the wrap is cosmetic and
               the string must stay whole. */}
-          <span className="block text-base font-semibold leading-tight tracking-tight text-slateish-100">
-            RAG Intelligence System
+          <span className="block text-xl font-semibold leading-tight tracking-tight text-slateish-100">
+            {APP_NAME}
           </span>
           <span className="menu-name__line mt-1 block text-xs leading-snug text-slateish-400">
-            Cited answers from your own documents
+            {APP_LINE}
           </span>
           {!NEW_LOOK && !fill && <PrivacyLine />}
         </div>
