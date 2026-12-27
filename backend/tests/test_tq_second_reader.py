@@ -731,13 +731,19 @@ def test_s27_four_readings_side_by_side_and_what_only_the_last_finds_goes_back(l
     assert any(R.HALF_READ in x for x in notes_of(failed))
 
 
-def test_s27_points_of_one_page_and_decision_stand_together_and_the_second_is_short():
-    a, b, c = _read(point(decision="D1", better="Plan 53B for the pump")), _read(point(decision="D2", better="A vent stays open")), _read(point(decision="D1", better="Plan 53B with a tank"))
+def test_s27_points_of_one_page_and_decision_stand_together_each_with_its_question():
+    a, b, c = _read(point(decision="D1", question="How far from the fence?")), _read(point(decision="D2", better="A vent stays open")), _read(point(decision="D1", question="How far from the road?"))
     points, _cut = R.join([a, b, c])
-    assert [p["decision"] for p in points] == ["D1", "D1", "D2"]
-    short, other = R.said(points[1], " [S901]", points[0]), R.said(points[2], "", points[1])
-    assert short.startswith("on the same decision and page") and points[1]["better"] in short and points[1]["why"] in short and "[S901]" in short
-    assert other.startswith("a second AI reader") and R.said({**points[1], "proven": False}, "", points[0]).startswith("a second AI reader")
+    assert [p["decision"] for p in points] == ["D1", "D1", "D2"] and "from the road" in R.said(points[1]) and "from the fence" in R.said(points[0])
+
+
+def test_s27_words_beside_the_list_are_said_to_be_missing_and_an_odd_page_costs_nothing(library, both):
+    beside = json.dumps([point()]) + "\nNot in the list: the letter lets the contractor purge with air where gas may stand."
+    assert R.objections(beside, lambda *a: True)[1] == 1 and R.objections("Here it is: " + json.dumps([point()]), lambda *a: True)[1] == 0
+    made = draft(*library, two(full(choice()), beside, "[]", full(choice())))
+    assert held(made) and any("1 more point" in x for x in notes_of(made))
+    odd = draft(*library, two(full(choice()), json.dumps([point(page=[1])]), json.dumps([point(page={"a": 1})]), full(choice())))
+    assert not any("did not finish" in x for x in notes_of(odd))
 
 
 def _read(*points, good=True):

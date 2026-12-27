@@ -258,27 +258,29 @@ def faults(decisions: list | None) -> list[str]:
     return out if decisions else [NO_LIST]
 
 
-def _one_list(text: str) -> list | None:
-    """The one JSON list of points in a text with words round it (a sentence before it threw a whole reading away); None when there is none, an empty one
+def _one_list(text: str) -> tuple[list, int] | None:
+    """(the one JSON list of points in a text with words round it, 1 when these words may say something more, else 0): a sentence before it threw a whole
+    reading away, and a hazard written beside the list may not go without a word. None when there is none, an empty one
     (words that say something else stand round it), or a second one."""
     found, at = [], 0
     while (m := re.compile(r"\[\s*\{").search(text, at)) and len(found) < 2:
         try:
             listed, at = json.JSONDecoder().raw_decode(text, m.start())
-            found.append(listed)
+            found.append((listed, len(re.findall(r"[^\W\d_]{2,}", text[:m.start()] + " " + text[at:])) >= 6))
         except (ValueError, RecursionError):
             return None
-    return found[0] if len(found) == 1 else None
+    return (found[0][0], int(found[0][1])) if len(found) == 1 else None
 
 
 def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
     """(the second reader's points, those that hold first; how many could not be read or are not shown). Each has `proven`: code found its
     quote on its page. None: its answer is not one list. `proven(document_id, page, quote)` looks on the page."""
     bare = re.sub(r"^\s*```[a-z]*\s*|\s*```\s*$", "", text)
+    beside_it = 0
     try:
         listed = json.loads(bare)
     except (ValueError, RecursionError):
-        listed = _one_list(bare)
+        listed, beside_it = _one_list(bare) or (None, 0)
     if not isinstance(listed, list):
         return None
     out = []
@@ -286,14 +288,14 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
         if not isinstance(o, dict) or not _plain(o.get("better")):
             continue
         document_id, page = str(o.get("document_id") or ""), o.get("page")
-        page = int(page) if isinstance(page, str) and re.fullmatch(r"[0-9]{1,5}", page.strip()) else page
+        page = int(page) if isinstance(page, str) and re.fullmatch(r"[0-9]{1,5}", page.strip()) else page if type(page) is int else None
         words = {k: _plain(o[k].replace(document_id, "") if document_id and isinstance(o.get(k), str) else o.get(k)) for k in ("question", "letter", "better", "why")}
         quote = o.get("quote") if isinstance(o.get("quote"), str) else ""
         out.append({**words, "effect": _plain(o.get("effect")).lower(), "asks": _plain(o.get("asks")).lower(), "about": _plain(o.get("about")).lower(),
                     "decision": _plain(o.get("decision")), "removed": _plain(o.get("later_paper")).lower() == "removed", "document_id": document_id, "page": page, "quote": quote,
                     "scoped": _scoped(o, document_id, page, proven), "proven": type(page) is int and 1 <= page < 100_000 and bool(proven(document_id, page, quote))})  # fmt: skip
     out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"]))  # what falls out at the limit weighs least
-    return out[:MOST], len(listed) - len(out[:MOST])
+    return out[:MOST], len(listed) - len(out[:MOST]) + beside_it
 
 
 def join(reads: list[tuple[list[dict[str, Any]], int] | None]) -> tuple[list[dict[str, Any]], int] | None:
@@ -342,15 +344,12 @@ def _scoped(o: dict[str, Any], document_id: str, page: Any, proven) -> bool:
             and bool(proven(document_id, at, quote)))  # fmt: skip
 
 
-def said(o: dict[str, Any], mark: str = "", before: dict[str, Any] | None = None) -> str:
-    """One objection as a note for the engineer; `mark` names its page as a source of the reply. `before`: the point above it; where that is on the same
-    decision and page, this one says only what it adds, so that four readers do not make four long notes of one rule. Nothing it asks is left out."""
+def said(o: dict[str, Any], mark: str = "") -> str:
+    """One objection as a note for the engineer; `mark` names its page as a source of the reply."""
     ground = "" if o["proven"] or (o["about"] == "not asked" and o["effect"] != "unsafe") else " The app did not find the words it rests on: read the page yourself."
     later = " It says a later contract paper took the item out of the work: check that this paper is later and in force." if _may_ask_less(o) else ""
     if o["proven"] and o["asks"] == "more" and not o["scoped"]:
         ground += " It did not show that the rule covers this case: read the clause's scope and exemptions."
-    if before and o["proven"] and o["decision"] and all(o[k] == before[k] for k in ("decision", "document_id", "page", "proven", "effect", "asks", "about", "removed")) and advice_only(o) == advice_only(before):
-        return f"on the same decision and page another AI reader says. Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}"
     return (f"a second AI reader says this decision {_EFFECT.get(o['effect'], 'may be wrong')}. Question: {o['question']}. The letter: {o['letter']}. "
             f"Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}")  # fmt: skip
 

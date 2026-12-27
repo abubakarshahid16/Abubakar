@@ -236,3 +236,22 @@ def test_w6_the_way_back(library, on):
     run = sessions(full(choice()), json.dumps([point()]), full(choice()))
     draft(*library, run)
     assert not any("THE CLAUSES THE LETTER CITES" in s["task"] for s in run.seen) and run.seen[1]["system"] == R.BRIEF
+
+
+def test_w8_a_paper_that_numbers_each_page_anew_costs_little_time():
+    import time
+
+    begun = time.monotonic()
+    assert W.split_entries([(p, "\n".join(f"{n} an invented line" for n in range(1, 9))) for p in range(1, 2001)])
+    assert time.monotonic() - begun < 20
+
+
+def test_w8_dashes_that_stand_alone_are_found_in_no_time(library):
+    import time
+
+    from app.library_reader import Reader
+
+    exact = Reader._spelled("Sight glass - - - - - - Yes")[1]
+    begun = time.monotonic()
+    assert not exact.search("Sight glass   " + ("-" + " " * 24) * 6 + "No") and exact.search("Sight glass - -  \u2013 - -\n- Yes")
+    assert Reader._spelled("fail-safe")[1].search("fail-\nsafe") and time.monotonic() - begun < 1

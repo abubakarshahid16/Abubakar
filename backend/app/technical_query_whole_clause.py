@@ -41,6 +41,8 @@ _MEASURED = re.compile(r"^\s*\d+\.\d+\s*(?:%|\u00b0|\u00ba|[mck]?m[\u00b2\u00b32
 #: A line that may start an entry of the record: its serial number, alone or before the text; and the widest gap between two of them.
 _SERIAL = re.compile(r"^[ \t]{0,8}(?:(?i:q|item|no\.?|query)[ \t]{0,3})?\(?(\d{1,4})(?:[.)](?=[ \t]|$)|(?=[ \t]+[A-Z(])|(?=[ \t]*$))")
 GAP, SHORTEST_RUN = 12, 3
+#: The most runs looked for in one paper, the largest part of it first.
+MOST_RUNS = 60
 #: {(database, document): (its stamp, its entries)}
 _SPLIT: dict[tuple[str, str], tuple[tuple, list[dict[str, Any]]]] = {}
 #: A paper's own number: four parts or more with a figure in it (a standard's name has three).
@@ -129,6 +131,21 @@ def numbers_of(text: str) -> list[str]:
 
 def _run(marks: list[tuple[int, int]]) -> list[int]:
     """The lines of the longest rising run of serial numbers in `marks` ((line, number)), and of the runs before and after it."""
+    out: list[int] = []
+    left = [marks]
+    for _ in range(MOST_RUNS):  # a paper that numbers each page anew has thousands of runs and is no record
+        if not left:
+            break
+        part = left.pop(max(range(len(left)), key=lambda i: len(left[i])))
+        run = _longest(part)
+        if run:
+            out += [part[at][0] for at in run]
+            left += [part[: run[0]], part[run[-1] + 1 :]]
+    return sorted(out)
+
+
+def _longest(marks: list[tuple[int, int]]) -> list[int]:
+    """The places in `marks` of its longest rising run; none when that is too short to be one."""
     best: dict[int, tuple[int, int]] = {}  # number: (length of the run that ends in it, its place in `marks`)
     length, back = [], []
     for at, (_line, n) in enumerate(marks):
@@ -139,11 +156,11 @@ def _run(marks: list[tuple[int, int]]) -> list[int]:
             best[n] = (long + 1, at)
     if not marks or max(length) < SHORTEST_RUN:
         return []
-    at = last = length.index(max(length))
+    at = length.index(max(length))
     run = [at]
     while (at := back[at]) >= 0:
         run.append(at)
-    return [*_run(marks[: run[-1]]), *(marks[a][0] for a in reversed(run)), *_run(marks[last + 1 :])]
+    return run[::-1]
 
 
 def split_entries(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:

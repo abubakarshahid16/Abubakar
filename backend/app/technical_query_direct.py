@@ -626,7 +626,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     R.duties(points, _pages_cited(letter.text))
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
-    told = [(o, R.said(o, f" [S{n}]" if n in sources else "", points[at - 1] if at else None)) for at, (n, o) in enumerate(enumerate(points, R.FIRST_SOURCE))]
+    told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
     unread = [R.NOT_READ] if read is None else [R.HALF_READ] if None in reads else []
     lines = [*(line for o, line in told if not R.advice_only(o)), *found, *unread, *([R.CUT.format(n=cut)] if cut else [])]
     beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]

@@ -230,7 +230,7 @@ class Reader:
         shape is the same sign, and a word may go on in the next line behind its hyphen. A search that says "0 pages" ends as "the contract does not say"."""
         like = "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split())
         like = re.sub(f"[{_QUOTES}]", "_", re.sub(f"[{_DASHES}]", "%", like))
-        words = [re.sub(f"[{_QUOTES}]", f"[{_QUOTES}]", re.sub(rf"\\?[{_DASHES}]", lambda m: rf"[{_DASHES}]\s*", re.escape(w))) for w in asked.split()]
+        words = [re.sub(f"[{_QUOTES}]", f"[{_QUOTES}]", re.sub(rf"\\?[{_DASHES}]", lambda m: rf"[{_DASHES}]" + (r"\s*" if m.end() < len(m.string) else ""), re.escape(w))) for w in asked.split()]
         return f"%{like}%", re.compile(r"\s+".join(words), re.IGNORECASE)
 
     def find_words(self, words: str, document_id: str | None = None, limit: int | None = None, skip: int | None = None) -> str:
