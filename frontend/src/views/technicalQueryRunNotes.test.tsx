@@ -14,7 +14,7 @@ const POINT = (n: string) => `Number found on no page: ${n}. It may be worked ou
 
 describe("what the app found about its own run", () => {
   it("folds how the reply was made and keeps the number among the points", () => {
-    const made = ["Read from a picture: Book, page 4.", "Named, but no authority: Letter 1.", "Clause number not seen on its page: Book, clause 5."];
+    const made = ["Read from a picture: Book, page 4.", "Read from a table: Book, page 6.", "Named, but no authority: Letter 1.", "Clause number not seen on its page: Book, clause 5."];
     expect(splitMarks([POINT("777"), ...made], false)).toEqual({ made, shown: [POINT("777")] });
   });
 

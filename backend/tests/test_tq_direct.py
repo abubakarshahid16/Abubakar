@@ -115,6 +115,34 @@ def test_words_are_found_whatever_the_shape_of_a_dash_or_an_apostrophe(library):
     assert said(reader.call("find_words", {"words": "non return"})).startswith("0 page(s)") and said(reader.call("find_words", {"words": "INV-7-005"})).startswith("0 page(s)")
 
 
+def test_a_search_says_when_a_contract_paper_could_not_be_searched(library):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+        conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
+    text = said(library_reader.Reader({"spec", "std"}).call("find_words", {"words": "no such invented words"}))
+    assert text.startswith("0 page(s)") and "1 held paper(s) could not be searched" in text and "std" not in text
+    assert "could not be searched" not in said(library_reader.Reader({"spec"}).call("find_words", {"words": "no such invented words"}))
+
+
+def test_not_found_is_held_when_a_paper_was_out_of_reach(library):
+    lost = letter([PLAN, TESTED]).replace("Company evaluation", "Company evaluation\nA test clause was not found in the papers.", 1)
+    assert "held paper(s) could not be read" not in draft(*library, played(lost))["result"]["answer"]
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+        conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
+    assert "1 held paper(s) could not be read" in draft(*library, played(lost))["result"]["answer"]
+    assert "held paper(s) could not be read" not in draft(*library, played(letter([PLAN, TESTED])))["result"]["answer"]
+
+
+def test_words_of_a_table_count_as_found_and_a_lone_digit_needs_its_unit(library):
+    table = json.dumps([[["Pump", "Seal plan", "Fluid grade"], ["P-7", "Plan 53B", "Grade 46 oil"]]])
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET tables_json = ? WHERE document_id = 'spec' AND page_no = 1", (table,))
+    with db.connect() as conn:
+        assert D.in_table(conn, "P-7 | Plan 53B | Grade 46 oil", "spec", 1) and not D.in_table(conn, "P-7 | Plan 53A | Grade 46 oil", "spec", 1) and not D.in_table(conn, "Plan 53B", "spec", 1)
+    assert D.lone_numbers("The gap is 3 mm at item 3.", "Item 3: the gap is 5 mm.") == ["3 mm"] and D.lone_numbers("The gap is 5 mm.", "the gap is 5 mm") == []
+
+
 def test_a_paper_asked_for_by_its_number_comes_first_and_a_cut_list_says_so(library):
     for n in range(6):
         _doc(f"noise{n}", f"INV-NOTE-60{n} barrier fluid seal plan.pdf", "x")
@@ -1047,3 +1075,42 @@ def test_the_querys_own_form_is_read_without_what_only_the_picture_reading_saw(l
         conn.execute("DELETE FROM page_ocr WHERE document_id = 'spec'")
         conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('spec', 1, 'The purple lid.', 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)")
     assert "purple" in L.Reader({"spec"}).read_pages("spec", 1) and "purple" not in L.Reader({"spec"}, bare={"spec"}).read_pages("spec", 1)
+
+
+def test_a_clause_number_of_a_list_is_no_value_found_on_no_page():
+    text = "The standard, 12.2 and 12.3, page 16, asks for 12.4 mm. Clauses 4.1, 4.2 and 4.3 apply; sections 5.5 and 2.5 m of cover."
+    assert D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3", "5.5"} or D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3"}
+
+
+@pytest.mark.parametrize("text", ["Under Table 4.2, 12.5 kN is the highest load.", "As in clause 7.1, 0.85 is the joint factor.", "The joint factor is 0.85, page 16 of the calculation.",
+                                  "The levels are 12.5 and 13.5, page 1.", "Clause 12.77 asks for it."])  # fmt: skip
+def test_a_value_never_leaves_the_check_as_a_clause(text):
+    assert D.clause_numbers(text) == set()
+
+
+def test_a_sign_before_a_number_counts_in_a_table():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[["Minimum design temperature", "-29 degC"], ["Chloride content of water", "\u2264 50 ppm"]]]),))
+    assert D.in_table(conn, "Minimum design temperature | -29 degC", "d", 1) and D.in_table(conn, "Chloride content of water \u2264 50 ppm", "d", 1)
+    assert not D.in_table(conn, "Minimum design temperature 29 degC", "d", 1) and not D.in_table(conn, "Chloride content of water \u2265 50 ppm", "d", 1)
+    assert not D.in_table(conn, "Chloride content of water 50 ppm", "d", 1)
+
+
+@pytest.mark.parametrize("cell, quote", [("\u2264 -29 degC of metal", "\u2265 -29 degC of metal"), ("\u2264 DN 50 for the line", "\u2265 DN 50 for the line"), ("< -29 degC of metal", "-29 degC of metal"),
+                                         ("+/- 5 mm of the wall", "- 5 mm of the wall"), (".5 mm of the wall", "5 mm of the wall"), ("5 > the level x", "5 < the level x"), ("a = b in all cases", "a \u2260 b in all cases"),
+                                         ("\u2265 approx. 5 mm of wall", "\u2264 approx. 5 mm of wall"), ("\u2a7d 5 mm of the wall", "\u2a7e 5 mm of the wall"), ("10-20 mm of the wall", "10 20 mm of the wall")])  # fmt: skip
+def test_no_sign_of_a_table_is_lost(cell, quote):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[["Invented value", cell]]]),))
+    assert D.in_table(conn, f"Invented value | {cell}", "d", 1) and not D.in_table(conn, f"Invented value {quote}", "d", 1) and not D.in_table(conn, quote, "d", 1)
+
+
+def test_only_a_search_in_the_papers_counts_as_not_found():
+    assert D._not_found("No clause on this was found in the contract.") and D._not_found("The value is not stated in the specification.") and D._not_found("The standard is silent on it.")
+    assert not D._not_found("No defect was found. The contract applies.") and not D._not_found("The pump is not included in CONTRACTOR's scope.")

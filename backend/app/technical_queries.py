@@ -1773,9 +1773,11 @@ def prepare_evidence(
     *,
     progress=None,
     keep_question: bool = False,
+    on_question=None,
 ) -> dict[str, Any] | None:
     """Extract a conservative question and prepare evidence without generating an answer. `keep_question`: only the search is done again, for
-    the question as it stands: no AI reads the form again. `progress(done, total, label)` is told how far
+    the question as it stands: no AI reads the form again. `on_question()` is
+    called once the question is stored and before the search, so a reply that opens the papers itself need not wait for it. `progress(done, total, label)` is told how far
     each of the two long steps has got (the technical-query job shows it)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
@@ -1913,6 +1915,9 @@ def prepare_evidence(
     # the question; nothing is searched for (lead-4, 26 Nov 2026: the mail's introduction is never searched for instead)
     if not question and not attachments_in:
         raise ValueError("the query contains no extractable question")
+    if on_question and question:
+        _store_question(query_id, email_question, context, proposal, proposals, proposal_note, reading)
+        on_question()
     # The query's own attachments are context, never an authority, so they are never searched: every CONTRACT the caller may read is
     # searched on its own (dense + rerank), and the coverage is stored beside the passages.
     from . import correspondence_store, technical_query_contracts, technical_query_match
@@ -1970,18 +1975,13 @@ def prepare_evidence(
                                                    unrestricted=unrestricted,
                                                    visible=rulings_visible(user_id, is_admin, unrestricted),
                                                    attachment_documents=attachment_documents)  # fmt: skip
+    if not (on_question and question):  # stored already; the wording may have been renewed since
+        _store_question(query_id, email_question, context, proposal, proposals, proposal_note, reading)
     with connect() as conn:
         conn.execute(
-            "UPDATE technical_queries SET extracted_question=?,attachment_context=?,"
-            "proposed_question=?,proposed_questions=?,proposal_note=?,evidence_coverage=?,attachment_reading=?,evidence_question=?,evidence_search_version=?,evidence_library=?,status=CASE WHEN status IN ('received','triage','drafting','changes_requested') THEN 'drafting' ELSE status END,updated_at=? WHERE id=?",
+            "UPDATE technical_queries SET evidence_coverage=?,evidence_question=?,evidence_search_version=?,evidence_library=?,updated_at=? WHERE id=?",
             (
-                email_question or None,
-                json.dumps(context),
-                proposal,
-                json.dumps(proposals),
-                proposal_note or None,
                 json.dumps(coverage),
-                json.dumps(reading),
                 question or None,
                 str(technical_query_items.SEARCH_VERSION),
                 library,
@@ -2028,6 +2028,16 @@ def prepare_evidence(
             f"passages={len(hits)}; {coverage['line']}",
         )
     return get(query_id, user_id, is_admin, unrestricted)
+
+
+def _store_question(query_id: str, email_question: str, context: list, proposal: str, proposals: list, proposal_note: str, reading: list) -> None:
+    """What the contractor asks, as read from the mail and its papers."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET extracted_question=?,attachment_context=?,proposed_question=?,proposed_questions=?,proposal_note=?,attachment_reading=?,"
+            "status=CASE WHEN status IN ('received','triage','drafting','changes_requested') THEN 'drafting' ELSE status END,updated_at=? WHERE id=?",
+            (email_question or None, json.dumps(context), proposal, json.dumps(proposals), proposal_note or None, json.dumps(reading), now(), query_id),
+        )
 
 
 def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str], found_for: str | None,

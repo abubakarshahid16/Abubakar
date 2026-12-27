@@ -79,6 +79,13 @@ def test_w4_a_value_the_second_letter_adds(sentence, note):
     assert len(found) == (note is not None) and all("did not find on the page" in f for f in found)
 
 
+def test_w4_a_value_on_another_source_page_rounded_or_a_count_of_papers_is_no_alarm():
+    pages = {1: "The rule asks for a check.", 2: "The level is 595.7271 mm."}
+    look = lambda n: pages.get(n, "")  # noqa: E731
+    assert W.added([""], ["The level is 595.73 mm [S1]."], "", look, [1, 2]) == [] and len(W.added([""], ["The level is 595.73 mm [S1]."], "", look)) == 1
+    assert len(W.added([""], ["The level is 595.74 mm [S1]."], "", look, [1, 2])) == 1 and W.added([""], ["Two papers differ [S1]."], "", look) == []
+
+
 def test_w4_a_unit_written_another_way_is_the_same_value():
     page = "The step is 750 mm high at 500 kPag."
     assert W.added([""], ["The step is 0.75 m high at 5 barg [S1]."], "", lambda n: page) == []
