@@ -5,9 +5,9 @@
   `backend/app/`, `backend/tests/` and `frontend/src/`, checked against spot reads.
 - **Deployment state:** live backend on this PC runs `main` `f8f07d1` (the only later commit,
   `1b445af`, is docs-only), `AUTH_MODE=demo_required`, 127.0.0.1:8000.
-- **Supersedes** the line references and counts in `docs/architecture.md` (written at
-  `d5357a3`; 23 of its statements are stale — listed in §7). The invariants and trust
-  boundaries described there still hold except where §3 and §7 say otherwise.
+- **A record of 24 Sep 2026**, kept for its line references. The current overview is
+  [`architecture.md`](architecture.md); the current list of modules is [`system-map.md`](system-map.md).
+  Where this file says "docs/architecture.md section N" it means the September text, in the git history.
 
 Legend: **LIVE** = reachable from a registered HTTP route or one of the two background
 threads. **OFF** = wired but disabled by a config default. **DEAD** = no production caller.
