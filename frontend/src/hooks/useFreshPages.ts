@@ -26,7 +26,7 @@ const TRIED = "app-version-loaded";
 const signInUntouched = () => [...document.querySelectorAll<HTMLInputElement>("main.sign-in input")].every((i) => i.value === "");
 
 /** `signedOut`: the sign-in page is on screen. `holds`: something would be lost by loading again (unsaved decisions, a sign-in kept in memory). */
-export function useFreshPages(signedOut: boolean, holds: () => boolean, load: () => void = () => window.location.reload()) {
+export function useFreshPages(signedOut: boolean, holds: () => boolean, load: () => void = () => window.location.reload(), hot: Pick<NonNullable<ImportMeta["hot"]>, "on" | "off"> | undefined = import.meta.hot) {
   const [newer, setNewer] = useState<string | null>(null);
   const touched = useRef(false), was = useRef(signedOut);
   const kept = useRef({ holds, load });
@@ -50,7 +50,6 @@ export function useFreshPages(signedOut: boolean, holds: () => boolean, load: ()
   }, [held]);
 
   useEffect(() => {
-    const hot = import.meta.hot;
     if (!hot) return undefined;
     // The page server's client waits for its listeners before it loads the page again: one that never ends keeps the person's work.
     let here = true;
@@ -58,8 +57,9 @@ export function useFreshPages(signedOut: boolean, holds: () => boolean, load: ()
     // Asked only once the server is back: what was typed while it was away counts too.
     const back = async () => { while (here && (await served()) === null) await new Promise((r) => setTimeout(r, 1000)); await wait(); };
     hot.on("vite:ws:disconnect", back); hot.on("vite:beforeFullReload", wait);
-    return () => { here = false; hot.off?.("vite:ws:disconnect", back); hot.off?.("vite:beforeFullReload", wait); };
-  }, [held]);
+    hot.on("vite:beforeUpdate", wait); // an update of the pages alone (the fast lane) changes parts in place: begun work holds that back too
+    return () => { here = false; hot.off?.("vite:ws:disconnect", back); hot.off?.("vite:beforeFullReload", wait); hot.off?.("vite:beforeUpdate", wait); };
+  }, [held, hot]);
 
   useEffect(() => {
     const mine = own();
