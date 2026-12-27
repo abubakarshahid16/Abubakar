@@ -21,9 +21,9 @@ _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
 _YES = re.compile(r"[ \t]*yes\b[ \t.,;:]*", re.IGNORECASE)
 #: "No", "None attached", "Not applicable (N/A)", "No, see our last letter", "No Reply required: Yes"; never "No objection form".
 _NONE = re.compile(r"\W{0,5}(?:no|none|nil|not applicable|n ?[/.]? ?a)\b(?:\W*$|\.? ?[,;(].*|\.? (?:attach\w*|enclos\w*)\W*$|\.? (?:reply|response) (?:required|date|by)\b.*)", re.IGNORECASE)
-_BOTH = re.compile(r"\byes\b.*\bno\b|\bno\b.*\byes\b", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:attach(?:ed|es|ing)?|enclos(?:ed|es|ing)|herewith)\b|\b(?:attachments?|enclosures?) (?:to|of|with) this letter\b", re.IGNORECASE)
 _CLOSE = re.compile(r"^ ?(?:yours|(?:with )?(?:best|kind) regards|sincerely)\b", re.IGNORECASE | re.MULTILINE)
+_PAGE = re.compile(r"^ ?===== page\b", re.MULTILINE | re.IGNORECASE)
 _MOST = 120
 _WIDE = 2_000  # characters of one line; no list has more
 #: The list says "Yes" and no more.
@@ -41,22 +41,27 @@ def _plain(text: str) -> str:
     return "\n".join(re.sub(r"[ \t\r]+", " ", line)[:_WIDE] for line in text.split("\n"))
 
 
-def _value(text: str) -> list[str] | None:
-    """The lines of the field, from the label to the next field; an empty line stands for a gap. None without such a field. The first field
-    below the closing words is the letter's own: another firm's paper behind it in the same file can have such a field too."""
+def _values(text: str) -> tuple[list[list[str]], bool]:
+    """The lines of each such field, from its label to the next field, the letter's own first; an empty line stands for a gap. The first field
+    below the closing words is the letter's own: another firm's paper behind it in the same file can have such a field too. The second value:
+    a page ends between the closing words and that field, so it may belong to the paper behind."""
     text = _plain(text)
     fields = list(_LABEL.finditer(text))
     if not fields:
-        return None
+        return [], False
     close = _CLOSE.search(text)
-    own = [x for x in fields if close and x.start() > close.start()] or fields
-    m = next((x for x in own if x["same"] is not None), own[0])
-    lines: list[str] = []
-    for line in [m["same"] or "", *text[m.end() :].removeprefix("\n").split("\n")[:_MOST]]:
-        if lines and _STOP.match(line):
-            break
-        lines.append(line.strip() if any(c.isalnum() for c in line) else "")  # a colon, a dash or an empty box alone says nothing
-    return lines
+    below = [x for x in fields if close and x.start() > close.start()] or fields
+    own = next((x for x in below if x["same"] is not None), below[0])
+    ends = len(_PAGE.findall(text[close.start() if close else 0 : own.start()]))
+    found = []
+    for m in [own, *(x for x in fields if x is not own)]:
+        lines: list[str] = []
+        for line in [m["same"] or "", *text[m.end() :].removeprefix("\n").split("\n")[:_MOST]]:
+            if lines and _STOP.match(line):
+                break
+            lines.append(line.strip() if any(c.isalnum() for c in line) else "")  # a colon, a dash or an empty box alone says nothing
+        found.append(lines)
+    return found, ends > (0 if close and close.start() < own.start() else 1)
 
 
 def _begins(line: str, style: re.Pattern[str] | None, last: int) -> bool:
@@ -70,19 +75,28 @@ def _begins(line: str, style: re.Pattern[str] | None, last: int) -> bool:
 
 
 def listed(text: str) -> list[str] | None:
-    """The letter's own list, one text for each paper. The foot is a table, so "No", "Yes" or the number of an entry can stand on a line of its
-    own, and an empty line can stand between two entries. Entries without any sign are told apart by such a gap alone."""
-    lines = _value(text)
-    if lines is None:
-        return None
+    """The letter's own list, one text for each paper; [] when it says that there is none. None when it has no list, or when "none" may be the
+    word of another paper in the same file: then the letter's own words decide, so that no paper is lost without a warning."""
+    fields, behind = _values(text)
+    own = _entries(fields[0]) if fields else None
+    return None if own == [] and (behind or any(_entries(x) for x in fields[1:])) else own
+
+
+def _entries(lines: list[str]) -> list[str] | None:
+    """The foot is a table, so "No", "Yes" or the number of an entry can stand on a line of its own, and an empty line can stand between two
+    entries. Entries without any sign are told apart by such a gap alone."""
     first = next((k for k, x in enumerate(lines) if x), None)
     if first is None:
-        return None  # a label without an answer (some scans print all labels first): the letter's own words decide
-    if _BOTH.search(lines[first]) and not _NONE.match(lines[first]):
+        return None  # a label without an answer (some scans print all labels first)
+    rest = [x for x in lines[first + 1 :] if x]
+    if any({w for w in re.findall(r"\w+", x.lower()) if w != "x"} == {"yes", "no"} for x in (lines[first], " ".join([lines[first], *rest[:1]]))):
         return None  # two boxes, and which one is ticked cannot be read
     if _NONE.match(lines[first]):
-        return []
-    if _YES.fullmatch(lines[first]) and not any(lines[first + 1 :]):
+        if not any((m := _NUMBER.match(x)) and int(m[1]) == 1 for x in rest):
+            return []
+        lines = lines[first + 1 :]  # "No." was the head of the column of numbers
+        first = next(k for k, x in enumerate(lines) if x)
+    if _YES.fullmatch(lines[first]) and not rest:
         return [UNNAMED]
     lines = [_YES.sub("", lines[first], count=1) if _YES.match(lines[first]) else lines[first], *lines[first + 1 :]]
     joined: list[str] = []
@@ -127,23 +141,24 @@ def names_one(text: str) -> bool:
     return bool(said) or (letter_reply_checks.names_attachment(text) if said is None else bool(_SENT.search(_plain(text))))
 
 
-def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = ()) -> Papers:
+def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = (), bundle: bool = False) -> Papers:
     """`text`: the letter's own pages; `held`: one line for each file held with it; `shut`: how many more files of it are held that could not be read
     or may not be given: counted, never named, for the warning is stored and others read it;
-    `copies`: files that are this letter once more, which are no papers of its list."""
+    `copies`: files that are this letter once more, which are no papers of its list; `bundle`: one of
+    these has more pages than the letter's own file, so that the papers may stand in it."""
     said = listed(text)
     short = bool(said) and len(held) < len(said)
     if not (said or held or shut or copies):
         return Papers(said, "", "")
     parts = [f"{head}:\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("The letter lists", said or []), ("Held with it", held), ("The letter itself once more, or another letter with its number", copies)) if lines]
-    more = f"{shut} more file{'' if shut == 1 else 's'} of this letter {'is' if shut == 1 else 'are'} held, but could not be read or may not be given to the AI."
+    more = f"{shut} more file{'' if shut == 1 else 's'} of this letter {'is' if shut == 1 else 'are'} held, but not read yet, not readable, or may not be given to the AI."
     told = "THE PAPERS THAT CAME WITH THIS LETTER\n" + "\n".join([*parts, *([more] if shut else [])])
     if said:
         told += ("\nCompare the two lists one by one. A listed paper that is not among those held may stand in the library under another name or another letter, or behind the letter in its own file: "
                  "look there first. When you do not find it, it is not held: name it under \"not_held\", and an answer that could turn on it is \"open\".")  # fmt: skip
     told += "\nOpen each held paper that an answer turns on."
     faults = [
-        f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. Look what is missing before you approve. Listed: {' / '.join(said)}" if short else "",
+        f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. {'They may stand in a longer file of this letter that is held too.' if bundle else 'Look what is missing before you approve.'} Listed: {' / '.join(said)}" if short else "",
         f"{more} Read before you approve." if shut else "",
     ]
     return Papers(said, told, " ".join(x for x in faults if x))

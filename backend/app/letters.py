@@ -498,7 +498,7 @@ def _read_all(conn, scope: access.AccessScope):
             and _same(files[x]["subject"]) != _same(facts["subject"])
         ):
             twice.add(x)
-        if mine or x not in files:  # its subject and dates come from the paper that stands in front
+        if mine or x not in opened:  # its subject and dates come from the paper that stands in front
             files[x] = facts | {"read_from": r["document_id"]}
     held = {r["letter"] for r, _ in rows}
     # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted

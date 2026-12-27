@@ -368,7 +368,8 @@ def _write(job: Job) -> dict[str, Any]:
     near = [x for x in map(letters.key, cited) if x != row["letter"] and letters._parts(x)[0] == letters._parts(row["letter"])[0]]
     with connect() as conn:
         same = _same_matter(conn, rows, row, readable, gate, [*near, *_naming(rows, row["letter"], read)])
-    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies])
+    bundle = any(_pages_of(d) > _pages_of(job.document_id) for d in beside if d in copies)  # the letter once more, with its papers behind it
+    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies], bundle)
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""
@@ -377,7 +378,7 @@ def _write(job: Job) -> dict[str, Any]:
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
     earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
     pages = _pages_of(job.document_id)
-    names_one = not set(beside) - copies and job.kind == REPLY and letter_papers.names_one(own[0]["text"])
+    names_one = not set(beside) - copies and not bundle and job.kind == REPLY and letter_papers.names_one(own[0]["text"])
     alone = names_one and pages <= SHORT  # in a longer file it can stand behind the letter: then only the session is told to look
     whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (

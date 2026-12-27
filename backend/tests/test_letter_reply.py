@@ -1052,8 +1052,10 @@ def test_all_attachments_held_or_none_listed_raises_nothing(ai):
     ("Attachment(s)\n:\n1. One\n2. Two", ["1. One", "2. Two"]), ("Attachments: None attached", []), ("Attachments: Not applicable (N/A)", []), ("Attachments: No, see letter 5", []),
     ("Attachments: No    Reply required: Yes", []), ("Attachments: Yes [ ] No [x]", None), ("Attachments:\ni. One\nii. Two\niii. Three", ["i. One", "ii. Two", "iii. Three"]),
     ("Attachments:\n\u2022One\n\u2022Two", ["\u2022One", "\u2022Two"]),
-    ("Attachments: 1. One\n===== page 2\nQUOTATION\nAttachments: None", ["1. One"]), ("Attachments: No\n===== page 2\nQUOTATION\nAttachments: 1. Price 2. Terms", []),
+    ("Attachments: 1. One\n===== page 2\nQUOTATION\nAttachments: None", ["1. One"]), ("Attachments: No\n===== page 2\nQUOTATION\nAttachments: 1. Price 2. Terms", None),
     ("Attachments:\n1. One\n2. Two\nsize 1.25 m\n3.10850-Plan\n4. Four", ["1. One", "2. Two size 1.25 m", "3.10850-Plan", "4. Four"]), ("Attachments: as listed:\n1. One\n2. Two", ["1. One", "2. Two"]),
+    ("Attachment(s):\n\u2610 No\n\u2612 Yes\nReply required: No", None), ("Attachments: Yes, Drawing No. 12\n2. CV", ["Drawing No. 12", "2. CV"]), ("Attachments:\nNo.\n1. CV\n2. Chart", ["1. CV", "2. Chart"]),
+    ("Attachments\n1. One\n===== page 2\nQUOTATION\nAttachments: None", None), ("===== page 2\nQUOTATION\nAttachments: None", None), ("Attachments\n1. One\n2. Two", ["1. One", "2. Two"]),
     ("Attachments: 1. One 2. Two of 5\nReply required: No", ["1. One", "2. Two of 5"]),
     ("Attachments: as listed below:\n1. One\n2. Two", ["1. One", "2. Two"]),
 ])  # fmt: skip
@@ -1094,6 +1096,23 @@ def test_a_second_writing_that_breaks_is_said(ai, second, monkeypatch):
     ai[1][:] = [_said(), json.dumps([_point()])]
     faults = _write()["text"]["faults"]
     assert any("nobody asked about" in f for f in faults) and any("none of these points is repaired" in f for f in faults)
+
+
+def test_none_in_a_paper_behind_the_letter_never_takes_the_warning_away(ai):
+    text = _in("00016", "PERSONS", "Please approve the persons.\nAttachment(s): 1. CV of A\n2. CV of B").replace("Attachment(s):    No", "")
+    _paper("d16", f"{MINE}00016.pdf", text + "\nQUOTATION\nAttachments: None\n")
+    letters.read_files()
+    assert any("names an attachment that the app does not hold" in f for f in _write(f"{MINE}16")["text"]["faults"]) and "NO FILE OF IT IS HELD" in ai[0][0][1]
+
+
+def test_a_longer_file_of_the_letter_may_hold_its_papers(ai):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("z16", f"{MINE}00016 all.pdf", _lists("1. CV of the first person") + "\nCV")
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET page_count = CASE id WHEN 'z16' THEN 12 ELSE 2 END")
+    letters.read_files()
+    (fault,) = [f for f in _write(f"{MINE}16")["text"]["faults"] if "attachment" in f]
+    assert "may stand in a longer file of this letter" in fault and "See whether" not in fault and "NO FILE OF IT IS HELD" not in ai[0][0][1]
 
 
 def test_a_list_of_one_very_long_line_is_read_at_once():

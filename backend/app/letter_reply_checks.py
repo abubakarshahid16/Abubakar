@@ -183,7 +183,7 @@ _NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\
 
 def names_attachment(text: str) -> bool:
     """The letter says that something came with it ("Attachments: none" says nothing)."""
-    return bool(_ATTACHED.search(_NOTHING.sub(" ", text)))
+    return bool(_ATTACHED.search(_NOTHING.sub(" ", re.sub(r"\s+", " ", text))))
 
 
 def _too_firm(listed: list[dict[str, str]]) -> list[str]:
