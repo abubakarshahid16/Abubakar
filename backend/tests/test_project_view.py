@@ -59,10 +59,15 @@ def test_the_prepared_file_has_no_film_and_may_load_nothing(visual):
     ready = project_view.path().read_text(encoding="utf-8")
     assert "QUJDQUJD" not in ready and tool.NO_FILM in ready and "runs." not in ready and "Kept." in ready
     assert ready.startswith(project_view.MARK.decode()) and 'src="data:image/png;base64,QUJD"' in ready
-    head = ready.index('<head lang="en">') + len('<head lang="en">')
-    assert ready[head:].startswith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')  # before anything it must hold for
+    assert ready[len(project_view.MARK) :].startswith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')  # before anything it must hold for
     assert "http" not in project_view.RULES and "connect-src 'none'" in project_view.RULES
     assert "#vFilm" in ready and (visual / "visual.html").read_text(encoding="utf-8") == VISUAL
+
+
+def test_the_rules_stand_before_everything_whatever_the_file_looks_like():
+    for start in ("<html><script>1</script><header>", "<!-- <head> --><head><script>1</script>", "<html><head><script>1</script>"):
+        ready = tool.prepared("<!doctype html>" + start)
+        assert ready.startswith(project_view.MARK.decode() + '<meta http-equiv="Content-Security-Policy"') and ready.endswith(start)
 
 
 def test_a_second_visual_keeps_the_first_and_a_bad_file_changes_nothing(visual):
@@ -74,6 +79,8 @@ def test_a_second_visual_keeps_the_first_and_a_bad_file_changes_nothing(visual):
     now = project_view.path().read_bytes()
     assert b"New." in now
     other.write_text("no page", encoding="utf-8")
+    assert tool.main([str(other), "--data-dir", str(visual)]) == 1
+    other.write_text(VISUAL.replace("<script>1", "<script>new RTCPeerConnection()"), encoding="utf-8")
     assert tool.main([str(other), "--data-dir", str(visual)]) == 1 == tool.main([str(other), "--data-dir", str(visual / "nowhere")])
     assert project_view.path().read_bytes() == now
 

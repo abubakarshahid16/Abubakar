@@ -1,4 +1,6 @@
 /** The project in 3D: the card on the Dashboard and its page, with an invented visual. */
+import { readFileSync } from "node:fs";
+
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -58,4 +60,8 @@ it("an administrator ticks who may open it; a refusal is said", async () => {
   serve({ may_set: true, refuse: true, people: [{ id: "u1", name: "Bina", allowed: false }] }); render(<ProjectView onBack={() => undefined} />);
   fireEvent.click(await screen.findByLabelText("Bina"));
   expect(await screen.findByText("There is no such account.")).toBeInTheDocument();
+});
+
+it("the app's page lets no frame go to another address", () => {
+  expect(readFileSync("index.html", "utf8")).toContain(`<meta http-equiv="Content-Security-Policy" content="frame-src 'self' blob: data:" />`);
 });

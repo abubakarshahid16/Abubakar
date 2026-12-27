@@ -3,8 +3,8 @@
 THE VISUAL IS CLIENT MATERIAL: it stands only in the data folder (`FILE`, put there by `scripts/prepare_project_view.py`) and never enters
 the repository. Without it, or with a file the tool did not prepare, there is no card.
 
-IT IS NOT OUR CODE. The page shows it in a closed frame that has no part in the app's sign-in, and the prepared file carries rules
-(`RULES`) that let it load nothing from anywhere. The server hands it out as plain text, so that its address opened by itself runs nothing.
+IT IS NOT OUR CODE. The page shows it in a closed frame that has no part in the app's sign-in; the prepared file carries rules (`RULES`)
+that let it load nothing from anywhere, and the app's own page (`frontend/index.html`, frame-src) lets no frame go to another address. The server hands it out as plain text, so that its address opened by itself runs nothing.
 
 WHO MAY OPEN IT: administrators, and the people an administrator ticked (`project_view_people`). To anybody else it does not exist.
 It is a concept picture: the page says so beside it. Read only: no model, no network. The way-back switch: PROJECT_3D_VIEW_ENABLED.

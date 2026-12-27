@@ -28,7 +28,8 @@ NO_FILM = 'src="data:video/mp4;base64,AAAA"'
 _FILM = re.compile(r'src="data:video/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]*"')
 _FILM_WORDS = re.compile(r"<p><b>Film</b>.*?</p>", re.S)
 _DOCTYPE = re.compile(r"\s*<!doctype html[^>]*>", re.I)
-_HEAD = re.compile(r"<head[^>]*>", re.I)
+#: A way out that the rules of a page do not cover; no visual needs it.
+_CALLS = re.compile(r"RTCPeerConnection|RTCDataChannel", re.I)
 HIDDEN = ("#vFilm", "#movieHome", "#fallbackFilm", '#modes button[data-i="1"]', "#play", "#vMax", "#full", "#download", ".localTime")
 
 
@@ -37,12 +38,15 @@ class NotAVisual(ValueError):
 
 
 def prepared(html: str) -> str:
-    if not _DOCTYPE.match(html) or not _HEAD.search(html):
+    if not _DOCTYPE.match(html):
         raise NotAVisual("this is not a whole web page")
+    if _CALLS.search(html):
+        raise NotAVisual("it can open a call to another computer")
     body = _FILM_WORDS.sub("", _FILM.sub(NO_FILM, _DOCTYPE.sub("", html, count=1)))
     added = f'<meta http-equiv="Content-Security-Policy" content="{RULES}"><style>{",".join(HIDDEN)}{{display:none!important}}</style>'
-    # as the first thing in the head: rules that come later do not hold for what stands before them
-    return MARK.decode() + _HEAD.sub(lambda m: m[0] + added, body, count=1)
+    # before anything else, never at a "<head>" that is searched for (it can stand in a comment): the browser begins the head here by itself,
+    # and rules hold only for what stands after them
+    return MARK.decode() + added + body
 
 
 def put(source: Path, data_dir: Path) -> tuple[Path, int, int]:
