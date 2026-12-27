@@ -4,7 +4,7 @@ Invented papers only; no model.
   W1 a clause is cut from its heading to the next one that is no part of it, over a page's end, and the quoted words always stay in;
   W2 without a heading the lines around the words are given; words that are not there give nothing;
   W3 a bid answer that names a drawing the letter uses is found by the number, also broken over a line; a number many answers name is left out;
-  W4 a value the second letter adds is named when its page does not have it, or has it with a condition the letter leaves out; a right one is not;
+  W4 a value the second letter adds is named when its page does not have it, figure and unit or thing; so is one that lost the first letter's condition;
   W5 the second readers and the second writing get both, only from papers the person may open; no further session runs;
   W6 with the way-back switch off nothing changes."""
 
@@ -53,8 +53,8 @@ def test_w3_the_answers_that_name_a_paper():
     letter = "As sheet INV-01-FIRE-DWG-0007 shows, and INV-01-PIPE-LST-\n0002; the standard INV-A-100 stays."
     numbers = W.numbers_of(letter)
     assert numbers == ["INV-01-FIRE-DWG-0007", "INV-01-PIPE-LST-0002"]
-    answer = {"document_id": "j", "page_start": 3, "text": "41 Bidder: see INV-01-FIRE-\nDWG-0007. COMPANY: three of each type."}
-    many = [{"document_id": "j", "page_start": n, "text": f"{n} INV-01-PIPE-LST-0002"} for n in range(W.COMMON + 1)]
+    answer = {"document_id": "j", "page_start": 3, "page_end": 3, "text": "41 Bidder: see INV-01-FIRE-\nDWG-0007. COMPANY: three of each type."}
+    many = [{"document_id": "j", "page_start": n, "page_end": n, "text": f"{n} INV-01-PIPE-LST-0002"} for n in range(W.COMMON + 1)]
     assert W.answers_naming([answer, *many], numbers) == [answer]
     assert "three of each type" in W.laid([], [answer]) and W.laid([], []) == ""
 
@@ -62,19 +62,57 @@ def test_w3_the_answers_that_name_a_paper():
 def test_w3_what_was_given_before_is_not_given_twice_and_what_does_not_fit_is_said():
     clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
     assert W.laid([clause], [], W.laid([clause], [])) == ""
-    assert "more clauses are cited" in W.laid([{**clause, "text": "x" * (W.ALL_CHARS + 1)}], [])
+    assert "NOT GIVEN HERE" in W.laid([{**clause, "text": "x" * (W.ALL_CHARS + 1)}], [])
+    assert "Two coats" in W.laid([{**clause, "text": "x" * (W.ALL_CHARS + 1)}, clause], [])
 
 
 PAGE = "4.4 Cooler. The outlet is 55 \u00b0C in clean condition of the cooler. Two pumps stand by. The wall is 200 mm thick. The door is 9 m away where gas is stored."
 
 
 @pytest.mark.parametrize("sentence, note", [
-    ("The outlet is 55 \u00b0C or lower [S1].", W.CONDITION), ("The outlet is 55 \u00b0C with a clean cooler [S1].", None), ("The outlet is 45 \u00b0C [S1].", W.NOT_THERE),
+    ("The outlet is 55 \u00b0C or lower [S1].", None), ("The outlet is 45 \u00b0C [S1].", W.NOT_THERE),
     ("Two pumps stand by [S1].", None), ("Three pumps stand by [S1].", W.NOT_THERE), ("The wall is 200 mm thick [S1].", None), ("The wall is 200 mm thick.", W.NOT_THERE),
-    ("The door is 9 m away [S1].", W.CONDITION), ("Clause 7.9 on page 12 applies [S1].", None), ("The query says 77 bar.", None), ("The room is 30 m long [S9].", W.NOT_THERE)])  # fmt: skip
+    ("The door is 9 m away [S1].", None), ("Two detectors stand by [S1].", W.NOT_THERE), ("The new value is 5 mm [S1].", W.NOT_THERE), ("Clause 7.9 on page 12 applies [S1].", None), ("The query says 77 bar.", None), ("The room is 30 m long [S9].", W.NOT_THERE)])  # fmt: skip
 def test_w4_a_value_the_second_letter_adds(sentence, note):
-    found = W.added(["The wall stands. The old value is 5 bar [S1]."], ["The old value is 5 bar [S1].", sentence], "Is 77 bar right?", lambda n: PAGE if n == 1 else "")
-    assert ([] if note is None else [note.split("Value:")[0].split("The letter:")[0]]) == [f.split("Value:")[0].split("The letter:")[0] for f in found]
+    found = W.added(["The wall stands. The old value is 5 bar and 2 psig [S1]."], ["The old value is 5 bar [S1].", sentence], "Is 77 bar right?", lambda n: PAGE if n == 1 else "")
+    assert len(found) == (note is not None) and all("did not find on the page" in f for f in found)
+
+
+@pytest.mark.parametrize("after, lost", [(["The outlet is 55 \u00b0C [S1]."], True), (["The outlet is 55 \u00b0C [S1].", "This is for a clean cooler."], False),
+                                         (["The outlet is 55 \u00b0C when clean [S1]."], False), (["The outlet follows the sheet [S1]."], False)])  # fmt: skip
+def test_w4_a_value_that_lost_its_condition(after, lost):
+    found = W.added(["The outlet is 55 \u00b0C only in clean condition of the cooler [S1]."], after, "", lambda n: PAGE)
+    assert [("without the condition" in f) for f in found] == [True] * lost
+
+
+RECORD = [(7, "Bidder query COMPANY response\n981 First question?\nCOMPANY response: yes.\n982 May layout INV-01-FIRE-DWG-0007 keep"),
+          (8, "Bidder query COMPANY response\none detector of each type?\nCOMPANY response: no.\n3 detectors of each type.\n983 Next?\nCOMPANY response: 12\nyes.\n985 Last?\nCOMPANY response: no.")]  # fmt: skip
+
+
+def test_w3_an_entry_keeps_its_answer_over_the_page():
+    parts = W.split_entries(RECORD)
+    assert [p["text"].split()[0] for p in parts] == ["981", "982", "983", "985"]
+    assert (parts[1]["page_start"], parts[1]["page_end"]) == (7, 8) and "3 detectors of each type." in parts[1]["text"] and "Next?" not in parts[1]["text"]
+    assert len(W.split_entries([(1, "no number here"), (2, "nor here")])) == 2
+
+
+def test_w3_the_record_is_read_from_its_pages(library, monkeypatch):
+    monkeypatch.setattr("app.technical_query_bid_answers.records_of", lambda conn, contracts: {"spec": (("x",), {1})})
+    with db.connect() as conn:
+        found = W.bid_answers(conn, ["spec"])
+    assert found and all(e["document_id"] == "spec" and e["page_start"] == 1 for e in found)
+
+
+def test_w1_a_date_or_a_page_frame_is_no_heading():
+    pages = [(1, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\n4.2 Doors\nA door is of steel."), (2, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\nIt opens to the outside.\n4.3 Walls\nNone.")]
+    found = W.cut(pages, "It opens to the outside")
+    assert found["clause"] == "4.2" and found["text"].startswith("4.2 Doors") and "None." not in found["text"]
+
+
+def test_w5_the_places_of_the_points_come_first():
+    a, b, c = ({"document_id": d, "page": p} for d, p in (("a", 1), ("b", 5), ("b", 9)))
+    o = {"document_id": "b", "page": 8}
+    assert W.first_those_of([o], [a, b, c]) == [o, c, a, b]
 
 
 @pytest.fixture
@@ -104,7 +142,7 @@ def test_w5_a_paper_the_person_may_not_open_is_never_laid_out(library, whole):
 def test_w5_the_bid_answers_that_name_a_drawing_reach_the_sessions(library, whole, monkeypatch):
     entry = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "41 Bidder: INV-01-FIRE-DWG-0007? COMPANY: three detectors of each type."}
     other = {**entry, "document_id": "secret", "text": "42 INV-01-FIRE-DWG-0007 hidden answer"}
-    monkeypatch.setattr("app.technical_query_bid_answers.entries", lambda conn, contracts: [entry, other])
+    monkeypatch.setattr("app.technical_query_whole_clause.bid_answers", lambda conn, contracts: [entry, other])
     run = sessions(full(choice(), evaluation="Plan 53B is required [S1]. Drawing INV-01-FIRE-DWG-0007 shows it [S1]."), "[]")
     draft(*library, run)
     task = run.seen[1]["task"]
@@ -127,7 +165,7 @@ def test_w5_a_fault_costs_nothing(library, whole, monkeypatch):
 
 def test_w5_a_drawing_that_only_a_point_names_is_looked_for(library, whole, monkeypatch):
     entry = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "41 Bidder: INV-01-FIRE-DWG-0007? COMPANY: three detectors of each type."}
-    monkeypatch.setattr("app.technical_query_bid_answers.entries", lambda conn, contracts: [entry])
+    monkeypatch.setattr("app.technical_query_whole_clause.bid_answers", lambda conn, contracts: [entry])
     run = sessions(full(choice()), json.dumps([point(why="layout INV-01-FIRE-DWG-0007 shows the service is hazardous")]), full(choice()))
     draft(*library, run)
     assert "three detectors" not in run.seen[1]["task"] and "three detectors of each type" in run.seen[2]["task"]
@@ -135,7 +173,7 @@ def test_w5_a_drawing_that_only_a_point_names_is_looked_for(library, whole, monk
 
 def test_w2_a_place_that_could_not_be_cut_is_said():
     clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
-    assert "NOT CUT OUT" in W.laid([clause], [], "", [("c", 9)]) and "document_id c, page 9" in W.laid([clause], [], "", [("c", 9)])
+    assert "NOT GIVEN HERE" in W.laid([clause], [], "", [("c", 9)]) and "document_id c, page 9" in W.laid([clause], [], "", [("c", 9)])
 
 
 def test_w6_the_way_back(library, on):

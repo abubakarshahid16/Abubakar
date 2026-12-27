@@ -56,10 +56,10 @@ def record_pages(pages: list[tuple[int, str]], title: str) -> set[int]:
             and (is_record(title, text) or any(no + d in labelled for d in range(-NEAR, NEAR + 1) if d))}  # fmt: skip
 
 
-def entries(conn, contracts: list[str]) -> list[dict]:
-    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once."""
+def records_of(conn, contracts: list[str]) -> dict[str, tuple[tuple, set[int]]]:
+    """{document: (its stamp, its pages that belong to a record of clarifications)} of the contracts that hold one."""
     if not contracts:
-        return []
+        return {}
     marks = ",".join("?" for _ in contracts)
     titles = {r[0]: " ".join(str(x or "") for x in r[1:]) for r in conn.execute(
         f"SELECT d.id, d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
@@ -76,9 +76,16 @@ def entries(conn, contracts: list[str]) -> list[dict]:
             found = record_pages(pages, titles.get(doc, ""))
             _SEEN[base, doc] = (now, found)
         if found:
-            records[doc] = found
+            records[doc] = (now, found)
+    return records
+
+
+def entries(conn, contracts: list[str]) -> list[dict]:
+    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once."""
+    records = records_of(conn, contracts)
     if not records:
         return []
+    marks = ",".join("?" for _ in contracts)
     known: dict[str, dict] = {}
     for r in conn.execute(
         f"SELECT document_id, page_start, page_end, text FROM chunks WHERE retrievable IN (1, 2) AND document_id IN ({marks}) ORDER BY document_id, ordinal",
@@ -86,7 +93,7 @@ def entries(conn, contracts: list[str]) -> list[dict]:
     ):
         text = str(r[3] or "").strip()
         same = re.sub(r"\W+", "", text).casefold()
-        if not same or r[1] not in records.get(r[0], ()):
+        if not same or r[0] not in records or r[1] not in records[r[0]][1]:
             continue
         known.setdefault(same, {"document_id": r[0], "page_start": r[1], "page_end": r[2], "text": text})
     return list(known.values())

@@ -736,7 +736,6 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
     """The clauses the letter and the proven points cite, each whole, and the bid answers that name a paper the letter uses (`technical_query_whole_clause`).
     A help: "" when it is switched off or fails (logged by its class)."""
     from . import errors
-    from . import technical_query_bid_answers as B
     from .technical_query_contracts import contracts_in_use
 
     W = technical_query_whole_clause
@@ -744,7 +743,7 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
         return ""
     try:
         parts = parts_of(letter)
-        named = [*sources_of(parts["sources"]).values(), *(o for o in points if o["proven"])]
+        named = W.first_those_of([o for o in points if o["proven"]], list(sources_of(parts["sources"]).values()))
         ids = gate(frozenset(s["document_id"] for s in named) & may_open)
         with connect() as conn:
             clauses, uncut = W.whole_clauses(conn, named, ids)
@@ -752,15 +751,15 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
                 "SELECT d.filename, c.title, c.document_number FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?", (d,))), *(s.get("paper") or "" for s in named), *(str(o.get(k) or "") for o in points for k in ("question", "letter", "better", "why", "quote"))])
             numbers = W.numbers_of(used)
             contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open)) if numbers else []
-            answers = W.answers_naming(B.entries(conn, contracts), numbers) if contracts else []
+            answers = W.answers_naming(W.bid_answers(conn, contracts), numbers) if contracts else []
         given = gate(frozenset(e["document_id"] for e in answers) & may_open) if answers else frozenset()
-        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut)
+        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut, W.WRITER_CHARS if points else W.ALL_CHARS)
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before
         return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
 
 
 def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: frozenset[str]) -> list[str]:
-    """What the second writing brought in and its page does not carry, or carries only with a condition."""
+    """What the second writing brought in and its page does not carry, and what it left standing without its condition."""
     from . import errors
     from .technical_query_unsupported import sentences
 
