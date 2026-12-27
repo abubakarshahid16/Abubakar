@@ -761,3 +761,26 @@ def test_s26_a_hazard_never_gets_the_easier_reading_this_way(library, on):
         run = sessions(full(first), json.dumps(points), full({**first, "used": 2}, evaluation="Plan 11 is accepted [S1]."))
         made = draft(*library, run)
         assert "Plan 53B is required" in made["result"]["answer"] and "Plan 11 is accepted" not in made["result"]["answer"] and held(made)
+
+
+def test_s26_what_falls_together_with_an_eased_requirement_is_shown_and_holds(library, on):
+    gas = "Hydrogen sulphide can be released, so the pump room has gas detection at its air inlet [S1]."
+    for part in ("evaluation", "order"):
+        first = full(choice(), evaluation=f"Plan 53B is required [S1]. {gas}") if part == "evaluation" else full(choice()).replace("\n\nNotes for", f"\n- {gas}\n\nNotes for", 1)
+        run = sessions(first, json.dumps([point(**TOO_MUCH)]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
+        made = draft(*library, run)
+        assert gas in first
+        assert any(R.EASED_AWAY in x and "gas detection" in x for x in notes_of(made)) and held(made), part
+
+
+def test_s26_the_words_that_went_are_found_anywhere_in_the_letter():
+    one = "Company evaluation\nThe room stands 15 m away and has H2S detection [S1].\n\nResolution / instruction\nThe CONTRACTOR shall move it [S1].\n\nSources\n[]"
+    assert D._no_longer(one, one) == []
+    assert D._no_longer(one, one.replace("stands 15 m away and has H2S detection", "has H2S detection as before")) and "15 m" in D._no_longer(one, one.replace("15 m", "10 m"))[0]
+    assert "H2S detection" in D._no_longer(one, one.replace(" and has H2S detection", ""))[0]
+
+
+def test_s25_a_reading_that_failed_holds_beside_the_chooser_too(library, both, monkeypatch):
+    monkeypatch.setattr(D, "_chosen", lambda *a, **kw: ({"hold": [], "beside": [], "left": [], "decided": frozenset(), "sources": {}, "back": [], "kept": [], "changed": []}, 1.0))
+    made = draft(*library, two(full(choice()), None, "[]"))
+    assert held(made) and any(R.HALF_READ in x for x in notes_of(made))

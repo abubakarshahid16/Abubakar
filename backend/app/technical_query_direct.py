@@ -603,7 +603,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
     told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
-    lines = [*(line for o, line in told if not R.advice_only(o)), *found, *([R.NOT_READ] if read is None else [R.HALF_READ] if None in reads else []), *([R.CUT.format(n=cut)] if cut else [])]
+    unread = [R.NOT_READ] if read is None else [R.HALF_READ] if None in reads else []
+    lines = [*(line for o, line in told if not R.advice_only(o)), *found, *unread, *([R.CUT.format(n=cut)] if cut else [])]
     beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked))
@@ -613,7 +614,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         rest = [points[n] for n in chosen["left"]]
         told = [t for n, t in enumerate(told) if n in chosen["left"]]
         list_faults = _undecided(found, decisions, chosen["decided"])
-        lines = [*chosen["hold"], *(line for o, line in told if not R.advice_only(o)), *list_faults, *([R.CUT.format(n=cut)] if cut else [])]
+        lines = [*chosen["hold"], *(line for o, line in told if not R.advice_only(o)), *list_faults, *unread, *([R.CUT.format(n=cut)] if cut else [])]
         beside = [*(f"- {x}" for x in chosen["beside"]), *(R.advice(line) for o, line in told if R.advice_only(o))]
         sources |= chosen["sources"]
         named |= frozenset(s["document_id"] for s in chosen["sources"].values()) & other.ids
@@ -648,7 +649,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     whole_lines = R.joined([(o, line) for o, line in told if line in lines], told_now, _BRACKET.sub(" ", "\n".join([*parts["evaluation"], *parts["resolution"]])))
     told_now = list(told_now.values())
     beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
-    still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
+    still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(_no_longer(letter.text, text) if any(b.endswith(R.EASES) for b in back) else []), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
              *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
@@ -723,6 +724,23 @@ def _gone(first: str, second: str) -> list[str]:
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
     # the numbers of the first letter's sources name other pages now
     return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
+
+
+def _no_longer(first: str, second: str) -> list[str]:
+    """After a point that asked less was followed: each sentence of the first letter with a word or figure that the whole second letter does not have.
+    A hazard can share its sentence with the requirement that fell (review of 27 Dec 2026), so what went with it is shown to the engineer."""
+    from .technical_query_unsupported import sentences
+
+    def words(x: str) -> set[str]:
+        return set(re.findall(r"[a-z]{4,}|[a-z]*\d[a-z\d]*(?:\.\d+)?", re.sub(r"\[[^\[\]]{0,60}\]", " ", x).casefold()))
+
+    try:
+        before, after = (plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]])) for parts in (parts_of(first), parts_of(second)))
+    except NotWritten:
+        return []
+    now = words(after)
+    said = [before[a:b].strip() for a, b in sentences(before)]
+    return [technical_query_second_reader.EASED_AWAY + " ".join(re.sub(r"\[[^\[\]]{0,60}\]|[\"\u201c\u201d]", "", x).split()) for x in said if words(x) - now]
 
 
 def _weaker(first: str, second: str) -> bool:
