@@ -603,9 +603,8 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
     told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
-    lines = [*(line for o, line in told if not R.advice_only(o)), *found, *([R.NOT_READ] if read is None else []), *([R.CUT.format(n=cut)] if cut else [])]
-    half = [f"- {R.HALF_READ}"] if read is not None and None in reads else []
-    beside = [*half, *(R.advice(line) for o, line in told if R.advice_only(o))]
+    lines = [*(line for o, line in told if not R.advice_only(o)), *found, *([R.NOT_READ] if read is None else [R.HALF_READ] if None in reads else []), *([R.CUT.format(n=cut)] if cut else [])]
+    beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked))
     chosen, seconds = _chosen(plain, decisions, points, [t for _o, t in told], other, proven, run=run, stop=stop, heard=heard) if read is not None and plain else (None, 0.0)
@@ -615,7 +614,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         told = [t for n, t in enumerate(told) if n in chosen["left"]]
         list_faults = _undecided(found, decisions, chosen["decided"])
         lines = [*chosen["hold"], *(line for o, line in told if not R.advice_only(o)), *list_faults, *([R.CUT.format(n=cut)] if cut else [])]
-        beside = [*half, *(f"- {x}" for x in chosen["beside"]), *(R.advice(line) for o, line in told if R.advice_only(o))]
+        beside = [*(f"- {x}" for x in chosen["beside"]), *(R.advice(line) for o, line in told if R.advice_only(o))]
         sources |= chosen["sources"]
         named |= frozenset(s["document_id"] for s in chosen["sources"].values()) & other.ids
     mend = [*R.to_mend(decisions), *left_out(decisions)]

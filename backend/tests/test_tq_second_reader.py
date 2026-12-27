@@ -691,6 +691,7 @@ def test_s25_one_reading_that_fails_is_said_and_costs_the_other_nothing(library,
         run = two(full(choice()), one, other, full(choice()))
         made = draft(*library, run)
         assert len(run.seen) == 4 and any(R.HALF_READ in x for x in notes_of(made)) and not any("did not finish. Compare" in x for x in notes_of(made))
+        assert held(draft(*library, two(full(choice()), *(("[]", bad) if other is bad else (bad, "[]")))))  # nobody knows what it had found
     made = draft(*library, two(full(choice()), bad, bad))
     assert "did not finish. Compare" in notes_of(made)[0] and held(made) and "Plan 53B" in made["result"]["answer"]
 

@@ -81,7 +81,7 @@ YOUR REPLY:
 {reply}"""
 
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
-HALF_READ = "one of the two second readings of the decisions did not finish; the other one did."
+HALF_READ = "one of the two second readings of the decisions did not finish; the other one did. Compare the decision with its page before you approve, or ask for the reply again."
 NOT_READ = "the second reading of the decisions did not finish. Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
 NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
