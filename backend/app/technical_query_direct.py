@@ -602,7 +602,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     after, text = R.split(new.text)
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
-    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or R.first_stays(decisions, after, points, done):
+    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or R.first_stays(decisions, after, points):
         return letter, [*R.notes([*lines, *(c["line"] for c in (chosen["changed"] if chosen else [])), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
@@ -694,7 +694,7 @@ def _gone(first: str, second: str) -> list[str]:
         orders = ""
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
     # the numbers of the first letter's sources name other pages now
-    return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + _MARK.sub("", said) for said in lost)]
+    return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
 
 
 def _written_whole(letter: str, first: str) -> bool:

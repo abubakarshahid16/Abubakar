@@ -41,8 +41,8 @@ You have about three minutes. Your last message is only a JSON list with one ent
 CHOSEN = "a fresh AI reader, who was not told which answer the letter uses, decided this question from the clause. Question: {question}. The first letter: {mine}. Decided: {theirs}. Ground: {why}."
 DECIDED = " A fresh AI reader read the page so: {why}."
 OPEN = "no page settles this question for certain. Question: {question}. The letter: {mine}. Also possible: {others}. {why}"
-SPLIT = "Two fresh AI readers, who did not know of each other, did not come to the same answer"
-LESS_SAFE = " It asks less on a matter of safety, so the letter was not changed for it."
+SPLIT = "One fresh AI reader picked an answer that asks less, and a second one, who did not know of the first, did not confirm it"
+LESS_SAFE = " It asks less on a matter of safety, so this answer was not sent to the writer."
 AGREED = "a fresh AI reader, who was not told which answer the letter uses, came to the same one. Question: {question}. The letter: {mine}. Ground: {why}."
 #: In the task of the second writing, after the points.
 KEEP = "SETTLED BY A PAGE, LEAVE THEM AS THEY ARE in the letter and in the list, also when another point changes something beside them (a hazard or a safety condition that a point names is still added, or made stricter):\n{lines}"
@@ -195,7 +195,8 @@ def settled(asked: list[dict[str, Any]], picks: dict[str, dict[str, Any]], point
                 out["hold" if unsafe else "beside"] += [line, *(told[n] for n in c["points"])]
             continue
         line = CHOSEN.format(question=question, mine=mine["says"], theirs=option["says"], why=why)
-        if unsafe and option["rank"] < mine["rank"]:  # never on safety: a person decides
+        safety = unsafe or any(o["effect"] == "unsafe" and (not o["decision"] or R._names(o, c["decision"])) for o in points)
+        if safety and option["rank"] < mine["rank"]:  # never on safety: a person decides
             out["hold"] += [line + LESS_SAFE, *(told[n] for n in c["points"])]
             out["decided"] -= {c["decision"]}
             continue

@@ -79,7 +79,7 @@ NOT_COMPARED = ("the letter was written a second time, and the app could not com
                 "and its page.")
 UNSOURCED = "this sentence of the letter gives COMPANY's position and names no source. Give it the source of the page that carries it; where no page does, take it out and say in a note what COMPANY has to settle. A hazard or a safety condition stays, with its page if one is found; for cost or time write that this reply does not decide it. Sentence: "
 REMOVED = "this sentence of the first letter gave COMPANY's position without a source, and the second letter no longer has it. See whether the letter still says what is needed. Sentence: "
-LEFT = "this order of the first letter names a page, and the second letter no longer has it. See whether the contractor still needs it. Sentence: "
+LEFT = "this order of the first letter names a page and was not found again in the second letter. See whether the contractor still needs it. Sentence: "
 CHANGED = "the second letter answers this question otherwise or in other words than the first one. Read the page before you approve. Question: {question}. Before: {mine}. Now: {now}.{more}"
 NEW = "the second letter decides a question that the list of the first one does not show. Read the page before you approve. Question: {question}. Answer: {now}.{more}"
 SAFETY, LESS = " It is a matter of safety.", " It asks less of the contractor."
@@ -392,8 +392,8 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
     return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1])))
 
 
-def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]) -> bool:
-    """The second letter asks less on a matter of safety and no clause was shown for it (`decided`), or its list is unreadable and the first one
+def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]]) -> bool:
+    """The second letter asks less on a matter of safety, whoever decided it, or its list is unreadable and the first one
     had an easier answer to a hazard: the first letter stays."""
     def safety(d: dict[str, Any]) -> bool:
         return _hazard(d) or _key(d) in marked or any(o["effect"] == "unsafe" and (not o["decision"] or _names(o, _key(d))) for o in points)
@@ -407,9 +407,9 @@ def first_stays(before: list | None, after: list | None, points: list[dict[str, 
 
     def new_and_less(d: dict[str, Any]) -> bool:  # a new answer that the second list itself calls easier
         mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
-        return bool(theirs) and _key(d) not in decided and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
+        return bool(theirs) and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
 
-    return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, decided)) or any(safety(d) and new_and_less(d) for d in before)
+    return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
 
 
 def notes(lines: list[str], again: bool = False) -> list[str]:

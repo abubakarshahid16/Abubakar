@@ -117,7 +117,7 @@ def test_t3_each_point_on_one_decision_is_a_question_and_a_safety_point_never_va
     gas = point(better="a gas detector with an alarm at the skid", decision="D1")
     _points, asked, out = rounds([choice(readings=READINGS)], [gas, LESS], ["Plan 11", "gas detector"])
     assert len([c for c in asked if c["points"]]) == 2 and any("gas detector" in x for x in out["hold"])
-    assert not out["back"] and not out["changed"] and any("Decided: Plan 11" in x for x in out["hold"]) and "d1" not in out["decided"]  # two answers for one decision: none goes back
+    assert [c["theirs"]["says"] for c in out["changed"]] == ["a gas detector with an alarm at the skid"] and any("Decided: Plan 11" in x and C.LESS_SAFE in x for x in out["hold"])
 
 
 @pytest.mark.parametrize("one, two", [("a clearance of 3 m from the grade", "a clearance of 2 m from the grade"), ("a vent is required on the skid", "a vent is not required on the skid"),
@@ -251,10 +251,10 @@ DETECTOR = [{"says": "one gas detector", "asks": "more"}, {"says": "no detector"
 def test_t6_a_safer_second_letter_is_used_and_a_new_easier_one_is_not():
     before, stays = [choice(asked="hazard", readings=DETECTOR)], C.R.first_stays
     three = {"says": "three detectors with voting and a trip", "asks": "more"}
-    assert not stays(before, [choice(asked="hazard", readings=[three])], [], frozenset())
-    assert stays(before, [choice(asked="hazard", readings=[{"says": "a fence only", "asks": "less"}])], [], frozenset())
-    assert stays(before, None, [], frozenset()) and not stays([choice()], None, [], frozenset())
-    assert not stays(before, [choice(asked="hazard", readings=DETECTOR, used=2)], [], frozenset({"d1"}))  # a clause decided it: said by name
+    assert not stays(before, [choice(asked="hazard", readings=[three])], [])
+    assert stays(before, [choice(asked="hazard", readings=[{"says": "a fence only", "asks": "less"}])], [])
+    assert stays(before, None, []) and not stays([choice()], None, [])
+    assert stays(before, [choice(asked="hazard", readings=DETECTOR, used=2)], []) and stays([choice()], [choice(asked="hazard", used=2)], [])
 
 
 def test_t6_every_question_answered_otherwise_is_named():
@@ -327,7 +327,7 @@ def test_t8_two_decisions_in_the_same_words_stay_two():
     one = choice(id="D1", question="Is the deviation accepted?", asked="hazard", readings=[{"says": "a trip", "asks": "more"}, {"says": "a fence only", "asks": "less"}])
     two = {**one, "id": "D2"}
     turned = [one, {**two, "used": 2}]
-    assert C.R.first_stays([one, two], turned, [], frozenset()) and list(C.R.changes([one, two], turned, {})) == ["d2"]
+    assert C.R.first_stays([one, two], turned, []) and list(C.R.changes([one, two], turned, {})) == ["d2"]
     other = {**two, "readings": [{"says": "no", "asks": "same"}]}
     assert C.R.changes([one, other], [one, other], {}) == {}
 
@@ -361,7 +361,7 @@ def test_t9_what_gives_way_needs_two_sessions_and_never_on_safety(library, on):
         assert any(C.SPLIT in x for x in notes_of(made)) is (says == ["Plan 11", "Plan 53B"])
     seen, letters = [], [full(choice(readings=READINGS, asked="hazard")), turned[1]]
     made = draft(*library, session(["Plan 11", "Plan 11"]))
-    assert len(letters) == 1 and any("the letter was not changed for it" in x for x in notes_of(made))
+    assert len(letters) == 1 and any("was not sent to the writer" in x for x in notes_of(made))
 
 
 def test_t9_a_letter_that_already_asks_less_is_confirmed_by_two():
@@ -377,3 +377,19 @@ def test_t9_a_letter_that_already_asks_less_is_confirmed_by_two():
 def test_t9_an_id_given_to_another_question_is_not_followed():
     drain = choice(id="D1", question="Is a drain needed at the skid?", readings=[{"says": "It is required", "asks": "more"}])
     assert not C.followed([{"decision": "d1", "question": "Which way does the tank breathe?", "theirs": {"says": "It is required"}}], [drain])
+
+
+def test_t10_an_easier_answer_never_wins_beside_an_unsafe_point():
+    for named in ("D1", ""):
+        raw = [point(better="a gas detector within the clearance", decision=named, effect="unsafe"), {**LESS, "better": "a clearance of 2 m"}]
+        points = C.R.objections(json.dumps(raw), lambda *a: True)[0]
+        asked = C.choices([choice(readings=CLEARANCE)], points)
+        picks = C.picked(json.dumps([pick("2 m", c) for c in asked if any("2 m" in o["says"] for o in c["options"])]), asked, lambda *a: True)
+        out = C.settled(asked, picks, points, ["the unsafe point", "the other point"])
+        assert not out["changed"] and not out["back"] and "d1" not in out["decided"] and any(C.LESS_SAFE in x for x in out["hold"])
+
+
+def test_t10_two_answers_for_one_decision_go_nowhere():
+    raw = [{**LESS, "effect": "wrong", "asks": "more", "better": x} for x in ("a clearance of 4 m", "a clearance of 5 m")]
+    _points, _asked, out = rounds([choice(readings=CLEARANCE)], raw, ["4 m", "5 m", "2 m"])
+    assert not [c for c in out["changed"] if c["decision"]] and not out["back"] and len(out["hold"]) >= 2 and "d1" not in out["decided"]
