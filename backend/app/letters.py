@@ -455,6 +455,10 @@ def _told(conn, log: dict[str, dict]) -> set[str]:
     return {x for x in told if _of_the_project(x)}
 
 
+#: A file of more pages holds more than the letter.
+BUNDLE = 10
+
+
 def _read_all(conn, scope: access.AccessScope):
     """Everything the project holds, whoever asks: where a letter stands is one truth for all. Beside it, which letters the caller may see
     (`seen`), and which files. Only `overview` turns this into what is shown."""
@@ -465,17 +469,21 @@ def _read_all(conn, scope: access.AccessScope):
     rows = [
         (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
         for r in conn.execute(
-            "SELECT document_id, letter, is_letter, facts, reader FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
+            "SELECT f.document_id, f.letter, f.is_letter, f.facts, f.reader, d.page_count, d.filename FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter IS NOT NULL ORDER BY f.read_at, f.document_id"
         )
         if _of_the_project(r["letter"])
     ]
     log = _log_lines(conn)
     told = _told(conn, log)
     series = {_parts(x)[0] for x in told}
-    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
-    for r, mine in sorted(
-        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))
-    ):
+    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end. A paper that surely
+    # is a letter stands before one that only has the number and a subject; of these the PDF, for the Word file is not the signed one; then
+    # one that is not a thick bundle: an invoice or another firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
+    def front(x) -> tuple:
+        r, mine = x
+        return not mine, scope.may_read(r["document_id"]), bool(r["is_letter"]), (r["filename"] or "").lower().endswith(".pdf"), 0 < (r["page_count"] or 0) <= BUNDLE
+
+    for r, mine in sorted(rows, key=front):
         x = r["letter"]
         reads = r["is_letter"] or (r["facts"] and _parts(x)[0] in series)
         if mine:
@@ -490,7 +498,8 @@ def _read_all(conn, scope: access.AccessScope):
             and _same(files[x]["subject"]) != _same(facts["subject"])
         ):
             twice.add(x)
-        files.setdefault(x, facts | {"read_from": r["document_id"]})
+        if mine or x not in opened:  # its subject and dates come from the paper that stands in front
+            files[x] = facts | {"read_from": r["document_id"]}
     held = {r["letter"] for r, _ in rows}
     # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted
     read = {r["letter"] for r, _ in rows if r["reader"]}

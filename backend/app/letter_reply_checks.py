@@ -177,13 +177,13 @@ def _whole(found: Any, listed: list[dict[str, str]]) -> bool:
 
 _WORDS = ("yes", "conditional", "no", "given", "elsewhere", "open")
 _FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
-_ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
-_NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b", re.IGNORECASE)
+_ATTACHED = re.compile(r"\b(?:attach(?:ed|es|ing|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
+_NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b(?!\.?\s*\d)", re.IGNORECASE)
 
 
 def names_attachment(text: str) -> bool:
     """The letter says that something came with it ("Attachments: none" says nothing)."""
-    return bool(_ATTACHED.search(_NOTHING.sub(" ", text)))
+    return bool(_ATTACHED.search(_NOTHING.sub(" ", re.sub(r"\s+", " ", text))))
 
 
 def _too_firm(listed: list[dict[str, str]]) -> list[str]:
@@ -308,8 +308,12 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
     if said.get("too_firm"):
         faults.append(f"The letter gives a firm answer, but a paper that could change it was not held. Read that paper first: {'; '.join(said['too_firm'])}")
+    missing = said.get("missing") or ""
     if said.get("alone") and (firm := [x["asked"] for x in said.get("answers", []) if _FIRM.match(x["answer"]) and x["asked"]]):
-        faults.append(f"The contractor's letter names an attachment that the app does not hold (its file has {said['alone']} page(s)). See whether this answer rests on it: {'; '.join(firm)}")
+        missing = missing or f"The contractor's letter names an attachment that the app does not hold (its file has {said['alone']} page(s))."
+        missing += f" See whether this answer rests on it: {'; '.join(firm)}"
+    if missing:
+        faults.append(missing)
     faults += said.get("second", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
