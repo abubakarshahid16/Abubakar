@@ -19,7 +19,7 @@ export interface Letter {
   /** The app's own reply or check: waiting, writing, failed, written, approved; for a letter of ours right, incomplete, wrong or unclear. Administrators only. */
   draft: string | null;
 }
-export interface LetterSource { n: number; document_id: string | null; name: string; page: number; clause: string; quote: string; found: "yes" | "picture" | "no"; clause_seen: boolean }
+export interface LetterSource { n: number; document_id: string | null; name: string; page: number; clause: string; quote: string; found: "yes" | "table" | "picture" | "no"; clause_seen: boolean }
 /** The letter the AI wrote, to be checked: with its source marks ([S1]) and what a person settles before it goes. */
 export interface LetterText {
   version: number; subject: string; references: string[]; letter: string; /** Of our own letter: Right, Incomplete or Wrong, with one sentence. */ result: "right" | "incomplete" | "wrong" | "unclear" | null; verdict: string | null; findings: string[];

@@ -231,7 +231,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
             pages[n] = D._page_text(conn, s["document_id"], s["page"] - 1, s["page"] + 1)  # its words may stand one page beside, as in `checked_source`
             got = D.checked_source(conn, {**s, "clause": _clause(s["clause"])}, reader)
             sources.append({"n": n, "document_id": s["document_id"], "name": s["paper"] or D._stored_name(conn, s["document_id"]) or "a paper held without a title", "page": got["page"], "clause": s["clause"],
-                            "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
+                            "quote": got["words"] or s["quote"], "found": "yes" if got["words"] else "table" if got["table"] else "picture" if got["seen"] else "no", "clause_seen": got["clause_seen"]})  # fmt: skip
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
@@ -307,6 +307,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The words behind {_which(gone)} were not found on the page named. Read the page before you rely on the sentence.")
     if seen := sorted(n for n in used if n in listed and listed[n]["found"] == "picture"):
         faults.append(f"The words behind {_which(seen)} were read from the picture of a page. Compare them.")
+    if cells := sorted(n for n in used if n in listed and listed[n]["found"] == "table"):
+        faults.append(f"The words behind {_which(cells)} stand in a table, whose cells the page's own text gives in another order. Compare them.")
     if unseen := sorted(n for n in used if n in listed and listed[n]["found"] == "yes" and not listed[n]["clause_seen"]):
         faults.append(f"The clause number of {_which(unseen)} was not seen on its page. Check it.")
     for clauses, marks in _clauses_and_marks(letter) if said.get("other_source") else []:  # after a person's change too: the sentence as it stands now
