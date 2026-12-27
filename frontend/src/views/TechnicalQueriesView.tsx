@@ -23,7 +23,7 @@ import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
 import { WhatNow, mailOf, withAnswer, PLACES } from "./TechnicalQueryAtAGlance";
-import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
+import { LetterWithEvidence, decideNotes } from "./TechnicalQueryLetter";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
@@ -906,7 +906,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
             onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
-            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
+            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: decideNotes(current.letter?.notes ?? []).decide.length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>
