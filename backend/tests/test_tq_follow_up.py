@@ -428,3 +428,14 @@ def test_a_thank_you_during_the_writing_leaves_no_warning(replied):
         _come(n, body)
         with connect() as conn:
             assert (F.KEPT in F.with_note(conn, read, [])) is warned
+
+
+@pytest.mark.parametrize("below, idle", [("", True), ("On Mon, 1 Dec 2026, Vendor wrote:<br>The pipe is 8 inch.", False), ("<table><tr><td>Pipe</td><td>8 inch</td></tr></table>", False),
+                                         ("Von: A<br>Gesendet: Montag<br>Betreff: Pipe<br>Take the bigger pipe.", False)])  # fmt: skip
+def test_what_stands_below_the_legal_notice_of_an_html_mail_is_read(below, idle):
+    from app.gmail_client import visible
+    from app.technical_query_mail import adds_nothing
+
+    body = visible("<div>Thank you.</div><div>Best regards,</div><div>Ali Person</div><div>This e-mail is confidential and intended only for the addressee.</div>"
+                   f"<div>Please notify the sender and delete it.</div><div>{below}</div>")  # fmt: skip
+    assert "\n\n" not in body and adds_nothing("RE: Pipe", body, [("Pipe", "Which pipe?")]) is idle

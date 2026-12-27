@@ -319,10 +319,6 @@ _REMINDER_WORDS = frozenset(
     "expect expected look looking forward attention action needful do revert back further delay".split()
 )
 _QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
-
-
-
-
 #: "Reminder 2", "2nd reminder" in a subject.
 _COUNTED = re.compile(r"\b(?:\d{1,2}(?:st|nd|rd|th)\s+)?reminder\b(?:\s*(?:no\.?\s*)?#?\d{1,2}\b)?", re.IGNORECASE)
 
@@ -401,9 +397,10 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
         if _words_of(text[head.end():]) not in [x for x in earlier if x]:
             return False
         text = text[: head.start()]
-    quoted = signed = notice = False
+    quoted = signed = False
     for line in text.splitlines():
-        notice = bool(line) and (notice or (signed and bool(_NOTICE.search(line))))  # the legal notice under the name, to its blank line
+        # a line of the legal notice under the name, by its own words: a mail read from its HTML has no blank line that would end the notice
+        notice = signed and not re.search(r"\d", line) and (_NOTICE.search(line) or _NOTICE_WORDS.search(line))
         if notice or not _words(line):
             continue
         if line.startswith(">"):
