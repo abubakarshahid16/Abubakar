@@ -235,8 +235,9 @@ def ours(text: str) -> bool:
 
 
 def may_be_company(line: str) -> bool:
-    """A line that may be COMPANY's: a title of its boxes, or a verdict."""
-    return any(ours(cell) for cell in line.split("|")) or ("?" not in line and bool(_VERDICT.search(line)))
+    """A line that may be COMPANY's or lead to its words: a title of its boxes, a verdict, "please find below the COMPANY response"."""
+    answer = re.search(r"\bcompany\b", line, re.IGNORECASE) and re.search(r"\b(?:response|reply|answer|decision|comments?|evaluation|resolution)\b", line, re.IGNORECASE)
+    return ("?" not in line and bool(answer or _VERDICT.search(line))) or any(ours(cell) for cell in line.split("|"))
 
 
 def _unmarked(pages: list[str]) -> list[str]:

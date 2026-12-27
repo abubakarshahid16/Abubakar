@@ -184,9 +184,10 @@ def test_a_word_crossed_out_beside_companys_answer_does_not_open_it(store, title
     assert "purple" not in written and "crossed out" in written and "Our bolts are M20." in written
 
 
-def test_a_form_title_that_begins_like_an_address_line_is_not_one():
-    same = "Please confirm the thickness of the invented lid is 50 mm as our drawing shows it."
-    html = f"<p>{same}</p><table><tr><td>To be completed by COMPANY:</td><td>Scrap it</td></tr></table>"
+@pytest.mark.parametrize("same", ["Please confirm the thickness of the invented lid is 50 mm as our drawing shows it.",
+                                  "Please find below the COMPANY response to our earlier invented query on the lid:"])  # fmt: skip
+def test_a_form_title_that_begins_like_an_address_line_is_not_one(same):
+    html = f"<p>{same}</p><table><tr><td>{'Lid' if 'COMPANY' in same else 'To be completed by COMPANY:'}</td><td>Scrap it</td></tr></table>"
     body = _read(_part("multipart/alternative", "", _part("text/plain", same), _part("text/html", html))).body
     assert "Scrap" not in body and "More stands" in body
 
