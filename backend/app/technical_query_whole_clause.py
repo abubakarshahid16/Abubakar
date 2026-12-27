@@ -351,56 +351,6 @@ def _lines(entries: list[dict[str, Any]], had: str, room: int) -> list[str]:
     return given
 
 
-# ---------------------------------------------------------------- what the decisions do not use
-
-#: A line of a clause that binds, limits or takes something out. Of 37 missed points (stored replies, 28 Dec 2026) 20 stood on a page the writer had open, 11 of them in
-#: the very clause the letter cites.
-_BINDS = re.compile(r"\b(?:shall|must|(?:is|are) to be|required?|requires|minimum|maximum|at least|at most|(?:less|more|greater|lower|higher) than|not exceed\w*|only|unless|except\w*|either|neither"
-                    r"|when|where|if|whichever|provided that|notes?|see|refer|in accordance with|approv\w+)\b", re.IGNORECASE)  # fmt: skip
-_TURNS = re.compile(r"\b(?:unless|except\w*|only|if|when|where|whichever|provided that|neither|not)\b", re.IGNORECASE)
-_NEW_LINE = re.compile(r"^(?:\(?[a-z]{1,3}[.)]|\(?\d{1,2}[.)]|\d{1,2}(?:\.\d{1,3}){1,6}\.?|[-\u2013\u2014\u2022*])\s", re.IGNORECASE)
-#: So much of a line's own words in the decisions: it is used. The most lines of clauses and of side papers that are asked about.
-USED, LINES, BESIDE = 0.6, 9, 3
-
-
-def lines_of(text: str) -> list[str]:
-    """The sentences and list items of a clause, however the page breaks its lines."""
-    parts: list[str] = []
-    for line in text.split("\n"):
-        if parts and not _NEW_LINE.match(line):
-            parts[-1] += f" {line}"
-        else:
-            parts.append(line)
-    return [x.strip() for p in parts for x in re.split(r"(?<=[.;])\s+(?=[A-Z(\u2022-])", p) if len(x.split()) >= 4]
-
-
-def unused(clauses: list[dict[str, Any]], said: str, asked: str, most: int = LINES) -> list[dict[str, Any]]:
-    """The lines of these clauses that bind and that `said` (the decisions) does not use, those that matter most to it first: a value it does not have, a condition or
-    exception, words of the request (`asked`)."""
-    from .technical_query_bid_answers import _words
-
-    known, about, values = set(_words(said)), set(_words(asked)), {k[0] for k in values_of(said)}
-    out = []
-    for n, c in enumerate(clauses):
-        for at, line in enumerate(lines_of(c["text"])):
-            words = set(_words(line))
-            if not words or not _BINDS.search(line):
-                continue
-            missing = {k[0] for k in values_of(line)} - values
-            share = len(words & known) / len(words)
-            if share >= USED and not missing:
-                continue
-            weight = 2 * bool(missing) + 1.5 * bool(_TURNS.search(line)) + 3 * len(words & about) / len(words) + share
-            out.append((-weight, n, at, {"document_id": c["document_id"], "page": c["page"], "clause": c["clause"], "line": line}))
-    return [x for *_place, x in sorted(out, key=lambda o: o[:3])[:most]]
-
-
-def beside(notes: list[dict[str, Any]], answers: list[dict[str, Any]], orders: list[str], opened: Iterable[tuple[str, int]] = (), most: int = BESIDE) -> list[dict[str, Any]]:
-    """The design notes and bid answers nearest the things the decisions order, without those whose page was open: side papers are missed most (28 Dec 2026)."""
-    had = set(opened)
-    return [e for e in nearest(notes, answers, orders) if not any((e["document_id"], p) in had for p in range(e["page_start"], e["page_end"] + 1))][:most]
-
-
 # ---------------------------------------------------------------- what the second writing added
 
 NOT_THERE = "the second writing added a value that the app did not find on the page its sentence names. Check it before you approve. Value: {values}. Sentence: {sentence}"
