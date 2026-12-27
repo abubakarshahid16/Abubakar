@@ -700,6 +700,8 @@ def _newest(conn, letter: str) -> dict[str, Any] | None:
     if not r:
         return None
     made = json.loads(r["made"])
+    if not r["approved_at"]:
+        made = letter_reply_checks.renewed(made)
     if "files" in made:  # counted at every look, never stored: a text does not know what comes after it
         later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"]]
         if later:

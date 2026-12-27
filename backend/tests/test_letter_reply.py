@@ -1362,6 +1362,23 @@ def test_a_permission_that_the_second_writing_adds_holds_the_approval(ai, second
         api.approve_draft(KEY, api.ApproveIn(version=text["version"]), ALL())
 
 
+def test_todays_checks_reach_a_reply_written_before_them_but_not_an_approved_one(ai):
+    ai[1][:] = [_said("CONTRACTOR sends them first (7.1.9). [S1]\n\nThe deviation is granted.", notes=["A manager has to approve the amount."])]
+    whole = _write()["text"]["faults"]
+
+    def store(faults, approved=None):
+        with db.connect() as conn:
+            conn.execute("UPDATE letter_replies SET made=json_set(made,'$.faults',json(?)), approved_at=?", (json.dumps(faults), approved))
+        return letter_reply.shown(_row_now())["text"]
+
+    text = store(["An older point."])  # as an older app stored it
+    assert text["faults"] == [*whole, "An older point."] and len(whole) == 2
+    with pytest.raises(letter_reply.NotNow, match="Settle"):
+        letter_reply.approve(_row_now(), text["version"], False, None)
+    assert store([f"{letter_reply_checks.NOTE_DECIDES}only this one", *whole])["faults"] == whole  # said once
+    assert store([], "2031-12-20T08:00:00Z")["faults"] == []
+
+
 @pytest.mark.parametrize(("held", "wrong"), [
     (["a | Pump curve 4711-22.pdf | 2 pages", "b | Data sheet of the pump.pdf | 1 pages"], 0),
     ([f"a | {MINE}00015 Attachment 1.pdf | 2 pages", "b | Attachment 2.pdf | 1 pages"], 0),
