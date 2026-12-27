@@ -2,7 +2,7 @@
  * THE SHARED KIT, fourth file: the parts of a manager's page (owner, 25 Dec 2026: the status board was "difficult for a manager"): how much
  * waits for us, what to decide, and one door to every list. A page gives the words and figures; nothing here knows a kind of work by name.
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { Fold } from "./Kit";
 import "./kitManager.css";
@@ -183,4 +183,19 @@ export function AboutOne({ children }: { children: ReactNode }) {
  *  opens no window and sends no form. Never add `allow-same-origin` here: with it the page could act as the person. */
 export function ClosedFrame({ title, page }: { title: string; page: string }) {
   return <iframe className="kit-closed-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} />;
+}
+/** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
+ *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
+export function Scene({ title, note, picture, action, testId }: { title: string; note: string; picture: string | null; action: ReactNode; testId?: string }) {
+  const id = useId();
+  return (
+    <section className="kit-scene" aria-labelledby={id} data-testid={testId}>
+      {picture ? <img className="kit-scene__picture" src={picture} alt="" /> : null}
+      <div className="kit-scene__words">
+        <h2 id={id}>{title}</h2>
+        <p>{note}</p>
+        {action}
+      </div>
+    </section>
+  );
 }
