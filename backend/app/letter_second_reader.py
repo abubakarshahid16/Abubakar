@@ -51,6 +51,10 @@ NOT_COMPARED = "The letter was written a second time, and the app could not comp
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
 _APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
+#: "Send the list of approved steel mills" asks for a paper. Only this plain wish, with these words alone, is left out: anything more in it is one for an approval.
+_ONLY_A_LIST = re.compile(
+    r"\W*(?:(?:please|send|provide|give|share|supply|issue|request for|us|a|the|copy of|latest|current|company's)\s+)*lists? of (?:the |all )?approved\s+"
+    r"(?:(?:steel|pipe|valve|cable|cement|local|equipment|material)\s+)?(?:mills?|vendors?|manufacturers?|suppliers?|laborator(?:y|ies)|subcontractors?|makers?)\W*", re.IGNORECASE)  # fmt: skip
 #: These only take something out of the letter: right or not, they give nothing away.
 _SAFE = ("gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
@@ -73,11 +77,15 @@ def back(points: list[dict[str, Any]], alone: str = "") -> list[dict[str, Any]]:
     return [o for o in points if o["effect"] in _SAFE or (o["proven"] and o["effect"] in _EFFECT and (o["effect"] != "too firm" or rests_on_it(o)))]
 
 
+def _wants_approval(asked: str) -> bool:
+    return bool(_APPROVAL.search(asked)) and not _ONLY_A_LIST.fullmatch(asked)
+
+
 def by_code(answers: list[dict[str, str]], alone: bool) -> list[dict[str, Any]]:
     """The approvals given beside an attachment that is not held: nobody read what is being approved (the same letter was let through in three of eight runs)."""
     return [{"question": a["asked"], "letter": a["answer"], "effect": "too firm", "code": True, "proven": False, "document_id": "", "page": None, "quote": "",
              "better": "COMPANY decides it after reading the attachment, unless a clause settles it whatever the attachment says",
-             "why": "the contractor's letter names an attachment and no file of it is held"} for a in answers if alone and _GO.match(a["answer"]) and _APPROVAL.search(a["asked"])]  # fmt: skip
+             "why": "the contractor's letter names an attachment and no file of it is held"} for a in answers if alone and _GO.match(a["answer"]) and _wants_approval(a["asked"])]  # fmt: skip
 
 
 def told(points: list[dict[str, Any]]) -> str:
