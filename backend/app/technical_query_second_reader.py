@@ -203,14 +203,14 @@ def _unasked(d: Any) -> bool:
     return isinstance(d, dict) and (d.get("asked") is False or _plain(d.get("asked")).lower() in ("no", "none", "not asked"))
 
 
-def cost_decisions(decisions: list | None) -> int:
-    """How many decisions of the list settle cost or time: those it marks, at least one when a question asks for it. Seen without the letter's
+def settles_cost(decisions: list | None) -> bool:
+    """A decision of the list settles cost or time: it says so, or says nothing of it and its question asks for one. Seen without the letter's
     words, which code never knows all."""
     from .technical_query_cost import asked_of
 
     listed = [d for d in decisions or [] if isinstance(d, dict)]
-    marked = sum(d.get("cost_or_time") is True or _plain(d.get("cost_or_time")).lower() in ("yes", "true") for d in listed)
-    return marked or int(any(asked_of(str(d.get("question") or "")) for d in listed))
+    said = [_plain(str(d.get("cost_or_time") if d.get("cost_or_time") is not None else "")).lower() for d in listed]
+    return any(x in ("yes", "true") or (not x and asked_of(str(d.get("question") or ""))) for x, d in zip(said, listed, strict=True))
 
 
 def _new_check(d: dict[str, Any]) -> bool:

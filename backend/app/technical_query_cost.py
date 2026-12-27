@@ -37,14 +37,14 @@ _POSITION = re.compile(
     r"|\bchange[ ](?:in|of)[ ](?:the[ ])?scope\b", re.IGNORECASE)  # fmt: skip
 #: The short lines of a reply ("Time: no added time, ..."), missed until 25 Dec 2026: "no more time", "nothing extra is due", "no extension".
 _SHORT = re.compile(r"\bwithout[ ](?:any[ ])?costs?[ ](?:and|or)[ ](?:schedule|time)\b|\bat[ ](?:the[ ])?(?:sole[ ]|own[ ])?(?:costs?|expense)[ ]of[ ](?:the[ ])?(?:contractor|company)\b|\b(?:no|nor[ ]any)[ ](?:\w+[ ])?time[ ](?:is|are|will[ ]be|shall[ ]be)[ ](?:added|given|granted|allowed|due|lost)\b"
-                    r"|\b(?:for|by)[ ](?:the[ ])?(?:contractor|company)[ ]to[ ](?:fund|pay|finance|bear(?![ ]\d))\b|\b(?:funded|financed|paid)[ ]by[ ](?:the[ ])?(?:contractor|company)\b|"
+                    r"|\b(?:for|by)[ ](?:the[ ])?(?:contractor|company)[ ]to[ ](?:fund|pay|finance|bear(?![ ]\d[\d.,]*[ ]?(?:[kmg]?n(?:/m\w*|m)?|k?g|t|tons?|tonnes?|m?bar\w*|[kmg]?pa|psi\w*|m\w{0,2}|\u00b0\w?)\b))\b|\b(?:funded|financed|paid)[ ]by[ ](?:the[ ])?(?:contractor|company)\b|"
                     r"\b(?:no|without|nor|any|gives?|allows?|grants?)\b[^.;]{0,20}\b(?:(?:added|additional|extra|further)[ ]time\b|more[ ]time\b(?![ ](?:to|than|for)\b))|\badds?[ ]no[ ](?:costs?|time)\b"
                     r"|\bno[ ]extensions?\b(?=\W*$|[ ]of[ ](?:the[ ])?(?:\w+[ ]){0,3}(?:time|dates?|schedule|completion)\b|[ ](?:is|are|will[ ]be)[ ](?:due|given|granted|allowed)\b|[,;:])"
                     r"|\bnothing[ ](?:extra|additional|more|further)\b[^.;]{0,30}\b(?:due|paid|payable|owed)\b", re.IGNORECASE)  # fmt: skip
 #: ... and the ones the independent check of 28 Dec 2026 found.
-_MORE = re.compile(r"\bpart[ ]of[ ](?:the[ ])?lump[ -]?sum\b|\b(?:contractor|company)[ ](?:(?:shall|will|must)[ ])?(?:refunds?|reimburses?|compensates?|credits?|deducts?)\b"
-                   r"|\b(?:contractor|company)[ ](?:(?:is|will[ ]be|shall[ ]be)[ ](?:given|granted|allowed)|gets?|receives?|has|gives?|grants?|allows?)[ ](?:contractor[ ])?(?:(?:an?|one|two|three|four|five|six|\d{1,3})[ ])?(?:extra|additional|more|further)[ ](?:\w+[ ])?(?:days?|weeks?|months?|time|money)\b"
-                   r"|\bneither[ ](?:money|costs?|time)[ ]nor[ ](?:money|costs?|time)\b|\b(?:the[ ])?(?:bill|invoice|difference[ ]in[ ](?:price|cost)|(?:price|cost)[ ]difference)[ ](?:goes|falls|is)\b"
+_MORE = re.compile(r"\bpart[ ]of[ ](?:the[ ])?lump[ -]?sum\b|\b(?:contractor|company)[ ](?:(?:shall|will|must)[ ])?(?:refunds?|reimburses?|compensates?)\b|\b(?:contractor|company)[ ](?:(?:shall|will|must)[ ])?(?:credits?|deducts?)[ ][^.;]{0,30}\b(?:contractor|company|costs?|prices?|difference|amounts?|payments?|invoices?)\b"
+                   r"|\b(?:contractor|company)[ ](?:(?:is|will[ ]be|shall[ ]be)[ ](?:given|granted|allowed)|gets?|receives?|has|gives?|grants?|allows?)[ ](?:contractor[ ])?(?:(?:an?|one|two|three|four|five|six|\d{1,3})[ ])?(?:extra|additional|more|further)[ ](?:\w+[ ])?(?:days?|weeks?|months?|time|money)\b(?![ ]of[ ](?!time))"
+                   r"|\bneither[ ](?:money|costs?|time)[ ]nor[ ](?:money|costs?|time)\b|\b(?:the[ ])?(?:bill|invoice|difference[ ]in[ ](?:price|cost)|(?:price|cost)[ ]difference)[ ](?:goes|falls|is[ ](?:for|on|with|paid|borne|settled))\b"
                    r"|\b(?:takes?|taken)[ ]over[ ][^.;]{0,30}\b(?:costs?|prices?|expenses?)\b|\b(?:does|do|shall|will)[ ]not[ ]entitle\b|\b(?:not[ ])?entitled[ ]to[ ][^.;]{0,30}\b(?:costs?|time|payment|variations?|compensation|change[ ]orders?)\b"
                    r"|\bfrom[ ]its[ ]own[ ](?:budget|funds?|pocket)\b", re.IGNORECASE)  # fmt: skip
 #: A line that opens with the word itself ("Time impact: none"), where what follows gives or refuses something.
@@ -86,12 +86,6 @@ def asked_of(question: str) -> bool:
     """The question is one of cost or time for the contract ("Who bears the cost?", "Is extra time due?"), not of a schedule paper or a test's time."""
     bare = _NAMES.sub(" ", question)
     return bool(re.search(rf"\b(?:{_MONEY}|{_TIME})\b|\b(?:costs?|money)[ ](?:and|or)[ ]time\b|\b(?:extra|additional|added|more)[ ]time\b", bare, re.IGNORECASE))
-
-
-def of_both(segment: str) -> bool:
-    """The sentence speaks of cost and of time."""
-    bare = _NAMES.sub(" ", _CITED.sub(" ", segment))
-    return bool((_OF_MONEY.search(bare)) and (_OF_TIME.search(bare) or re.search(r"\btime\b", bare, re.IGNORECASE)))
 
 
 def leaves_open(segment: str) -> bool:

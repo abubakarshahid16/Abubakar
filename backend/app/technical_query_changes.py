@@ -18,7 +18,7 @@ You do NOT write the reply again. The program keeps your reply word for word and
 Your last message is one JSON object in exactly this form, nothing before it and nothing after it, whatever form was asked for above:
 
 {"changes": [{"point": 1, "old": "a sentence or line of the reply", "new": "what stands there now [S2]"}, {"point": 2, "after": "a sentence or line of the reply", "new": "a new sentence [S9]"}],
- "decisions": [{"point": 1, "id": "D1", "question": "...", "governs": "...", "readings": [...], "used": 1, "why": "...", "asked": "yes", "rests_on": "final", "again": ""}],
+ "decisions": [{"point": 1, "id": "D1", "question": "...", "governs": "...", "readings": [...], "used": 1, "why": "...", "asked": "yes", "cost_or_time": "no", "rests_on": "final", "again": ""}],
  "sources": [{"n": 9, "document_id": "...", "page": 12, "paper": "...", "clause": "7.1.9", "quote": "the exact words on that page"}],
  "kept": [{"point": 3, "why": "the page that settles it and what it says"}]}
 
@@ -76,8 +76,12 @@ def _place(text: str, words: Any) -> tuple[int, int] | None:
     tokens = words.split() if isinstance(words, str) else []
     if len(tokens) < 3:
         return None
-    found = list(re.finditer(r"(?<!\w)" + r"\s+".join(map(re.escape, tokens)) + r"(?!\w)", text))
+    found = list(re.finditer(r"(?<![\w.])" + r"\s+".join(map(re.escape, tokens)) + r"(?!\w)", text))
     return found[0].span() if len(found) == 1 else None
+
+
+#: The headings of the letter and its notes: a change never takes one away or brings one in.
+_HEAD = re.compile(r"[ \t#*_]*(?:company evaluation|resolution(?: / instruction)?[ \t*_:]*$|notes for\b)", re.IGNORECASE)
 
 
 def _edits(x: dict[str, Any], letter: str) -> tuple[int, int, str] | None:
@@ -86,7 +90,7 @@ def _edits(x: dict[str, Any], letter: str) -> tuple[int, int, str] | None:
     if not isinstance(new, str) or ("old" in x) == ("after" in x):
         return None
     at = _place(letter, x.get("old", x.get("after")))
-    if at is None or any(R._LETTER_HEAD.match(line) or R._SOURCES_HEAD.match(line) for line in new.split("\n")):
+    if at is None or any(_HEAD.match(line) or R._LETTER_HEAD.match(line) or R._SOURCES_HEAD.match(line) for line in [*new.split("\n"), *letter[letter.rfind("\n", 0, at[0]) + 1:at[1]].split("\n")]):
         return None
     new = new.strip()
     if "old" in x:
@@ -107,6 +111,8 @@ def _entry(x: dict[str, Any], before: list[dict[str, Any]]) -> dict[str, Any] | 
         mine, theirs = ([R._plain(r.get("says"), whole=True) if isinstance(r, dict) else "" for r in d["readings"]] for d in (old, new))
         if theirs[:len(mine)] != mine or [r.get("asks") for r in new["readings"][:len(mine)]] != [r.get("asks") for r in old["readings"]]:
             return None
+    if old is not None and "cost_or_time" in old:
+        new.setdefault("cost_or_time", old["cost_or_time"])
     return new
 
 
@@ -148,8 +154,12 @@ def put_in(first: str, given: str, points: list[str]) -> tuple[str, list[str], l
     for a, b, new in edits:
         if not new:  # a sentence taken out leaves no empty line, no lone dash and no double space
             start, stop = body.rfind("\n", 0, a) + 1, (body + "\n").index("\n", b)
-            line = f"{body[start:a].rstrip()} {body[b:stop].strip()}".strip()
-            a, b, new = start, stop + (not line.strip(" -*")), line if line.strip(" -*") else ""
+            line = f"{body[start:a].rstrip()} {body[b:stop].strip()}".rstrip()
+            if line.strip(" -*"):  # only what stands behind the words before it: the places of the earlier changes stay right
+                lead = len(body[start:a].rstrip())
+                a, b, new = start + lead, stop, line[lead:]
+            else:
+                a, b = start, stop + 1
         body = body[:a] + new + body[b:]
     now = list(decisions or [])
     for n, es in entries.items():

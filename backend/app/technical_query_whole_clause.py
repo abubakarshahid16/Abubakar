@@ -356,7 +356,7 @@ def _lines(entries: list[dict[str, Any]], had: str, room: int) -> list[str]:
 NOT_THERE = "the second writing added a value that the app did not find on the page its sentence names. Check it before you approve. Value: {values}. Sentence: {sentence}"
 _MARK = re.compile(r"\[[^\[\]]{0,80}\]")
 _UNITS = ((r"per ?cent", "%"), (r"deg(?:rees?)?", "\u00b0"), (r"milli(?=met)", "m"), (r"centi(?=met)", "c"), (r"kilo(?=met)", "k"), (r"met(?:er|re)s?", "m"), (r"\u00b2", "2"), (r"\u00b3", "3"),
-          (r"(?<=bar)[ag]|(?<=psi)[agd]|(?<=pa)[ag]", ""), (r"inch(?:es)?", "in"), (r"feet", "ft"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
+          (r"(?<=bar)[ag]|(?<=psi)[agd]|(?<=pa)[ag]", ""), (r"inch(?:es)?", "in"), (r"feet", "ft"), (r"tonn?es?|tons?", "t"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
 
 
 #: {a unit: (its size in the base unit, the base unit)}

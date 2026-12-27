@@ -224,7 +224,7 @@ def left_drafting(only: str | None = None) -> int:
             f"AND COALESCE(q.draft_note,'')<>? AND NOT EXISTS (SELECT 1 FROM {technical_query_jobs.TABLE} j WHERE j.query_id=q.id AND j.state IN ('queued','running'))",
             (WAITING_NOTE,)).fetchall()  # fmt: skip
         for row in rows:
-            if only is not None and row["id"] != only:
+            if (only is not None and row["id"] != only) or technical_query_jobs.is_drafting(row["id"]):  # a person's press writes the next reply just now
                 continue
             if (row["answered"] or "") != technical_query_auto.working(dict(row))[0]:
                 continue

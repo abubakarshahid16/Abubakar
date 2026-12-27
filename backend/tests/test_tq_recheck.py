@@ -11,6 +11,7 @@ from app import db, library_reader
 from app import technical_query_auto
 from app import technical_query_cost as C
 from app import technical_query_direct as D
+from app import technical_query_second_reader as R
 from tests.test_tq_direct import _doc, said
 from tests.test_tq_g_feature_off import storage  # noqa: F401
 from tests.test_wp009_tq_agent import library  # noqa: F401
@@ -107,3 +108,44 @@ def test_s2_the_engineer_always_sees_that_a_held_paper_was_not_read(library, on)
         conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
     made = draft(*library, sessions(full(choice()), "[]"))
     assert any("held paper(s) could not be read or handed" in x for x in made["unresolved"])
+
+
+@pytest.mark.parametrize("text", ["The extra work is for CONTRACTOR to bear 50 % and for COMPANY to bear 50 % [S1].", "The rest is for COMPANY to bear 5,000 USD at most.", "The bill is for CONTRACTOR.", "COMPANY deducts the amount."])
+def test_t10_a_share_or_a_sum_is_a_position(text):
+    assert C.states(text)
+
+
+@pytest.mark.parametrize("text", ["The support is for CONTRACTOR to bear 20 kN.", "CONTRACTOR deducts the corrosion allowance of the vessel.", "CONTRACTOR shall credit the measured flow to train A.", "The bill is attached.", "COMPANY gives two more days of endurance test."])  # fmt: skip
+def test_t10_a_load_a_flow_and_a_test_are_none(text):
+    assert not C.states(text)
+
+
+@pytest.mark.parametrize("question", ["Who bears the cost?", "What nitrogen charge does the accumulator need?"])
+def test_t10_a_clear_no_of_the_list_wins_over_the_words_of_its_question(question):
+    entry = {**COST, "question": question}
+    assert R.settles_cost([entry]) and not R.settles_cost([{**entry, "cost_or_time": "no"}]) and R.settles_cost([{**entry, "cost_or_time": "yes"}])
+
+
+def test_s2_an_unread_paper_is_counted_and_never_named_in_a_stored_reply(library, on):
+    with db.connect() as conn:
+        name = conn.execute("SELECT filename FROM documents WHERE id = 'std'").fetchone()[0]
+        conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
+    for more in ("", " The value was not found in the contract."):
+        made = draft(*library, sessions(with_line(more), "[]"))
+        assert "held paper(s) could not be read" in json.dumps(made) and name.rsplit(".", 1)[0] not in json.dumps([made["result"], made["unresolved"]])
+
+
+def test_s1_a_figure_above_the_line_is_no_plain_figure_and_a_paper_number_keeps_its_dash(library):
+    _doc("dash", "INV-SPEC-300.pdf", "A flow of 10\u00b2 units. Pump P-\nA-100. The cross-\nsection is 5,000 mm wide.", role="CONTRACT_DOCUMENT")
+    found = [said(library_reader.Reader({"dash"}).call("find_words", {"words": w}))[:1] for w in ("102", "PA-100", "cross-section is 5000 mm")]
+    assert found == ["0", "0", "1"]
+
+
+@pytest.mark.parametrize(("cell", "quote"), [("6\u2033 drain valve of the pump", '6" drain valve of the pump'), ("6'' drain valve of the pump", '6" drain valve of the pump'), ('Status "Approved" for the invented pump', "Status Approved for the invented pump")])  # fmt: skip
+def test_a_table_quote_with_another_sign_for_the_inch_is_found(cell, quote):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[[cell]]]),))
+    assert D.in_table(conn, quote, "d", 1)

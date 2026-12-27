@@ -128,7 +128,7 @@ _CONTRADICT = re.compile(r"^- (?:\[S\d{1,3}\]|[^A-Za-z\n]|\b[a-z]\)|note\b){0,20
 _SETTLE = re.compile(r"^- (?:\[S\d{1,3}\]|[^A-Za-z\n]|\b[a-z]\)|note\b){0,20}decide\s+first\b[*_]{0,3}\s?[:.,-]?[*_]{0,3}\s*", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
-_SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
+_SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " ", "\u2032": "'", "\u2033": '"'})
 
 NOT_WRITTEN = "The Claude app did not finish this reply ({why}). Nothing was saved: ask for it again."
 PICTURE_NOTE = "Read from the picture of a page, to be compared by the engineer: {names}."
@@ -296,6 +296,8 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
 
 #: What must stand the same in a quote from a table: its words and numbers, and each sign that changes a value.
 _CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\"\'\u2032\u2033\u00b1\u2213\u2248~\u2260-\u226b\u2272\u2273\u2a7d\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
+#: A quotation mark that is no inch or foot: only behind a figure does it say something.
+_QUOTE_SIGN = re.compile(r"(?<!\d)[\"']|(?<=\d)[\"'](?=\w)")
 
 
 def _cells(value: Any) -> str:
@@ -310,7 +312,7 @@ def in_table(conn, quote: str, document_id: str, page: int) -> bool:
     if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
         return False
     with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
-        table, wanted = (" ".join(_CELL_WORDS.findall(x.translate(_SAME).casefold())) for x in (_cells(json.loads(row[0])), quote))
+        table, wanted = (" ".join(_CELL_WORDS.findall(_QUOTE_SIGN.sub(" ", x.translate(_SAME).replace("''", '"').casefold()))) for x in (_cells(json.loads(row[0])), quote))
         # a sign just outside the quote belongs to its value: "-29" cut out of "< -29"
         return len(wanted) >= 8 and bool(re.search(rf"(?:^|(?<=[\w%\u00b0] )){re.escape(wanted)}(?=$| [\w%\u00b0])", table))
     return False
@@ -446,10 +448,10 @@ BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS
 BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
 #: The letter says that something does not stand in the papers, though some of them were out of reach.
 _NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b|\b(?:not|never) find\b"
-                        r"|\bno (?:other |further |later )?(?:clauses?|provisions?|exemptions?|exceptions?|bid answers?)\b|\bnothing in (?:the|any|schedule|this standard)\b", re.IGNORECASE)  # fmt: skip
+                        r"|\bno (?:other |further |later )?(?:clauses?|provisions?|bid answers?)\b|\bnothing in (?:the|any|schedule|this standard)\b", re.IGNORECASE)  # fmt: skip
 #: ... and what a paper does not say. Counted over 199 stored letters (28 Dec 2026): the same words mostly speak of the letter or the query, so the paper has to be the one that says it.
 _SAYS_NOTHING = re.compile(r"\b(?:do|does) not (?:state|give|say|specify|require|ask|address|contain|cover|mention|define|set)\b|\b(?:is|are) not (?:held|available)\b|\b(?:has|have|gives?|contains?|sets?|states?) no\b", re.IGNORECASE)
-_SPEAKER = re.compile(r"\b(?:(?P<paper>documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|library|bid answers?|schedules?|annex(?:es)?|data ?sheets?|editions?|revisions?|notices?)"
+_SPEAKER = re.compile(r"\b(?:(?P<paper>documents?|papers?|contract|clauses?|standards?|specifications?|library|bid answers?|schedules?|annex(?:es)?|data ?sheets?|editions?|revisions?|notices?)"
                       r"|letters?|repl(?:y|ies)|answers?|quer(?:y|ies)|tqs?|cfcs?|requests?|forms?|contractors?|company|vendors?|suppliers?|it|this|that|which)\b", re.IGNORECASE)  # fmt: skip
 _PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?|letters?|notices?|repl(?:y|ies)|answers?|editions?|revisions?|cop(?:y|ies)|attachments?|registers?|lists?|tables?|quer(?:y|ies)|tqs?|cfcs?|held)\b", re.IGNORECASE)
 
@@ -464,31 +466,31 @@ def _not_found(text: str) -> bool:
     return False
 
 
-OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI{names}. Where one of them could hold it, look there before you approve."
+OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI. Where one of them could hold it, look there before you approve."
 
 
-#: The same without such a sentence: words never catch every way to say it (re-check of 28 Dec 2026), so the engineer sees it with every reply. It holds nothing.
-NOT_ALL_READ = "{n} held paper(s) could not be read or handed to the AI for this reply{names}. If the subject could stand in one of them, look there."
+#: The same without such a sentence: words never catch every way to say it (re-check of 28 Dec 2026), so the engineer sees it with every reply. It holds nothing. Counted, never
+#: named: whoever opens the reply later may not be allowed to know of the paper.
+NOT_ALL_READ = "{n} held paper(s) could not be read or handed to the AI for this reply. If the subject could stand in one of them, look there."
 #: The list of decisions settles cost or time, and code sees it in no sentence of the letter (re-check of 28 Dec 2026: words alone miss some).
 COST_UNSEEN = "the AI's list of decisions settles cost or time, and the app did not find the sentence of the letter that says so. Read the letter for cost and time before you approve."
 
 
-def _letter_part(answer: str) -> str:
-    """The letter itself, without the lists and the notes round it."""
+def _letter_part(answer: str, *more: str) -> str:
+    """The letter itself, without the lists and the notes round it, and what else is named ("notes")."""
     parts = parts_of(technical_query_second_reader.split(answer)[1])
-    return plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+    return plain_marks("\n".join(line for k in ("evaluation", "resolution", *more) for line in parts[k]))
 
 
 def _cost_unseen(decisions: list | None, letter: str) -> list[str]:
-    """`COST_UNSEEN` when the list settles cost or time and the letter has fewer sentences that say so, or leave it open, than the list has such decisions."""
+    """`COST_UNSEEN` when the list settles cost or time and no sentence of the letter is held for it or leaves it open."""
     from .technical_query_unsupported import sentences
 
-    if not (settled := technical_query_second_reader.cost_decisions(decisions)):
+    if not technical_query_second_reader.settles_cost(decisions):
         return []
     text = _letter_part(letter)
-    said = [x for a, b in sentences(text) if technical_query_cost.states(x := text[a:b]) or technical_query_cost.leaves_open(x)]
-    seen = len(said) + sum(technical_query_cost.of_both(x) for x in said)  # one sentence may settle cost and time
-    return [] if seen >= settled else [COST_UNSEEN]
+    seen = any(technical_query_cost.states(text[a:b]) or technical_query_cost.leaves_open(text[a:b]) for a, b in sentences(text))
+    return [] if seen else [COST_UNSEEN]
 
 
 def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
@@ -611,20 +613,21 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
     away = reader.unread | reader.withheld | gate.refused
-    gap = [OUT_OF_REACH.format(n=len(away), names=reader.unread_called())] if away and _not_found(_letter_part(answer.text)) else []
+    gap = [OUT_OF_REACH.format(n=len(away))] if away and _not_found(_letter_part(answer.text, "notes")) else []
     if (unseen := _cost_unseen(decided, answer.text)) and not any(COST_UNSEEN in x for x in first):
         first = [*technical_query_second_reader.notes(unseen), *first]
-    first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids)), *first]
+    notes_named: set[str] = set()
+    first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids, named=notes_named)), *first]
     first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *gap]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if away and not gap:
-        made["beside"].append(NOT_ALL_READ.format(n=len(away), names=reader.unread_called()))
+        made["beside"].append(NOT_ALL_READ.format(n=len(away)))
     if second and technical_query_sheet.enabled() and not sheet:
         made["beside"].append(technical_query_sheet.NOT_MADE)
     if sheet:  # its words may stand in a note: each paper of it is named, so an old reply is handed over only where all may be read
         made["named"] |= {e["document_id"] for e in [*sheet["rules"], *sheet["changes"]]} & reader.ids
         made["beside"] += [technical_query_sheet.HALF] if sheet["half"] else []
-    made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
+    made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too | notes_named}
     return {**made, "clauses": clauses, "named": made["named"] | behind | learned_from, "behind_replies": behind_replies}
 
 
@@ -904,7 +907,7 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
         return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
 
 
-def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str], orders: list[str] | None = None) -> list[str]:
+def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str], orders: list[str] | None = None, named: set[str] | None = None) -> list[str]:
     """A warning for each order that a design note seems to have taken out of the work (a stored letter ordered a deleted system, 28 Dec 2026). A help: [] when it fails."""
     from . import errors
     from .technical_query_contracts import contracts_in_use
@@ -918,6 +921,8 @@ def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[st
         with connect() as conn:
             found = W.deleted_items(W.design_notes(conn, sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))), orders, letter)
         given = gate(frozenset(n["document_id"] for n, _order in found) & may_open) if found else frozenset()
+        if named is not None:
+            named |= {n["document_id"] for n, _order in found} & given
         said = W.DELETED if letter else W.OUT
         return [said.format(name=n["name"], page=n["page_start"], document_id=n["document_id"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter stands without this look, as before

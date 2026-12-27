@@ -121,6 +121,10 @@ def test_confirm_pressed_on_the_same_words_leaves_no_query_in_drafting(asked, mo
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting', draft_note=NULL WHERE id=?", (row["id"],))
         conn.execute(f"UPDATE {J.TABLE} SET state='done' WHERE query_id=?", (row["id"],))
+    with J.drafting_now(row["id"]):  # a person's press writes the next reply just now
+        assert not line.again_for_new_words(row["id"], {"user_id": "u1"})
+    with connect() as conn:
+        assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (row["id"],)).fetchone()[0] == "drafting"
     assert not line.again_for_new_words(row["id"], {"user_id": "u1"})
     with connect() as conn:
         assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (row["id"],)).fetchone()[0] == "awaiting_review"

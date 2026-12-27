@@ -99,3 +99,30 @@ def test_c5_an_unsafe_point_answered_only_in_the_notes_holds():
     told = {"point": 1, "old": "- Test the seal at 6 barg [S2].", "new": "- Test the seal at 9 barg [S2]."}
     alone, both, plain = (C.put_in(FIRST, given(*some), [p])[1] for some, p in (([noted], unsafe), ([noted, told], unsafe), ([noted], "one")))
     assert alone[0].startswith(C.ONLY_NOTED) and not any(C.ONLY_NOTED in x for x in [*both, *plain])
+
+
+THREE = LETTER.replace("- Use Plan 11 [S1].", "    - Plan 11 for pump A [S1]. Plan 32 for pump B [S1]. Paint both pumps in blue [S2].")
+
+
+@pytest.mark.parametrize(("out", "line"), [((0,), "    - Plan 32 for pump B [S1]. Paint both pumps in blue [S2]."), ((0, 1), "    - Paint both pumps in blue [S2]."), ((2,), "    - Plan 11 for pump A [S1]. Plan 32 for pump B [S1]."), ((0, 1, 2), None)])
+def test_c6_sentences_taken_out_of_one_line_leave_the_others_whole(out, line):
+    said = ["Plan 11 for pump A [S1].", "Plan 32 for pump B [S1].", "Paint both pumps in blue [S2]."]
+    text = C.put_in(THREE, given(*({"point": 1, "old": said[n], "new": ""} for n in out)), ["one"])[0]
+    assert "\n- Test the seal at 6 barg [S2].\n" in text and (line is None or f"\n{line}\n" in text) and ("pump" in text.split("Resolution")[1].split("Notes")[0]) is (line is not None)
+
+
+def test_c6_a_change_and_a_sentence_taken_out_in_one_line():
+    text = C.put_in(THREE, given({"point": 1, "old": "Plan 11 for pump A [S1].", "new": "Plan 53B for pump A [S1]."}, {"point": 1, "old": "Paint both pumps in blue [S2].", "new": ""}), ["one"])[0]
+    assert "\n    - Plan 53B for pump A [S1]. Plan 32 for pump B [S1].\n" in text
+
+
+@pytest.mark.parametrize("old", ["Resolution / instruction - Use Plan 11 [S1].", "Notes for the engineer - Nothing else was looked for here."])
+def test_c7_a_heading_is_never_taken_away(old):
+    text, holds, _ = C.put_in(FIRST, given({"point": 1, "old": old, "new": "Plan 53B is used [S1]."}), ["one"])
+    assert LETTER.split("Sources")[0] in text and holds[0].startswith(C.UNPLACED)
+
+
+def test_c8_the_mark_of_a_decision_on_cost_stays():
+    first = f"Decisions\n{json.dumps([choice(used=2, cost_or_time='yes')])}\n\n{LETTER}"
+    text = C.put_in(first, given({"point": 1, "old": "- Use Plan 11 [S1].", "new": "- Use Plan 53B [S1]."}, decisions=[{"point": 1, **choice(used=1)}]), ["one"])[0]
+    assert R.settles_cost(R.split(text)[0]) and R.split(text)[0][0]["used"] == 1
