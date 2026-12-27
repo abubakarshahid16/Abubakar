@@ -1403,3 +1403,41 @@ def test_a_check_of_our_own_letter_says_that_one_session_made_it(ai):
 def test_another_number_of_days_in_the_second_writing_is_said(ai, second):
     ai[1][:] = [_said("CONTRACTOR sends it within 14 days. [S1]"), json.dumps([_point()]), _said("CONTRACTOR sends it within 28 days. [S1]")]
     assert any("First: CONTRACTOR sends it within 14 days." in f and "Now: CONTRACTOR sends it within 28 days." in f for f in _write()["text"]["faults"])
+
+
+def test_not_found_is_no_fact_while_a_held_paper_of_the_contract_is_not_read(ai):
+    missing = _said("Clause 9.9 of Schedule Z was not found in the contract documents held. [S1]")
+    searched = []
+
+    def looks(reader, _stop):
+        searched.append(reader.call("find_words", {"words": "clause 9.9"})[0][0]["text"])
+        return missing
+
+    ai[1][:] = [looks]
+    assert not any("could not be read by the AI" in f for f in _write()["text"]["faults"])
+    _paper("late", "Invented Schedule Z.pdf", "not read yet", status="queued")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO document_classification(document_id, document_role, suggested_by) VALUES ('late', 'CONTRACT_DOCUMENT', 'rule')")
+        conn.commit()
+    ai[0].clear()
+    faults = _write()["text"]["faults"]
+    assert "never write as a fact" in searched[-1] and "never write as a fact" not in searched[0] and "not read in: Invented Schedule Z.pdf" in searched[-1]
+    assert any(f.startswith("The letter says that something was not found, but 1 held paper(s)") and "Invented Schedule Z.pdf" in f for f in faults)
+    ai[0].clear()
+    ai[1][:] = [looks]
+    faults = _write(remark="Shorter.")["text"]["faults"]  # a paper that was only named takes the standing text from nobody
+    assert "THE TEXT THAT STANDS NOW" in ai[0][0][1] and letter_reply.OLD_NOT_GIVEN not in faults
+    with db.connect() as conn:
+        assert conn.execute("SELECT 1 FROM letter_reply_papers WHERE document_id='late'").fetchone() is None
+        assert "late" not in json.loads(conn.execute("SELECT made FROM letter_replies ORDER BY version DESC").fetchone()[0])["rests"]
+    ai[1][:] = [_said()]
+    assert not any("could not be read by the AI" in f for f in _write()["text"]["faults"])
+
+
+def test_words_of_a_table_are_said_to_come_from_a_table(ai):
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET tables_json=? WHERE document_id='contract'", (json.dumps([[["Pump", "Flow", "Head", "Speed"], ["P-1", "120 m3/h", "45 m", "1450 rpm"]]]),))
+        conn.commit()
+    ai[1][:] = [_said("The pump gives 45 m. [S1]", sources=[_source(quote="P-1 120 m3/h 45 m 1450 rpm", clause="")])]
+    text = _write()["text"]
+    assert text["sources"][0]["found"] == "table" and any("stand in a table" in f for f in text["faults"]) and not any("picture of a page" in f for f in text["faults"])

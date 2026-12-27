@@ -131,8 +131,8 @@ def _cells(lines: list[tuple[str, str]]) -> frozenset[str]:
 def _how(number: str, name: str, lines: list[tuple[str, str]], cells: frozenset[str]) -> tuple[str, bool]:
     """(how the letter names this company, whether it gives this list's number for it)."""
     mine, there = words(name), re.compile(rf"(?<![\d.,]){number}(?![\d.,]\d|\d)")
-    given = any(there.search(line) for line, _row in lines)
-    # a short number is one only in a table's row, for elsewhere it is a year or a page
+    # a short number is one only in a table's row or alone on its line, for elsewhere it is a year, a page or a number of days
+    given = any(there.search(line) and (len(number) == 8 or "|" in line or line.strip() == number) for line, _row in lines)
     by_number = [row for line, row in lines if there.search(line) and (len(number) == 8 or "|" in line)]
     if len(mine) > 1 and any(f" {' '.join(mine)} " in row for _line, row in lines):
         return NAMED, given

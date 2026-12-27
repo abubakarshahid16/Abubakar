@@ -132,7 +132,7 @@ def test_a_note_that_asks_to_check_first_is_named(ai):  # noqa: F811
     ("30001111", "FACTORY OF GULF INTERNATIONAL", "| 30001111 | FACTORY OF GULF INTERNATIONAL |", (V.NAMED, True)),
     ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NUMBER, True)),
     ("30001111", "BLUERlDGE PROCESS CO", "| 30001111 | BLUERIDGE PROCESS |", (V.NUMBER, True)), ("30001111", "ACME PUMPS", "| 30001111 | OLD MILL |", (V.NUMBER, True)),
-    ("30001111", "ABB LTD", "| 30002222 | ABB |", (V.NAMED, False)), ("4400", "ACMEWERK AG", "30001111 Acmewerk AG Germany", (V.NAMED, False)), ("30001111", "STEEL CO LTD", "the pipe is steel", ("", False)),
+    ("45", "ACME PUMPS", "ACME PUMPS replies within 45 days", (V.NAMED, False)), ("30001111", "ABB LTD", "| 30002222 | ABB |", (V.NAMED, False)), ("4400", "ACMEWERK AG", "30001111 Acmewerk AG Germany", (V.NAMED, False)), ("30001111", "STEEL CO LTD", "the pipe is steel", ("", False)),
     ("30001111", "VALVE WORLD", "a valve is late", ("", False)),
     ("30001111", "ACME ENGINEERING N.V., BELGIUM", "| 30009998 | ACME ENGINEERING NV |", (V.NAMED, False)),
     ("2031", "ACME ENGINEERING", "dated 4 November 2031", ("", False))])  # fmt: skip

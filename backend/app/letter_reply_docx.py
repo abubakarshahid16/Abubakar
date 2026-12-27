@@ -17,7 +17,7 @@ from .db import connect
 NOT_APPROVED = "-not-approved"
 _ISSUED = "This letter is issued for the CONTRACTOR's information and necessary action."
 TEAM = "For COMPANY only, never for the contractor. AI, to be checked"
-_FOUND = {"yes": "found on the page", "picture": "read from the picture of the page, to be compared", "no": "NOT found on the page: read it yourself"}
+_FOUND = {"yes": "found on the page", "picture": "read from the picture of the page, to be compared", "table": "found in a table of the page, to be compared", "no": "NOT found on the page: read it yourself"}
 
 
 def _day(day: date) -> str:

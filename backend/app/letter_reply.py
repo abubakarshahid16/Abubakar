@@ -154,6 +154,7 @@ NOT_GIVEN = "These letters on the matter are held, but the AI could not read the
 OLD_NOT_GIVEN = "The AI could not be given the text that stood before, because one of its papers cannot be read now or its papers are not on record. Compare the two: a change made by a person may be missing."
 LOST = "The version before named these letters or dates, and the text the AI wrote after it does not: {names}. See in the history whether they still matter."
 _DAY = re.compile(r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b")
+OUT_OF_REACH = "The letter says that something was not found, but {n} held paper(s) could not be read by the AI or given to it{names}. When one of them could hold it, look there before you approve."
 CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
 ROOM = 12_000
@@ -234,11 +235,15 @@ class Gate:
         with claude_app_lane.library_documents(ids), claude_approved.carrying(ids), claude_app_lane.app_request():
             return claude_approved.refusal() is not None
 
-    def __call__(self, ids: frozenset[str]) -> frozenset[str]:
+    def lets_out(self, ids: frozenset[str]) -> frozenset[str]:
+        """Those of `ids` that may go out, asked without handing anything over: nothing is recorded, and no text rests on them."""
         ids = frozenset(ids)
-        if not ids:
-            return ids
-        ok = ids if not self._refused(ids) else frozenset(d for d in ids if not self._refused(frozenset([d])))
+        return ids if not ids or not self._refused(ids) else frozenset(d for d in ids if not self._refused(frozenset([d])))
+
+    def __call__(self, ids: frozenset[str]) -> frozenset[str]:
+        ok = self.lets_out(ids)
+        if not ok:
+            return ok
         with self._lock:
             new = ok - self.given
             if new:
@@ -328,7 +333,7 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             continue
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
-        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, letter_vendors.UNOPENED, letter_vendors.FAILED))))])
+        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.FAILED))))])
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -398,12 +403,13 @@ def _write(job: Job) -> dict[str, Any]:
     rows = letters.overview(scope, technical_query_inbox.today())["rows"]
     row = next((r for r in rows if r["letter"] == job.letter), None)
     with connect() as conn:
-        allowed = frozenset(d for (d,) in conn.execute("SELECT id FROM documents WHERE status='ready'") if scope.may_read(d))
-        readable, _not, _left = chat_agentic.scope(conn, allowed, None, app=True)
+        held_all = {d: status for d, status in conn.execute("SELECT id, status FROM documents") if scope.may_read(d)}
+        within, _not, _left = chat_agentic.scope(conn, frozenset(held_all), None, app=True)
+        readable = frozenset(d for d in within if held_all[d] == "ready")  # the reader gets the others too: it counts them, and says so beside a search
     if row is None or job.document_id not in readable:
         raise technical_query_direct.NotWritten(NOT_OPEN)
     gate = Gate(job.letter, job.actor)
-    reader = library_reader.Reader(readable, hand_over=gate)
+    reader = library_reader.Reader(within, hand_over=gate)
     if not gate(frozenset([job.document_id])):
         raise technical_query_direct.NotWritten(NOT_OPEN)
     with connect() as conn:
@@ -475,15 +481,19 @@ def _write(job: Job) -> dict[str, Any]:
     def checked(answer: claude_session.Answer) -> dict[str, Any]:  # no text the app wrote itself proves a number
         return letter_reply_checks.made(answer.text, job.kind == CHECK, reader, held, rows, sent)
 
-    made, seconds, kept_back, opened = checked(got), got.seconds, got.kept_back, reader.opened
+    made, seconds, kept_back, opened, away = checked(got), got.seconds, got.kept_back, reader.opened, frozenset()
     if job.kind == REPLY and technical_query_second_reader.enabled():
-        other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
+        other = library_reader.Reader(within, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
-        kept_back, opened = kept_back + more, reader.opened | other.opened
+        kept_back, opened, away = kept_back + more, reader.opened | other.opened, away | other.withheld
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
     if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "") if x]:
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
+    away = len(away | reader.unread | reader.withheld)
+    if away and technical_query_direct._not_found(made["letter"]):
+        said = OUT_OF_REACH.format(n=away, names=reader.unread_called())
+        made["beside"], made["faults"] = [*made["beside"], said], [*made["faults"], said]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if job.kind == CHECK:
@@ -511,7 +521,8 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
 
         def proven(document_id: str, page: int, quote: str) -> bool:
             with connect() as conn:
-                return bool(technical_query_direct.checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
+                found = technical_query_direct.checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)
+            return bool(found["words"] or found["table"])
 
         read = technical_query_second_reader.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
         points, cut = read or ([], 0)
