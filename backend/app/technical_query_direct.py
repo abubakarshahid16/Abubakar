@@ -459,7 +459,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
     gate = _Gate(query_id, user_id, own)
     if own and gate(own) != own:
         raise NotWritten("an attachment of this query may not be handed over")
-    reader = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=lambda conn, d: scope.label(conn, d) if d in scope.readable else "attachment of this query")
+    reader = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=lambda conn, d: scope.label(conn, d) if d in scope.readable else "attachment of this query", bare=own)
     with connect() as conn:
         names = in_force(conn, scope.readable, reader, gate)
     opened = may_open & reader.ids
@@ -492,7 +492,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         answer = replace(answer, seconds=round(answer.seconds + collected, 1), kept_back=answer.kept_back + (sheet or {}).get("kept_back", 0))
         first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
         if second:
-            other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
+            other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own)
             answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet,
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
@@ -515,7 +515,7 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     looks = []
 
     def look():
-        looks.append(library_reader.Reader(ids, hand_over=gate, note=reader._note))
+        looks.append(library_reader.Reader(ids, hand_over=gate, note=reader._note, bare=reader._bare))
         return looks[-1]
 
     def proven(document_id: str, page: int, quote: str, picture: bool) -> bool:
@@ -613,7 +613,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or R.first_stays(decisions, after, points) or (
-            all(b.endswith(R.IN_DOUBT) for b in back) and any(R.LESS in x or x == R.NOT_COMPARED for x in R.changes(decisions, after, {}).values())):  # a doubt alone never makes a letter easier
+            all(b.endswith(R.IN_DOUBT) for b in back) and R.asks_less(decisions, after)):  # a doubt alone never makes a letter easier
         return letter, [*R.notes([*lines, *(c["line"] for c in (chosen["changed"] if chosen else [])), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())

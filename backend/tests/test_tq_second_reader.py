@@ -625,7 +625,7 @@ def test_values_and_names_of_a_point_in_the_letter():
 def test_s24_a_doubt_alone_never_makes_the_letter_easier(library, on):
     doubt = point(decision="D9", quote="Plan 53B is never needed for any service at all.")
     only_one = choice(readings=[{"says": "Plan 53B with its barrier fluid", "asks": "more"}])
-    for before, after in ((choice(), choice(used=2)), (only_one, choice(readings=[{"says": "Plan 11 without a barrier", "asks": "less"}]))):
+    for before, after in ((choice(), choice(used=2)), (choice(), choice(id="D8", question="Which colour?")), (only_one, choice(readings=[{"says": "Plan 11 without a barrier", "asks": "less"}]))):
         made = draft(*library, sessions(full(before), json.dumps([doubt]), full(after)))
         assert "Plan 53B is required" in made["result"]["answer"] and any("is not used" in x for x in notes_of(made)) and held(made)
 

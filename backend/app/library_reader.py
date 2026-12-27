@@ -99,11 +99,13 @@ def _skipped(value: Any) -> int:
 class Reader:
     """The tools over the documents of `allowed`. `hand_over(ids)` returns those of `ids` whose words may go out now (all of them when
     it is not given); `note(conn, id)` adds words to a document's line (its authority, its edition). `opened` holds the pages handed
-    over as text or picture: {(document id, page)}."""
+    over as text or picture: {(document id, page)}. `bare`: papers read without the recognised lines beside their own words (a query's own
+    form, where such a line may be COMPANY's answer and nobody can tell)."""
 
     def __init__(self, allowed: Iterable[str], *, hand_over: Callable[[frozenset[str]], frozenset[str]] | None = None,
-                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = ()) -> None:  # fmt: skip
+                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = (), bare: Iterable[str] = ()) -> None:  # fmt: skip
         self._hand_over, self._note = hand_over or (lambda ids: ids), note
+        self._bare = frozenset(bare)
         more = tuple(more)
         self.more = {tool["name"]: call for tool, call in more}  # tools of one kind of task, with what answers them
         self.tools = (*TOOLS, *(tool for tool, _call in more))
@@ -292,7 +294,7 @@ class Reader:
                 if r["tables_json"] and r["tables_json"] not in ("[]", "null"):
                     tables = str(r["tables_json"])
                     page += "\nTables on this page, as read:\n" + tables[:TABLE_CHARS] + (" (cut here: look at the page)" if len(tables) > TABLE_CHARS else "")
-                if more := _also_seen(r["text"], r["seen"]):  # last, so that a long one never pushes the page's own words or tables out
+                if d["id"] not in self._bare and (more := _also_seen(r["text"], r["seen"])):  # last, so that a long one never pushes the page's own words or tables out
                     page += "\n" + more
                 if shown and len(page) > room:  # the first page always goes, whole
                     break
@@ -353,7 +355,7 @@ def _marks(text: str) -> str:
 def _also_seen(text: str | None, recognised: str | None) -> str:
     """The recognised lines that the page's own words do not have: on a drawing the text layer is often only the stamps, while the search and the
     quote check know the rest. Only a line that stands there word for word, figure for figure and sign for sign is left out: a misread line
-    comes in twice, but no other tag, unit, sign or "not" is ever dropped without a word (review of 27 Dec 2026)."""
+    comes in twice, but no other tag, unit or "not" is dropped (review of 27 Dec 2026)."""
     seen = str(recognised or "").strip()
     if len(str(text or "").strip()) < THIN_PAGE or not seen:
         return ""

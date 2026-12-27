@@ -1029,3 +1029,13 @@ def test_a_long_list_of_pages_can_be_read_to_its_end(library):
         assert len(said_now) < L.ANSWER_CHARS
         seen, skip = seen + said_now, int(said_now.split("go on with skip=")[1].split(",")[0])
     assert skip and all(f"page {n} |" in seen + said_now for n in range(501, 513))
+
+
+def test_the_querys_own_form_is_read_without_what_only_the_picture_reading_saw(library):
+    from app import library_reader as L
+
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET text = ? WHERE document_id = 'spec' AND page_no = 1", ("COMPANY EVALUATION of the invented lid, still empty. " * 3,))
+        conn.execute("DELETE FROM page_ocr WHERE document_id = 'spec'")
+        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('spec', 1, 'The purple lid.', 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)")
+    assert "purple" in L.Reader({"spec"}).read_pages("spec", 1) and "purple" not in L.Reader({"spec"}, bare={"spec"}).read_pages("spec", 1)

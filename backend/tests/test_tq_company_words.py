@@ -254,20 +254,6 @@ def test_a_scan_with_a_stamp_is_read_as_every_other_step_reads_it(monkeypatch):
     assert "purple" not in given and "which lining" in given
 
 
-@pytest.mark.parametrize("needs_ocr, recognised, closed", [
-    (0, f"{SECRET}", True), (0, f"C0MPANY EVALUATI0N\n{SECRET}", True), (0, "same", False), (1, "same", False), (1, f"{EVAL}\n{SECRET}{CLOSED}", True)])
-def test_a_form_whose_recognised_text_says_more_than_its_own_words_stays_closed(needs_ocr, recognised, closed):
-    _query_id, docs = _query("pdf")
-    page = f"Code: {PRE}CFC-00908\n{ASK}\n{EVAL}\n{CLOSED}"
-    with db.connect() as conn:
-        conn.execute("DELETE FROM pages WHERE document_id=? AND page_no<>1", (docs[0],))
-        conn.execute("UPDATE pages SET text=?, needs_ocr=? WHERE document_id=?", (page, needs_ocr, docs[0]))
-        conn.execute("DELETE FROM page_ocr")
-        conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES (?, 1, ?, 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)",
-                     (docs[0], page if recognised == "same" else recognised))  # fmt: skip
-    assert M.form_begun(docs[0]) is closed
-
-
 def test_an_earlier_answer_the_contractor_quotes_in_its_own_request_is_the_contractors():
     """Live, 24 Dec 2026: "Client Response:" inside the request of a form with COMPANY's own boxes took the whole request for COMPANY's words."""
     request = f"{ASK}\nClient Response: the blue lining was confirmed in the bid.\nThe contractor cannot buy it any more.\n{NEW}"

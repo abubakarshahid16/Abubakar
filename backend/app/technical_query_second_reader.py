@@ -369,6 +369,12 @@ def sense(text: str) -> tuple[list[str], int]:
     return sorted(re.findall(r"\d+(?:\.\d+)?", bare)), len(re.findall(r"\b(?:not|no|never|none|without|cannot|nor|neither|refuse[sd]?|reject(?:s|ed)?)\b", bare, re.IGNORECASE))
 
 
+def asks_less(before: list | None, after: list | None) -> bool:
+    """The second list answers a question of the first one with less, no longer has it, or cannot be compared with it."""
+    said_now = changes(before, after, {})
+    return NOT_COMPARED in said_now.values() or any(LESS in x for x in said_now.values()) or any(_now(d, after) is None for d in before)
+
+
 def weighs(note: str) -> bool:
     """A change that holds the approval: safety, less asked, another figure, yes or no or direction, a new answer on cost or time, or a page decided
     it. Other words alone are an ordinary note (release test of 27 Dec 2026: 25 of 97 lines to decide first were such notes), and the note that nobody
