@@ -443,7 +443,10 @@ def first_stays(before: list | None, after: list | None, points: list[dict[str, 
     return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
 
 
-_FIGURE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+_FIGURE = re.compile(r"(?<![\w.,/-])\d+(?:[.,]\d+)*")
+#: A figure that is a value: it has a unit. The number of a clause, a paper, a table or a year says where to look, not what is asked.
+_VALUE = re.compile(r"(?<![\w.,/-])(\d+(?:[.,]\d+)*)[ \t-]?(?:%|\u00b0|percent\b|mm\b|cm\b|m\b|m2\b|m3\b|km\b|in\b|inch(?:es)?\b|ft\b|feet\b|bar[ag]?\b|psi[ag]?\b|k?pa\b|kw\b|mw\b|kv\b|v\b|a\b|"
+                    r"db\w*\b|ppm\b|kg\b|t\b|tons?\b|tonnes?\b|lit(?:er|re)s?\b|l\b|gpm\b|s\b|sec\w*\b|min\w*\b|h\b|hours?\b|days?\b|weeks?\b|months?\b|years?\b|storeys?\b|stor(?:y|ies)\b|times\b)", re.IGNORECASE)  # fmt: skip
 _WORDED = {w: str(n) for n, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"), 1)}
 
 
@@ -463,12 +466,12 @@ def not_there(o: dict[str, Any], letter: str) -> str:
     if o["effect"] != "unsafe":
         return ""
     there = {*_figures(letter), *(_WORDED[w] for w in re.findall(r"[a-z]+", letter.casefold()) if w in _WORDED)}
-    figures = [x for key, x in _figures(o["better"]).items() if key not in there]
-    if figures:
-        return f"{NOT_THERE}: {', '.join(figures)}."
-    words = set(re.findall(r"[a-z]{4,}", o["better"].casefold()))
-    there = max((len(words & set(re.findall(r"[a-z]{4,}", x.casefold()))) for x in re.split(r"(?<=[.;])\s|\n", letter)), default=0)
-    return f"{NOT_THERE} in these words." if words and 2 * there < len(words) else ""
+    values = [x for key, x in _figures(" ".join(_VALUE.findall(o["better"]))).items() if key not in there]
+    if values:
+        return f"{NOT_THERE}: {', '.join(values)}."
+    words = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", o["better"].casefold())}
+    held = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", letter.casefold())}  # a point may stand in several sentences
+    return f"{NOT_THERE} in these words." if words and 2 * len(words & held) < len(words) else ""
 
 
 def joined(told: list[tuple[dict[str, Any], str]], changed: dict[str, str], letter: str) -> dict[str, str]:

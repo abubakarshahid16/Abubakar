@@ -550,7 +550,12 @@ def test_a_figure_that_stands_in_the_letter_in_another_form_is_there():
     for point, said in (("A rail to clause 7.1.9", "Provide a rail to clause 7.1.9."), ("A tank of 1500 litres", "A tank of 1,500 litres."),
                           ("A gap of 1.5 m", "A gap of 1.50 m."), ("Test it 3 times", "Test it three times.")):  # fmt: skip
         assert R.not_there(_unsafe(point), said) == ""
-    assert "7.1.9" in R.not_there(_unsafe("A rail to clause 7.1.9"), "Provide a rail to clause 7.1.")
+    assert "9." in R.not_there(_unsafe("A gap of 9 m"), "A gap of 3 m.") and "85" in R.not_there(_unsafe("At most 85 dB(A) at the skid"), "Keep the skid quiet, at most.")
+
+
+def test_a_clause_number_or_several_sentences_are_no_alarm():
+    assert R.not_there(_unsafe("Provide a guard rail at the platform to clause 7.1.9 of INV-B-054, table 3"), "Provide a rail. It is a guard rail. It stands at the platform.") == ""
+    assert R.not_there(_unsafe("Provide a guard rail at the platform"), "The pump is blue.").startswith(R.NOT_THERE)
 
 
 def test_the_same_words_on_two_decisions_tell_both_changes():
