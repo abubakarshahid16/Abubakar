@@ -77,11 +77,11 @@ def since(scope: AccessScope, about: Fixed) -> dict[str, Any] | None:
     """What came in or changed after the newest reading, over what this person may see; None: there is no reading to compare with."""
     if (kept := _newest(scope, about)) is None:
         return None
-    made_at, _analysis, stood = kept
+    made_at, analysis, stood = kept
     now = _stamps(scope)
     with connect() as conn:
         came = [r["id"] for r in conn.execute("SELECT id FROM documents WHERE uploaded_at > ? ORDER BY uploaded_at DESC", (made_at,)) if scope.may_read(r["id"])]
-    return {"at": made_at, "questions": [i for i, stamp in now.items() if stood.get(i) != stamp], "papers": came}
+    return {"at": made_at, "questions": [i for i, stamp in now.items() if stood.get(i) != stamp], "papers": came, "by": str((analysis.get("decide") or {}).get("by") or "")}
 
 
 def _known(scope: AccessScope) -> tuple[str, frozenset[str]]:

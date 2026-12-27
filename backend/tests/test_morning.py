@@ -4,6 +4,7 @@ session is a stand-in."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -21,6 +22,7 @@ from app import (
     morning,
     project_news,
 )
+from app.technical_query_inbox import SAUDI
 from tests.test_assistant_today import (  # noqa: F401 - its fixtures and stand-in
     SAID_TODAY,
     client,
@@ -276,3 +278,33 @@ def test_an_absence_is_counted_from_its_own_start_and_hides_no_other_fault(monke
     assistant_today.TODAY.failed = assistant_today.NOT_GIVEN
     morning._away(assistant_today.TODAY, SEVEN + timedelta(days=1, hours=1))
     assert assistant_today.TODAY.failed == assistant_today.NOT_GIVEN
+
+
+@pytest.mark.parametrize(("by", "made_days_ago", "again"), [
+    ("today, {-1}", 1, True), ("by {-1}", 2, True), ("today, {0}", 0, False), ("{1}", 1, False), ("between {-1} and {2}", 1, False),
+    ("30 days after {-9}", 1, False), ("the next meeting", 1, False), ("", 1, False),
+])  # fmt: skip
+def test_a_reading_whose_own_day_is_over_is_made_again(monkeypatch, by, made_days_ago, again):
+    now = datetime.now(SAUDI)
+    told = re.sub(r"\{(-?\d+)\}", lambda m: chat_analyst._told((now + timedelta(days=int(m[1]))).date()), by)
+    since = {"at": (now - timedelta(days=made_days_ago)).astimezone(UTC).isoformat(), "questions": [], "papers": [], "by": told}
+    monkeypatch.setattr(assistant_today, "since", lambda *_a: since)
+    monkeypatch.setattr(morning, "person", lambda *_a: object())
+    monkeypatch.setattr(morning, "_away", lambda *_a: False)
+    monkeypatch.setattr(assistant_today.TODAY, "running", None)
+    monkeypatch.setattr(assistant_today.TODAY, "failed", None)
+    started = []
+    monkeypatch.setattr(assistant_today, "start", lambda *a: started.append(a))
+    assert morning._reading(assistant_today.TODAY, datetime.now(UTC)) == (morning.DONE if again else morning.SAME)
+    assert len(started) == again
+
+
+def test_the_day_a_reading_names_is_kept_with_it(monkeypatch, client, day):  # noqa: F811
+    says(monkeypatch)
+    morning._reading(assistant_today.TODAY, datetime.now(UTC))
+    scope = morning.person()
+    made_at, analysis, stood = assistant_today._newest(scope, assistant_today.TODAY)
+    monkeypatch.setattr(assistant_today, "_newest", lambda *_a: (made_at, {**analysis, "decide": {"what": "x", "by": "1 May 2031"}}, stood))
+    assert assistant_today.since(scope, assistant_today.TODAY)["by"] == "1 May 2031"
+    monkeypatch.setattr(assistant_today, "_newest", lambda *_a: (made_at, {**analysis, "decide": None}, stood))
+    assert assistant_today.since(scope, assistant_today.TODAY)["by"] == ""
