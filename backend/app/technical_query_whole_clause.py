@@ -33,7 +33,7 @@ _NOTE_SHEET = re.compile(r"attachments?\s+to\s+design\s+note(?:\s+(?:number|no\.
 _NOTES: dict[tuple[str, str], tuple[tuple, list[dict[str, Any]]]] = {}
 
 #: Words of a note that takes something out, and the part of its row's rare words an order must share to be about the same thing.
-_DELETES = re.compile(r"\b(?:delet\w*|remov(?:ed|al)|omit(?:ted)?|omission|cancel\w*|withdrawn|no longer (?:required|needed|in scope)|(?:not|out of) (?:in |the )?scope)\b", re.IGNORECASE)
+_DELETES = re.compile(r"\b(?:delet\w*|removed|omit(?:ted)?|omission|cancel\w*|withdrawn|no longer (?:required|needed|in scope)|(?:not|out of) (?:in |the )?scope)\b", re.IGNORECASE)
 SAME_ITEM, DELETING = 0.3, 20
 #: Words of the table and its frame, numbers and marks: they name no item.
 _FORM_WORDS = re.compile(r"\b(?:\w*\d\w*|[ivx]{1,5}|proposals?|commercial|technical|bidders?|optimi[sz]ation|attach(?:ed|ments?)|pages?|rev(?:ision)?|contract\w*|company|project|design|notes?|schedules?|documents?|drawings?|refer|see|table|items?|description|scope|work|of|from|the|yes|info(?:rmation)?|updated?|all|costs?|pass|comments?)\b", re.IGNORECASE)
