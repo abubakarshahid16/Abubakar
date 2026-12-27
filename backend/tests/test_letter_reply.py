@@ -894,9 +894,39 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
     assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
-@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2)])
+@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "given", 2), ("the approved vendor list", "yes", 2), ("to have the engineer approved", "yes", 3)])
 def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
     monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
     _write()
     assert len(ai[0]) == sessions and ("no file of it is held" in ai[0][-1][1].split("THE POINTS:")[-1]) == (sessions == 3)
+
+
+def test_a_source_number_with_a_letter_behind_it_is_a_source_of_its_own(ai):
+    _paper("other", "Invented Schedule C.pdf", "4.2 The gate opens for persons on the list only.")
+    both = [_source(6), {**_source(6, doc="other", quote="gate opens for persons on the list only", clause="4.2"), "n": "6a"}]
+    ai[1][:] = [lambda reader, _stop: (reader.call("read_pages", {"document_id": "other", "first_page": 1}), _said("CONTRACTOR sends the data sheets first [S6].\n\nOnly persons on the list enter [S6, S6a].", sources=both, notes=["See [S6a]."]))[1]]
+    text = _write()["text"]
+    assert text["blanks"] == [] and "S6a" not in json.dumps(text) and "[S6][S7]" in text["letter"] and "[S7]" in text["notes"][0]
+    assert [(s["n"], s["document_id"], s["found"]) for s in text["sources"]] == [(6, "contract", "yes"), (7, "other", "yes")]
+
+
+def test_a_lettered_mark_that_the_list_does_not_know_is_said_as_not_found(ai):
+    ai[1][:] = [_said("CONTRACTOR sends the data sheets first [S1a]. The pipe is of steel S355J.")]
+    text = _write()["text"]
+    assert text["blanks"] == [] and any("source S2 were not found" in f for f in text["faults"]) and "S355J" in text["letter"]
+
+
+@pytest.mark.parametrize(("sentence", "clause", "told"), [
+    ("Permits follow Clause 9.4.2. [S1]", "7.1.9", True),
+    ("Permits follow Clause 9.4.2 [S1].", "7.1.9", True),
+    ("Permits follow Clause 7.1 [S1].", "", True),  # 7.1.9 on the page is not 7.1
+    ("The data sheets come first (7.1.9). [S1]", "", False),  # it stands on the page
+    ("The data sheets come first, Article 9.4.2 [S1].", "9.4.2", False),  # the source is said to be that clause: another check looks whether it is seen
+    ("Clause 9.4.2 does not carry this; Clause 7.1.9 governs [S1].", "", False),
+    ("Permits follow Clause 9.4.2.", "7.1.9", False),  # no source behind it
+    ("The pipe is 1.5 m deep [S1].", "7.1.9", False),
+])  # fmt: skip
+def test_a_clause_whose_source_is_about_something_else_is_said(ai, sentence, clause, told):
+    ai[1][:] = [_said(f"COMPANY answers.\n\n1. {sentence}\n\n2. The rest stands [S1].", sources=[_source(clause=clause)])]
+    assert any("behind it does not show it" in f for f in _write()["text"]["faults"]) is told
