@@ -377,7 +377,7 @@ def _write(job: Job) -> dict[str, Any]:
     today = technical_query_inbox.today()
     # beside the papers, never in `told`: what stands only in an example proves no number and no clause of the letter
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
-    earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
+    earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked) | {job.letter}, may=lambda ids: gate(ids) if ids <= readable else frozenset())
     pages = _pages_of(job.document_id)
     names_one = not set(beside) - copies and not bundle and job.kind == REPLY and letter_papers.names_one(library_reader.own_words(own[0]["text"]))
     alone = names_one and pages <= SHORT  # in a longer file it can stand behind the letter: then only the session is told to look
