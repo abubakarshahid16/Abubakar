@@ -479,7 +479,7 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         learned_from.update(ids if out == ids else ())
         return out
 
-    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""), may=let)
+    earlier, examples = company_way_of_deciding.examples(asked, own_number, admin=access.is_admin(user_id), leave_out=company_way_of_deciding.numbers_in(item.get("subject") or ""), may=let, scope=access.scope_for_user(user_id) if user_id else None)
     run = technical_query_steps.kept(query_id, run)
     stop = threading.Event()
     shown, heard = _progress(query_id, stop, time.monotonic())

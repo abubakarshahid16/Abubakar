@@ -7,6 +7,7 @@ export interface CompanyLesson {
   theirs: string; reason: string | null; at: string;
   state: "waits" | "checking" | "in use" | "to check" | "not used"; why: string | null;
   /** In use, but not given now, and why. */ idle?: string | null;
+  /** The papers behind it are not all recorded. */ not_all?: string | null;
   /** An administrator read the clause and decided. */ settled: boolean;
   clauses: Array<{ document_id: string; page: number; paper: string; quote: string }>;
   own_case: string | null;

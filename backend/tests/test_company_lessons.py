@@ -152,15 +152,50 @@ def test_one_word_can_be_another_decision(was, now):
     assert L._differs(text.format(was), text.format(now)) and not L._differs(text.format(was), text.format(was).replace("vendor", "vendors").replace("the seals", "seals"))
 
 
-def test_a_reply_whose_papers_are_not_all_known_is_only_counted():
-    """A Word file says nothing of the papers behind it, and an earlier version may name more than the last one cites."""
+def _from_word():
     query(drafts=((THEIRS, "loaded from Word, first written by Claude or an engineer (not recorded)"),))
     with db.connect() as conn:
         conn.execute("UPDATE query_drafts SET prompt_version='word-import-1'")
-    got = L.shown(ALL())
-    assert got["lessons"] == [] and got["hidden"] == 1
-    with pytest.raises(L.Refused, match="does not know every paper"):
-        L.change(L.QUERY, "q501", 1, "use", ALL())
+
+
+def _some(*ids):
+    return access.AccessScope("u1", frozenset(ids), capabilities=frozenset({"admin"}))
+
+
+def test_a_reply_whose_papers_are_not_all_known_is_only_for_who_may_open_every_paper(monkeypatch):
+    """A Word file says nothing of the papers behind it: any paper the app holds could be one of them."""
+    from app import claude_approved
+
+    _from_word()
+    with db.connect() as conn:
+        every = [d for (d,) in conn.execute("SELECT id FROM documents")]
+    but_one = _some(*(d for d in every if d != "secret"))
+    assert "secret" in every and one()["not_all"] == L.NOT_ALL
+    assert L.shown(but_one)["lessons"] == [] and L.shown(but_one)["hidden"] == 1
+    with pytest.raises(L.Refused):
+        L.change(L.QUERY, "q501", 1, "use", but_one)
+    says(monkeypatch)
+    assert press(version=1)["state"] == L.IN_USE
+    everything = W.examples(ASKS, "CFC-900", admin=True, may=lambda ids: ids, scope=_some(*every))[1]
+    assert everything == {"CFC-501"} and given()[1] == frozenset() == W.examples(ASKS, "CFC-900", admin=True, may=lambda ids: ids, scope=but_one)[1]
+    monkeypatch.setattr(claude_approved, "_blocked_ids", lambda hashes: frozenset(hashes) & {"secret"})
+    assert one()["idle"] == L.IDLE and W.examples(ASKS, "CFC-900", admin=True, may=lambda ids: ids, scope=_some(*every))[1] == frozenset()
+
+
+def test_a_reply_made_from_an_earlier_reply_never_reaches_that_query_and_none_made_from_a_test_question_is_listed():
+    query("77", qid="q77", status="triage")
+    query("503", qid="q503", status="triage")
+    query()
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET earlier_rulings_json=? WHERE id='q501-1'", (json.dumps({"queries": ["q503"], "documents": ["note"]}),))
+        L._keep(conn, (L.QUERY, "q501", 2), L.IN_USE, None)
+    asked = []
+    got = [W.examples(ASKS, own, admin=True, may=lambda ids: asked.append(ids) or ids, scope=ALL())[1] for own in ("CFC-900", "CFC-503")]
+    assert got == [{"CFC-501"}, frozenset()] and "note" in asked[0]
+    with db.connect() as conn:
+        conn.execute("UPDATE query_drafts SET earlier_rulings_json=? WHERE id='q501-1'", (json.dumps({"queries": ["q503"]}),))
+        conn.execute("UPDATE query_drafts SET earlier_rulings_json=? WHERE id='q503-1'", (json.dumps({"queries": ["q77"]}),))
+    assert L.shown(ALL())["lessons"] == []
 
 
 def test_a_paper_named_only_by_the_apps_earlier_version_counts(monkeypatch):

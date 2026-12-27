@@ -123,22 +123,25 @@ def _held() -> tuple[dict[str, dict[str, str]], dict[str, frozenset[str]]] | Non
         return None
 
 
-def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = frozenset(), most: int = MOST, may: Callable[[frozenset[str]], frozenset[str]] | None = None) -> list[tuple[str, dict[str, str]]]:
+def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = frozenset(), most: int = MOST, may: Callable[[frozenset[str]], frozenset[str]] | None = None, scope: Any = None) -> list[tuple[str, dict[str, str]]]:
     """The earlier decisions whose question shares the most telling words with this one (a word few of them use tells more). `own`: the number of
     the query the reply is for (None: a letter, which has none); its own answer, those kept from it and `leave_out` ("CFC-7") are never among them. Beside the file stand the corrected replies in use (`company_lessons`): each of them only
-    when `may`, the send gate of the reply being written, lets out every paper behind it."""
+    when `may`, the send gate of the reply being written, lets out every paper behind it, and where these are not all known only when the person it is
+    written for (`scope`) may open every paper there is."""
     from . import company_lessons
 
     if (file := _held()) is None:
         return []
     learned = company_lessons.in_use()
+    if not all(d["whole"] for d in learned.values()) and (scope is None or not company_lessons.sees_all(scope)):
+        learned = {n: d for n, d in learned.items() if d["whole"]}
     held, apart = {**learned, **file[0]}, file[1]
     mine = numbers_in(own or "") | leave_out
     if own is not None and not numbers_in(own):  # nobody can say which answer is its own
         return []
     away = mine.union(*(apart.get(n, ()) for n in mine))
     # a corrected reply that speaks of this very query or letter could carry its answer
-    usable = {n: d for n, d in held.items() if n not in away and (n in file[0] or not _speaks_of(f"{d['asks']}\n{d['evaluation']}", away))}
+    usable = {n: d for n, d in held.items() if n not in away and (n in file[0] or not (d["from"] & away or _speaks_of(f"{d['asks']}\n{d['evaluation']}", away)))}
     words = {n: Counter(key_terms(d["asks"])) for n, d in usable.items()}
     rare = Counter(w for ws in words.values() for w in ws)
     asked = set(key_terms(question))
@@ -153,9 +156,9 @@ def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = froze
     return out
 
 
-def examples(question: str, own: str | None, *, admin: bool, leave_out: frozenset[str] = frozenset(), may: Callable[[frozenset[str]], frozenset[str]] | None = None) -> tuple[str, frozenset[str]]:
+def examples(question: str, own: str | None, *, admin: bool, leave_out: frozenset[str] = frozenset(), may: Callable[[frozenset[str]], frozenset[str]] | None = None, scope: Any = None) -> tuple[str, frozenset[str]]:
     """(the text for the writer, the numbers in it); ("", none) when there is none, or when the person it is written for is no administrator."""
-    found = nearest(question, own, leave_out=leave_out, may=may) if admin else []
+    found = nearest(question, own, leave_out=leave_out, may=may, scope=scope) if admin else []
     if not found:
         return "", frozenset()
     shown = "\n\n".join(
