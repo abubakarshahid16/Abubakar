@@ -286,8 +286,10 @@ class Reader:
 
     def unread_called(self) -> str:
         """The names of the papers that are not read in, those that may go out: whoever searches sees whether one of them could matter."""
-        may = frozenset(self._hand_over(self.unread)) & self.unread if self.unread else frozenset()
-        return f" (not read in: {'; '.join(sorted(self.unread_names[d] for d in may)[:5])})" if may else ""
+        ask = getattr(self._hand_over, "lets_out", self._hand_over)  # only a name is shown: the gate's question without its record of papers handed over
+        names = sorted(self.unread_names[d] for d in frozenset(ask(self.unread)) & self.unread) if self.unread else []
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        return f" (not read in: {'; '.join(names[:5])}{more})" if names else ""
 
     def list_contents(self, document_id: str) -> str:
         d = self._open(document_id)

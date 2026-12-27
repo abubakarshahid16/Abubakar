@@ -235,11 +235,15 @@ class Gate:
         with claude_app_lane.library_documents(ids), claude_approved.carrying(ids), claude_app_lane.app_request():
             return claude_approved.refusal() is not None
 
-    def __call__(self, ids: frozenset[str]) -> frozenset[str]:
+    def lets_out(self, ids: frozenset[str]) -> frozenset[str]:
+        """Those of `ids` that may go out, asked without handing anything over: nothing is recorded, and no text rests on them."""
         ids = frozenset(ids)
-        if not ids:
-            return ids
-        ok = ids if not self._refused(ids) else frozenset(d for d in ids if not self._refused(frozenset([d])))
+        return ids if not ids or not self._refused(ids) else frozenset(d for d in ids if not self._refused(frozenset([d])))
+
+    def __call__(self, ids: frozenset[str]) -> frozenset[str]:
+        ok = self.lets_out(ids)
+        if not ok:
+            return ok
         with self._lock:
             new = ok - self.given
             if new:

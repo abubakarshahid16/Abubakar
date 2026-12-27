@@ -1423,6 +1423,13 @@ def test_not_found_is_no_fact_while_a_held_paper_of_the_contract_is_not_read(ai)
     faults = _write()["text"]["faults"]
     assert "never write as a fact" in searched[-1] and "never write as a fact" not in searched[0] and "not read in: Invented Schedule Z.pdf" in searched[-1]
     assert any(f.startswith("The letter says that something was not found, but 1 held paper(s)") and "Invented Schedule Z.pdf" in f for f in faults)
+    ai[0].clear()
+    ai[1][:] = [looks]
+    faults = _write(remark="Shorter.")["text"]["faults"]  # a paper that was only named takes the standing text from nobody
+    assert "THE TEXT THAT STANDS NOW" in ai[0][0][1] and letter_reply.OLD_NOT_GIVEN not in faults
+    with db.connect() as conn:
+        assert conn.execute("SELECT 1 FROM letter_reply_papers WHERE document_id='late'").fetchone() is None
+        assert "late" not in json.loads(conn.execute("SELECT made FROM letter_replies ORDER BY version DESC").fetchone()[0])["rests"]
     ai[1][:] = [_said()]
     assert not any("could not be read by the AI" in f for f in _write()["text"]["faults"])
 
