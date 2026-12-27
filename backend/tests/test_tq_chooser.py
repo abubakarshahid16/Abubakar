@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -29,6 +30,17 @@ def pick(says, asked, **other):
     return {"id": asked["id"], "pick": chr(65 + at), "why": "the clause names it", "document_id": "spec", "page": 1, "quote": QUOTE, **other}
 
 
+def put(task):
+    """The questions as one session sees them, its answers in the order of its own task."""
+    out = []
+    for line in task.split("THE QUESTIONS TO DECIDE:")[1].splitlines():
+        if m := re.match(r"(K\d+): ", line):
+            out.append({"id": m[1], "question": line, "options": []})
+        elif m := re.match(r"  [A-Z]: (.*)", line):
+            out[-1]["options"].append({"says": m[1]})
+    return out
+
+
 @pytest.fixture
 def on(monkeypatch):
     monkeypatch.setattr(settings, "technical_query_second_reader_enabled", True)
@@ -44,8 +56,7 @@ def play(library, letters, points, says=None, **other):
         if step == "tq-direct":
             text = letters.pop(0)
         elif step == C.STEP:
-            asked = C.choices([choice(readings=READINGS)], C.R.objections(json.dumps(points), lambda *a: True)[0])
-            text = "nothing" if says is None else json.dumps([pick(says, c, **other) for c in asked])
+            text = "nothing" if says is None else json.dumps([pick(says, c, **other) for c in put(task)])
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
         return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
 
@@ -205,7 +216,6 @@ def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_t
     pit = choice(id="D2", question="How many pits?", readings=[{"says": "one pit for the pumps", "asks": "less"}, {"says": "two pits for the pumps", "asks": "more"}])
     before = [choice(readings=READINGS), pit]
     raw = [LESS]
-    asked = C.choices(before, C.R.objections(json.dumps(raw), lambda *a: True)[0])
 
     def run(system, task, reader, *, step, **kw):
         reader.call("read_pages", {"document_id": "spec", "first_page": 1})
@@ -214,7 +224,7 @@ def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_t
             tasks.append(task)
             text = letters.pop(0)
         elif step == C.STEP:
-            text = json.dumps([pick("Plan 11" if c["decision"] == "d1" else "one pit", c) for c in asked])
+            text = json.dumps([pick("one pit" if "pits" in c["question"] else "Plan 11", c) for c in put(task)])
         return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
 
     for used, held in ((2, True), (1, False)):
@@ -327,3 +337,43 @@ def test_t8_a_long_answer_is_followed_and_an_open_question_is_said():
     assert C.followed([{"decision": "d1", "theirs": {"says": C.R._plain(long)}}], [choice(readings=[{"says": long, "asks": "more"}])]) == {"d1"}
     asked = C.choices([choice(readings=READINGS)], [])
     assert C.settled(asked, C.picked('[{"id": "K1", "pick": "open", "why": "the edition is not held"}]', asked, lambda *a: True), [], [])["beside"]
+
+
+def test_t9_what_gives_way_needs_two_sessions_and_never_on_safety(library, on):
+    turned = [full(choice(readings=READINGS)), full(choice(readings=READINGS, used=2))]
+
+    def session(says):
+        says = list(says)
+
+        def run(system, task, reader, *, step, **kw):
+            seen.append((step, task))
+            reader.call("read_pages", {"document_id": "spec", "first_page": 1})
+            text = json.dumps([LESS]) if step == C.R.STEP else letters.pop(0) if step == "tq-direct" else json.dumps([pick(says.pop(0), c) for c in put(task)])
+            return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
+
+        return run
+
+    for says, letters_used in ((["Plan 11", "Plan 11"], 2), (["Plan 11", "Plan 53B"], 1), (["Plan 53B"], 1)):
+        seen, letters = [], list(turned)
+        made = draft(*library, session(says))
+        given = [task for step, task in seen if step == C.STEP]
+        assert len(given) == len(says) and len([s for s, _t in seen if s == "tq-direct"]) == letters_used
+        assert any(C.SPLIT in x for x in notes_of(made)) is (says == ["Plan 11", "Plan 53B"])
+    seen, letters = [], [full(choice(readings=READINGS, asked="hazard")), turned[1]]
+    made = draft(*library, session(["Plan 11", "Plan 11"]))
+    assert len(letters) == 1 and any("the letter was not changed for it" in x for x in notes_of(made))
+
+
+def test_t9_a_letter_that_already_asks_less_is_confirmed_by_two():
+    asked = C.choices([choice(readings=READINGS, used=2)], [])
+    picks = C.picked(json.dumps([pick("Plan 11", asked[0])]), asked, lambda *a: True)
+    (again,) = C.giving_way(asked, picks)
+    assert [o["says"] for o in again["options"]] == [o["says"] for o in asked[0]["options"]][::-1]
+    same = C.picked(json.dumps([pick("Plan 11", again)]), [again], lambda *a: True)
+    assert C.agreed(picks, [again], same) == picks and C.agreed(picks, [again], {})["K1"]["option"] is None
+    assert C.settled(asked, C.agreed(picks, [again], {}), [], [])["hold"]
+
+
+def test_t9_an_id_given_to_another_question_is_not_followed():
+    drain = choice(id="D1", question="Is a drain needed at the skid?", readings=[{"says": "It is required", "asks": "more"}])
+    assert not C.followed([{"decision": "d1", "question": "Which way does the tank breathe?", "theirs": {"says": "It is required"}}], [drain])

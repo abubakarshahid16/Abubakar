@@ -65,7 +65,7 @@ Before you decide:
 - An open point never leaves the contractor waiting. A point that another query or CFC deals with, as an opened paper shows, is no open point of this one: the letter names that query, settles nothing of it and says what the contractor works to meanwhile; a hazard or a safety condition is still stated. The letter never says that COMPANY will advise, review, confirm or issue something later, that a point is pending or not yet decided, or that the contractor has to stop or hold until COMPANY decides; a stop is ordered only where the contract or a safety rule asks for one, with that clause. For each open point the letter says what the contractor works to now (the design papers or, where they differ, the stricter of their values) and, where a clause asks for it, what it hands in and for which approval, with that clause. What only COMPANY can give (a value, a choice, a paper) and no opened paper holds: the letter gives the basis an opened paper supports, never an assumed value or one of your own; where there is none, it says only which work goes on now. A "Decide first:" line then says what is missing, which request or part it leaves unanswered, and that the letter does not go before COMPANY has answered it. That no paper was found is never COMPANY's answer: the letter never says that something is not decided, not approved, not issued or not available, and never confirms or refuses, on that ground alone, and it does not speak of papers held or found, except in the sentence for a cited clause given above. The sentence on cost and time and a safety condition stay as described, and so does what the contractor has to show on a hazard or a value above the design before ordering or building.
 - A "Decide first:" line is one choice of COMPANY, said once. It opens with the question to decide, in one short sentence, then what speaks for each side, then what changes in the letter (words you suggest for it stand without quotation marks), or what COMPANY has to do, if it decides the other way. Its reasons and its second half stay in the same line; two different choices are never joined in one line. These always keep such a line, also where the letter stays the same: an approval COMPANY still has to give, a doubt or a second reading of a clause, cost or time, a notice, the edition of a standard, a safety directive or a rule of the authorities still to be confirmed, a saving, and a page that says otherwise than the engineer's remark. Two papers that contradict keep their own first note, "Papers contradict:", and are not repeated in a "Decide first:" line. A point is an ordinary note only when it leaves COMPANY nothing to decide, approve or confirm before the letter goes; when in doubt, it is a "Decide first:" line. A point that the engineer's remark settles or puts off is an ordinary note, also on cost or time, unless a page you opened says otherwise.
 - The project letters of both sides are papers too. Before the reply or a note says that a notice, claim, answer or project letter was not found, or refuses cost or time because a notice is missing or late, search the project letters for the subject and the item, look at the dates of those found, and open the one or two that come closest. Not every project letter is held: when none fits, only the notes say so, as "not found among the project letters held", and the reply never says or implies on that ground alone that no notice was given or that it came late. A project letter of the contractor that gives notice or reserves rights on this subject is named in the notes only, with its number, date and page. Whether it is the notice the clause asks for is a "Decide first:" line; the reply neither accepts nor denies it; a notice alone does not leave cost or time open where a ground given above refuses them. What a letter or note inside COMPANY's side says, and any project letter that is not signed or not shown as sent to the contractor, is never named, quoted or hinted at in the reply; it goes to the notes only.
-- For every query, search COMPANY's written bid answers for the item and for the subject, in the contractor's words and in the papers' words; the letter names the one that settles the point or that points the other way. An extra order that the query did not ask for goes to the notes, not into the instruction; a hazard, a value above the design, a wrong clause and two papers that give different values stay in the letter, as said above.
+- For every query, search COMPANY's written bid answers for the item and for the subject, in the contractor's words and in the papers' words; the letter names the one that settles the point or that points the other way. An extra order that the query did not ask for goes to the notes, not into the instruction; a hazard, a value above the design, a wrong clause, two papers that give different values and what the governing clause requires of the very item asked about, without which it would be built wrong, stay in the letter, as said above.
 - A safety directive or a rule of the authorities that may ask more than the value the letter gives stands in the letter as a condition on that value, also where COMPANY still has to confirm that it applies. Besides cost and time, this is the only open point that the letter itself carries; the notes say what to confirm.
 - The letter never invites a proposal of the contractor's own by which it would keep a share of a saving. It says yes or no to the idea; whether COMPANY orders the change itself or asks for a proposal is a choice for the notes, in a line that begins with "Decide first:".
 - A waiver belongs only where the contractor wants less than the contract asks. The approval of an equal or better material or method is no waiver.
@@ -622,13 +622,21 @@ def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, 
     C = technical_query_chooser
     if not C.enabled() or not (asked := C.choices(decisions, points)):
         return None, 0.0
+    seconds = 0.0
+
+    def choose(questions: list) -> dict[str, dict]:
+        nonlocal seconds
+        got = run(C.BRIEF, C.task(matter, questions), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
+        seconds += got.seconds
+        return C.picked(got.text, questions, proven) if got.ended == claude_session.FINISHED else {}
+
     try:
-        got = run(C.BRIEF, C.task(matter, asked), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
-        picks = C.picked(got.text, asked, proven) if got.ended == claude_session.FINISHED else None
+        picks = choose(asked)
+        if (again := C.giving_way(asked, picks)) and not stop.is_set():
+            picks = C.agreed(picks, again, choose(again))
         out = C.settled(asked, picks, points, told) if picks else None
-        seconds = got.seconds
     except Exception as exc:  # noqa: BLE001 - logged by type; the second reader's points go the way before
-        out, seconds = errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, 0.0))
+        out, seconds = errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, seconds))
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     return out, seconds
@@ -685,7 +693,8 @@ def _gone(first: str, second: str) -> list[str]:
     except NotWritten:  # the first letter could not be read: nothing to compare
         orders = ""
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
-    return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + said for said in lost)]
+    # the numbers of the first letter's sources name other pages now
+    return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + _MARK.sub("", said) for said in lost)]
 
 
 def _written_whole(letter: str, first: str) -> bool:

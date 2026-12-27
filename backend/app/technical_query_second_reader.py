@@ -354,9 +354,9 @@ def _hazard(d: Any) -> bool:
 
 
 def _used(decisions: list) -> dict[str, dict[str, Any]]:
-    """{id: {"says", "asks", "hazard"} of the reading in use}; an id that stands twice is not in it."""
+    """{id: {"says", "asks", "hazard", "question"} of the reading in use}; an id that stands twice is not in it."""
     keys = [_key(d) for d in decisions]
-    return {_key(d): {**d["readings"][d["used"] - 1], "hazard": _hazard(d)} for d in decisions if _key(d) and keys.count(_key(d)) == 1}
+    return {_key(d): {**d["readings"][d["used"] - 1], "hazard": _hazard(d), "question": _plain(d.get("question"))} for d in decisions if _key(d) and keys.count(_key(d)) == 1}
 
 
 def _now(d: dict[str, Any], after: list) -> dict[str, Any] | None:
