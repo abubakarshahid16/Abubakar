@@ -457,7 +457,7 @@ def _write(job: Job) -> dict[str, Any]:
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
         technical_query_direct.FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
-        around, papers.told, vendors.told if vendors else "", ALONE.format(pages=pages) if names_one else "", f"{whose} ({row['reference']}; document_id {job.document_id}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
+        around, papers.told, letter_vendors.FAILED if vendors is None else vendors.told, ALONE.format(pages=pages) if names_one else "", f"{whose} ({row['reference']}; document_id {job.document_id}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
 
     def heard(_requests: int, _calls: int) -> None:
         global _pages
@@ -481,7 +481,7 @@ def _write(job: Job) -> dict[str, Any]:
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back, opened = kept_back + more, reader.opened | other.opened
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
-    if job.kind == REPLY and (more := [x for x in (letter_vendors.unopened(vendors, opened) if vendors else letter_vendors.FAILED, _lost(before, made, rows)) if x]):
+    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "") if x]:
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):

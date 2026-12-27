@@ -129,12 +129,13 @@ def test_a_note_that_asks_to_check_first_is_named():
     ("30001111", "FACTORY OF GULF INTERNATIONAL", "| 30001111 | FACTORY OF GULF INTERNATIONAL |", (V.NAMED, True)),
     ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NUMBER, True)),
     ("30001111", "BLUERlDGE PROCESS CO", "| 30001111 | BLUERIDGE PROCESS |", (V.NUMBER, True)), ("30001111", "ACME PUMPS", "| 30001111 | OLD MILL |", (V.NUMBER, True)),
-    ("30001111", "ABB LTD", "| 30002222 | ABB |", (V.NAMED, False)), ("30001111", "STEEL CO LTD", "the pipe is steel", ("", False)),
+    ("30001111", "ABB LTD", "| 30002222 | ABB |", (V.NAMED, False)), ("4400", "ACMEWERK AG", "30001111 Acmewerk AG Germany", (V.NAMED, False)), ("30001111", "STEEL CO LTD", "the pipe is steel", ("", False)),
     ("30001111", "VALVE WORLD", "a valve is late", ("", False)),
     ("30001111", "ACME ENGINEERING N.V., BELGIUM", "| 30009998 | ACME ENGINEERING NV |", (V.NAMED, False)),
     ("2031", "ACME ENGINEERING", "dated 4 November 2031", ("", False))])  # fmt: skip
 def test_only_the_same_company_is_named(number, name, line, said):
-    assert V._how(number, name, [(line, V._in_a_row(line))]) == said
+    rows = [(line, V._in_a_row(line))]
+    assert V._how(number, name, rows, V._cells(rows)) == said
 
 
 def test_a_row_that_was_not_seen_never_gives_its_item_to_the_company_above():
@@ -203,3 +204,13 @@ def test_the_number_of_a_letter_that_may_not_go_out_stays_out(ai, monkeypatch): 
     monkeypatch.setattr(letter_reply.Gate, "__call__", lambda self, ids: asked(self, ids - {"o14"}))
     _write()
     assert "came with a letter of COMPANY that cannot be read now, not shown as sent" in ai[0][0][1] and "0014-31" not in ai[0][0][1]
+
+
+def test_a_list_whose_order_nothing_shows_guesses_no_company():
+    assert V.rows_of(BEFORE, ([ITEM], []), None) == ([], True)
+
+
+@pytest.mark.usefixtures("lists")
+def test_items_beyond_the_most_are_said():
+    many = " ".join(f"60001{n:05d}" for n in range(V._ITEMS + 1))
+    assert "NOT looked up" in _look(many).told and f"60001{V._ITEMS:05d}" in _look(many).told

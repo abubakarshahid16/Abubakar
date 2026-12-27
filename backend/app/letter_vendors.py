@@ -21,7 +21,7 @@ _LONG = re.compile(r"(?<!\d)(300\d{5})(?!\d)")
 #: A list with short vendor numbers begins the row with the number and the name on one line.
 _SHORT = re.compile(r"^[ \t]*+(\d{2,5})[ \t]++(?=[^\n]*[A-Za-z]{2})", re.MULTILINE)
 _LEAST = 5  # rows on a page of a list; a letter or a specification that names the item has fewer
-_ITEMS, _SHOWN, _PAGES = 8, 60, 12
+_ITEMS, _SHOWN, _PAGES = 30, 60, 12
 #: How a firm is registered: the name ends there, and a country may stand behind it.
 _ENDINGS = frozenset(["CO", "LTD", "LLC", "LLP", "INC", "SPA", "SRL", "SL", "GMBH", "BV", "NV", "SA", "SAS", "AG", "KG", "PLC", "PVT", "PTE", "CORP", "CORPORATION", "COMPANY", "LIMITED", "WLL", "FZE", "FZCO"])
 _SMALL = frozenset(["THE", "AND", "OF", "FOR", "AL", "EL", "DE", "LA"])
@@ -91,15 +91,18 @@ def _company(text: str) -> str:
     return " ".join(line.split())[:90]
 
 
-def rows_of(text: str, asked: tuple[list[str], list[str]], item_first: bool) -> tuple[list[tuple[str, str]], bool]:
-    """((vendor number, name) of each row of this page that holds one of the items, whether there is an item whose row could not be read)."""
+def rows_of(text: str, asked: tuple[list[str], list[str]], item_first: bool | None) -> tuple[list[tuple[str, str]], bool]:
+    """((vendor number, name) of each row of this page that holds one of the items, whether there is an item whose row could not be read).
+    `item_first`: None when nothing shows the order; then no row is guessed."""
     out, unread = [], False
     vendors = list(_LONG.finditer(text))
     marks = list(_ITEM.finditer(text))
     for m in marks:
         if m[1] not in asked[0]:
             continue
-        if item_first:
+        if item_first is None:
+            mine = None
+        elif item_first:
             until = next((x.start() for x in marks if x.start() > m.start()), len(text))
             mine = next((v for v in vendors if m.end() <= v.start() < until), None)
         else:
@@ -120,20 +123,25 @@ def rows_of(text: str, asked: tuple[list[str], list[str]], item_first: bool) -> 
     return list(dict.fromkeys(out)), unread
 
 
-def _how(number: str, name: str, lines: list[tuple[str, str]]) -> tuple[str, bool]:
+def _cells(lines: list[tuple[str, str]]) -> frozenset[str]:
+    """What stands in the cells of the letter's table."""
+    return frozenset(_in_a_row(cell).strip() for line, _row in lines if "|" in line for cell in line.split("|"))
+
+
+def _how(number: str, name: str, lines: list[tuple[str, str]], cells: frozenset[str]) -> tuple[str, bool]:
     """(how the letter names this company, whether it gives this list's number for it)."""
-    mine = words(name)
+    mine, there = words(name), re.compile(rf"(?<![\d.,]){number}(?![\d.,]\d|\d)")
+    given = any(there.search(line) for line, _row in lines)
     # a short number is one only in a table's row, for elsewhere it is a year or a page
-    by_number = [row for line, row in lines if re.search(rf"(?<![\d.,]){number}(?![\d.,]\d|\d)", line) and (len(number) == 8 or "|" in line)]
+    by_number = [row for line, row in lines if there.search(line) and (len(number) == 8 or "|" in line)]
     if len(mine) > 1 and any(f" {' '.join(mine)} " in row for _line, row in lines):
-        return NAMED, bool(by_number)
-    if len(mine) == 1 and len(mine[0]) > 2 and any(re.search(rf"\b{re.escape(mine[0])}\b", line) for line, _row in lines):
-        return NAMED, bool(by_number)  # one word is a name only in capitals: "the pipe is steel" names nobody
+        return NAMED, given
+    if len(mine) == 1 and len(mine[0]) > 2 and any(re.search(rf"\b(?:{mine[0]}|{mine[0].capitalize()})\b", line) for line, _row in lines):
+        return NAMED, given  # one word is a name only with a capital: "the pipe is steel" names nobody
     if any(f" {' '.join(mine[:2])} " in row for row in by_number if mine):
         return NAMED, True
     if by_number:  # never "another name": a typing error, a badly read list or a table with one cell a line looks the same
         return NUMBER, True
-    cells = {_in_a_row(cell).strip() for line, _row in lines if "|" in line for cell in line.split("|")}
     if any(len(cell) > 4 and f"{' '.join(mine)} ".startswith(f"{cell} ") for cell in cells):
         return SHORTER, False
     return "", False
@@ -150,6 +158,8 @@ def look(conn, letter: str, readable: frozenset[str], gate: Callable[[frozenset[
     asked = (every[0][:_ITEMS], every[1][:_ITEMS])
     if not any(asked):
         return Found("", {})
+    left = [*every[0][_ITEMS:], *(f"KM {x}" for x in every[1][_ITEMS:])]
+    nothing = Found(_not_looked_up(left), {})
     text = "COALESCE(p.text, '') || char(10) || COALESCE(o.text, '')"
     source = "pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL"
     ids = json.dumps(sorted(readable - leave_out))
@@ -164,23 +174,28 @@ def look(conn, letter: str, readable: frozenset[str], gate: Callable[[frozenset[
     given = gate(frozenset(d for d, _n, _t in listed)) if listed else frozenset()
     listed = [x for x in listed if x[0] in given]
     if not listed:
-        return Found("", {})
+        return nothing
     names = {d: a or b for d, a, b in conn.execute("SELECT id, display_name, filename FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(given)),))}
     lines = [(x, _in_a_row(x)) for x in letter.split("\n") if x.strip()]
+    cells = _cells(lines)
     found: dict[str, list[Row]] = {}
     unread: dict[str, list[int]] = {}
     for d in sorted(given):
-        some = [t for (t,) in conn.execute(f"SELECT {text} FROM {source} WHERE p.document_id=? AND p.page_no > 1 ORDER BY p.page_no LIMIT 20", (d,))]
-        first = (_item_first(some) or _item_first([t for x, _n, t in listed if x == d])) > 0
+        some = [t for (t,) in conn.execute(f"SELECT {text} FROM {source} WHERE p.document_id=? ORDER BY p.page_no LIMIT 20", (d,))]
+        votes = _item_first(some[1:]) or _item_first([t for x, _n, t in listed if x == d]) or _item_first(some)
+        first = votes > 0 if votes else None
         for _d, n, t in (x for x in listed if x[0] == d):
             rows, missed = rows_of(t, asked, first)
-            found.setdefault(d, []).extend(Row(d, n, number, name, *_how(number, name, lines)) for number, name in rows)
+            found.setdefault(d, []).extend(Row(d, n, number, name, *_how(number, name, lines, cells)) for number, name in rows)
             if missed:
                 unread.setdefault(d, []).append(n)
     if not any(r.how for rows in found.values() for r in rows) and not _ASKS.search(letter):
-        return Found("", {})
-    left = [*every[0][_ITEMS:], *(f"KM {x}" for x in every[1][_ITEMS:])]
+        return nothing
     return _told(asked, left, {d: f"{n}{f' ({came[d]})' if came and d in came else ''}" for d, n in names.items()}, found, unread)
+
+
+def _not_looked_up(left: list[str]) -> str:
+    return f"NOT looked up in the vendor lists by code, because the letter names more than {_ITEMS} items: {', '.join(left)}" if left else ""
 
 
 def _numbers(pages: set[int]) -> str:
@@ -208,7 +223,7 @@ def _told(asked: tuple[list[str], list[str]], left: list[str], names: dict[str, 
             "that a company is acceptable). Look at every list for every company of the letter, also under another vendor number, and open the page before you decide on it: limits and remarks stand there. "
             "A company that stands on one list and not on another is a matter of its own. For a company of the letter without a row here, search its name with find_words before you say that it is on no list.")  # fmt: skip
     if left:
-        parts.append(f"NOT looked up by code, because the letter names more than {_ITEMS} items: {', '.join(left)}")
+        parts.append(_not_looked_up(left))
     return Found("\n".join([head, *parts]), pages)
 
 
