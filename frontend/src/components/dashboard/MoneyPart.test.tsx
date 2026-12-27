@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
-import { actOn } from "./cardActs";
+import { actOn, matterOf, Why } from "./cardActs";
 import { MoneyPart, rightsOf, useMoneyPart } from "./MoneyPart";
 import { dollars, paperWord } from "./moneyWords";
 
@@ -178,6 +178,15 @@ describe("the button of a point about a letter", () => {
     expect([act.go, act.rest.map((r) => r.name), onOpen.mock.calls[0]![0]]).toEqual(["Open letter L-00074", ["KJO letter L-0033-31", "TQ-5", "0817_INV, page 1"], { view: "technicalQueries", search: "?kind=LETTER&letter=INV-ABC-XYZ-L-74" }]);
     expect(actOn(card("Check our reply", [], { letters: [ours] }), vi.fn()).go).toBe("Open KJO letter L-0033-31");
     expect(actOn(card("Answer letter L-74", ["INV-L-00174.pdf"]), vi.fn()).go).toBe("Open TQ-5");
+  });
+  it("puts a letter it only quotes after its question, and a question only our draft connects nowhere near the button", () => {
+    const quoted = { ...theirs, named: false }, act = actOn(card("Decide the pipe", [], { letters: [quoted] }), vi.fn());
+    expect([act.go, act.rest.map((r) => r.name)]).toEqual(["Open TQ-5", ["letter L-00074"]]);
+    const aside = card("Seek a credit", [], { letters: [theirs], questions: [{ id: "q5", ref: "TQ-5", beside: true }] });
+    expect([actOn(aside, vi.fn()).go, actOn(aside, vi.fn()).rest, matterOf(aside)]).toEqual(["Open letter L-00074", [], ["letter-INV-ABC-XYZ-L-74"]]);
+    expect([matterOf(card("Decide the pipe", [], { letters: [quoted] })), matterOf(card("A", [], { letters: [quoted], questions: [] }))]).toEqual([["q5"], ["letter-INV-ABC-XYZ-L-74"]]);
+    render(<Why c={aside} rest={[]} />);
+    expect(screen.getByText(/also put TQ-5 here\. Only a draft of ours connects it/)).toBeTruthy();
   });
   it("opens the question first when the title names it", () => {
     expect(actOn(card("Answer TQ-5 now", [], { letters: [theirs] }), vi.fn()).go).toBe("Open TQ-5");

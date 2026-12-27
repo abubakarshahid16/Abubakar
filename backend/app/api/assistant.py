@@ -187,6 +187,8 @@ class AssistantQueryRef(BaseModel):
     status: str | None = None
     #: what it is about, in words
     about: str | None = None
+    #: the card is about a letter, and nothing but a draft of ours connects this question with it
+    beside: bool = False
 
 
 class AssistantTodayPaper(BaseModel):
@@ -202,6 +204,8 @@ class AssistantTodayLetter(BaseModel):
     #: its short number as it is written: "L-00012", ours "L-0009-31"
     ref: str
     ours: bool = False
+    #: False: its words name it nowhere, it is only quoted
+    named: bool = True
 
 
 class AssistantTodayCard(BaseModel):

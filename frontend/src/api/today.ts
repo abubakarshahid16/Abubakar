@@ -2,9 +2,9 @@
  *  then shows its counted figures only. */
 import { request, type ShapeCheck } from "./client";
 
-export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string; /** What it is about, in words. */ about?: string | null }>;
+export interface TodayCard { title: string; text: string | null; tone: string; questions: Array<{ id: string; ref: string; /** What it is about, in words. */ about?: string | null; /** Only a draft of ours connects it with the card's letter. */ beside?: boolean }>;
   /** False: no contract, standard or contractor text is quoted for it. */ proven?: boolean; /** A date or a mark; for the money question, who acts. */ tag?: string | null; /** The pages its quoted words stand on. */ papers?: Array<{ document_id: string; name: string; page: number | null; quote?: string | null }>;
-  /** The letters it is about, the contractor's first; an older server names none. */ letters?: Array<{ letter: string; ref: string; ours: boolean }>;
+  /** The letters it is about, the contractor's first; an older server names none. */ letters?: Array<{ letter: string; ref: string; ours: boolean; /** False: only quoted, no word of the card names it. */ named?: boolean }>;
   /** What is at stake, and the next step: one line each. A reading made before 25 Dec 2026, 12:00 has none. */ short?: string | null; do?: string | null;
   /** What it is about for KJO; null in an older reading. */ side?: "lose" | "save" | "delay" | "right" | null; /** What KJO can save or claim in the same matter. */ save?: string | null; /** The amount it is about, as a paper prints it; null: none is proven. */ sum?: string | null;
   /** The questions it speaks of that KJO has answered already. */ answered?: string[] }

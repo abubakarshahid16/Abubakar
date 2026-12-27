@@ -106,22 +106,19 @@ export function kjoQuestions(day: Point[], { points: money, rights = [], late = 
   const paid = money.map((p) => ({ ...p, side: p.card.side ?? (p.card.tone === "risk" ? "lose" : null) })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
   const first = lead.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? lead.find((p) => p.card.proven !== false);
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
-  // a matter of both readings stands once, under the money reading's question; only a question's last point stays where it is
-  const beside = { lose: 0, save: 0, delay: late.length, right: rights.length } as Record<string, number>;
-  for (const p of marked.slice(paid.length).filter((d) => d.side && !d.shown.first)) {
+  // a matter of both readings that stands under two questions says so, or its two steps read as two matters
+  for (const p of marked.slice(paid.length)) {
     const same = marked.slice(0, paid.length).find((m) => m.side && m.side !== p.side && meet(m, p));
-    if (!same || marked.filter((x) => x.side === p.side).length + (beside[p.side!] ?? 0) < 2) continue;
-    same.shown = { ...same.shown, also: [...(same.shown.also ?? []), p.shown] };
-    marked.splice(marked.indexOf(p), 1);
+    if (same) p.shown = { ...p.shown, known: [p.shown.known, `The same matter as \u201c${same.shown.title}\u201d above.`].filter(Boolean).join(" ") };
   }
   const of = (side: string) => oneOrder([...marked].filter((p) => p.side === side).sort((a, b) => rank(a, first) - rank(b, first)));
-  // a saving told with another point is no second one: the matter's own card comes first, then whoever said it first
-  const saves = marked.filter((p) => p.card.save && p.side !== "save").filter((p, i, them) => !marked.some((m) => m.side === "save" && meet(m, p)) && !them.slice(0, i).some((m) => meet(m, p) || m.card.save === p.card.save));
+  // the same sentence is no second saving; another sentence on the same matter is folded into that matter's own card
+  const saves = marked.filter((p) => p.card.save && p.side !== "save").filter((p, i, them) => !them.slice(0, i).some((m) => m.card.save === p.card.save));
   const saved = saves.map((p) => ({ ...p, shown: { ...p.shown, key: `${p.shown.key}-save`, title: p.card.save!.replace(/\.$/, ""), stake: `Goes with: ${p.shown.title}.`, first: undefined, advice: undefined, sum: undefined, when: undefined, tone: undefined } }));
   const none = (words: string) => (sure ? `The AI found no point about this in the papers it read. ${words}` : "Not known now: the AI\u2019s reading for this is missing, old or not complete. Ask again below.");
-  return { first: first ? marked.find((p) => p.card === first.card)!.shown : undefined, by: first?.by, rest: oneOrder(marked.filter((p) => p.side === null)), questions: [
+  return { first: first ? marked[all.indexOf(first)]!.shown : undefined, by: first?.by, rest: oneOrder(marked.filter((p) => p.side === null)), questions: [
     { key: "lose", tone: "lose", ask: "Where can KJO lose money?", points: of("lose"), none: none("That does not prove that there is none.") },
-    { key: "save", tone: "save", ask: "Where can KJO save money or claim a credit?", points: [...of("save"), ...oneOrder(saved)], none: none("Ask the contract person when the contractor\u2019s work gets less.") },
+    { key: "save", tone: "save", ask: "Where can KJO save money or claim a credit?", points: oneOrder([...marked.filter((p) => p.side === "save").sort((a, b) => rank(a, first) - rank(b, first)), ...saved]), none: none("Ask the contract person when the contractor\u2019s work gets less.") },
     { key: "delay", tone: "delay", ask: "What can delay the project, or waits for KJO?", points: [...of("delay"), ...late], none: none("Nothing with a known date is late with KJO.") },
     { key: "right", tone: "right", ask: "Which rights and time limits run out?", points: [...rights, ...of("right")], none: "No contract day that the app can prove is shown now." },
   ] };
@@ -143,8 +140,8 @@ export function dayOf(t: Today, day: string, beside: Beside, onOpen: (to: Target
   const points = (fresh ? t.cards : []).map((c, i): Point => { const { rest: all, ...act } = actOn(c, onOpen), rest = all.filter((r) => !c.questions.some((q) => q.id === r.key)), said = c.short ?? c.text ?? undefined; return { ids: matterOf(c), card: c, by: `The AI\u2019s reading, ${at}. An engineer checks it before anyone acts.`, shown: {
     key: `${i}-${c.title}`, title: c.title, proven: c.proven, stake: said, sum: sumOf(c), advice: c.do ?? undefined, known: answeredWords(c), who: actor(c.tag), sign: <PaperSign type="correspondence" family={familyOf("correspondence")} />, when: i === 0 && c.do && t.decide?.by ? `By ${t.decide.by}` : c.tone === "risk" ? "Risk" : undefined, tone: c.tone === "risk" ? "late" : undefined,
     note: c.proven === false ? "No contract, standard or contractor text is quoted for this point." : undefined,
-    about: c.questions.map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    why: (c.text && c.text !== said) || rest.length > 0 ? <Why c={c.text === said ? { ...c, text: null } : c} rest={rest} /> : undefined, ...act } }; });
+    about: c.questions.filter((q) => !q.beside).map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
+    why: (c.text && c.text !== said) || rest.length > 0 || c.questions.some((q) => q.beside) ? <Why c={c.text === said ? { ...c, text: null } : c} rest={rest} /> : undefined, ...act } }; });
   const sure = made && t.dropped === 0 && !t.trouble && t.cards.every((c) => !!c.side) && beside.sure === true;
   return { made, fresh, at, sure, ...(fresh || beside.points.length > 0 ? kjoQuestions(points, beside, sure) : { first: undefined, by: undefined, questions: null, rest: [] }) };
 }

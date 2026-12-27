@@ -135,15 +135,14 @@ it("each point stands under the question it answers; one that names a saving too
   expect(rest.map((p) => p.title)).toEqual(["Older point"]); // what it is about was not asked yet: nobody guesses
 });
 
-it("one matter stands once: a saving is not told again beside its own card, and a point of both readings is one", () => {
+it("one matter is told as one: a saving is folded into its own card, no saving is lost, and a point of both readings says so", () => {
   const on = (letter: string, over: Partial<TodayCard>): Point => ({ ...point({ proven: true, ...over }), ids: [`letter-${letter}`] });
   const money = [on("74", { title: "Fence", side: "lose" }), on("12", { title: "Credit for two gates", side: "save" }), on("9", { title: "Promise", side: "lose" })];
-  const day = [on("12", { title: "Gates again", side: "delay", save: "Two gates may bring a credit" }), on("5", { title: "Road", side: "delay", save: "Less road" }), on("6", { title: "Roof", side: "delay", save: "Less road" }), on("9", { title: "Promise again", side: "right" })];
+  const day = [on("12", { title: "Gates again", side: "delay", save: "Two gates may bring a credit" }), on("12", { title: "Crane", side: "delay", save: "No crane is needed" }), on("5", { title: "Road", side: "delay", save: "Less road" }), on("6", { title: "Roof", side: "delay", save: "Less road" }), on("9", { title: "Promise again", side: "right" })];
   const { questions, first } = kjoQuestions(day, { points: money, rights: [{ key: "r", title: "Last day" }] }, true);
-  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Promise"], ["Credit for two gates", "Less road"], ["Road", "Roof"], ["Last day"]]);
-  expect([questions[0]!.points[1]!.also?.map((p) => p.title), questions[1]!.points[0]!.also?.map((p) => p.title), first?.title]).toEqual([["Promise again"], ["Gates again"], "Fence"]);
-  // the only point of a question stays there, or the page would say that nothing was found
-  expect(kjoQuestions([on("9", { title: "Alone", side: "delay" })], { points: money }, true).questions[2]!.points.map((p) => p.title)).toEqual(["Alone"]);
+  expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Promise"], ["Credit for two gates", "Less road"], ["Gates again", "Road", "Roof"], ["Last day", "Promise again"]]);
+  expect(questions[1]!.points[0]!.also?.map((p) => p.title)).toEqual(["Two gates may bring a credit", "No crane is needed"]);
+  expect([questions[3]!.points[1]!.known, first?.title, first?.known]).toEqual(["The same matter as \u201cPromise\u201d above.", "Fence", undefined]);
 });
 
 it("a question without a point says so, and never that there is nothing", () => {

@@ -67,7 +67,7 @@ CARD_FORM = """Everything is judged by KJO's interest: money KJO can lose, money
 - "save": one sentence of at most 16 words with what KJO can get back or need not pay in the same matter (less work, a credit), only when a paper or the contractor's own words say so; else empty. A credit needs the clause on changes: read it, and when it asks for a formal change first, say so. A cost that stays with the contractor anyway, or a right we only reserved, is no saving: leave it empty.
 - "sum": the one amount this matter is about, only the figure with its currency as a line you quote for this card prints it; empty when no paper names it. Never an amount you worked out.
 All of them are as careful as the text and say nothing that the papers do not say; the rules for the text hold for them too. Never say that the app saved money. Look for a saving as hard as for a loss, but name none that no paper shows.
-A title or a step never closes a matter for good ("accept nothing", "refuse", "reject"): say what is missing first ("confirm nothing yet", "answer after the contract person has read it"). When our contract already gives the contractor a part of what they ask, that part stands in "short" or "do".
+A title or a step never closes a matter for good ("accept nothing", "refuse", "the contract person refuses", "seek a credit"): say what is missing first ("confirm nothing yet", "answer after the contract person has read it"). When our contract already gives the contractor a part of what they ask, that part stands in "short" or "do".
 When you say that KJO may owe time or money, name in the same sentence the conditions the clause sets (whose delay it is, whether the contractor must give notice first); when they do not fit, say "only if the contract's conditions are met". Never say that silence helps the contractor unless a clause you quote says so.
 Never advise to ask the contractor for a price or a proposal. Name a letter of ours with its whole short number and its year, as the list gives it ("our letter L-0009-26"), and theirs as "letter L-00012"; never a number alone.
 A reply of ours that is older than the contractor's letter does not answer it: compare both dates before you advise to check or send it. A due date that only our own log gives is "the date in our log".
@@ -277,8 +277,8 @@ def shown(scope: AccessScope, about: Fixed = TODAY) -> dict[str, Any]:
     for c in cards:
         papers = _papers(c, analysis)
         about_letters = card_letters.of(c, papers, listed)
-        mine = {q["id"] for q in card_letters.questions(c, analysis, about_letters)}
-        drawn.append((c | {"questions": [q for q in c["questions"] if q["id"] in mine], "title": card_letters.careful(c["title"]), "do": card_letters.careful(c.get("do"))}, papers, about_letters))
+        aside = card_letters.beside(c, analysis, about_letters)
+        drawn.append((c | {"questions": [q | {"beside": q["id"] in aside} for q in c["questions"]], "title": card_letters.careful(c["title"]), "do": card_letters.careful(c.get("do"))}, papers, about_letters))
     return out | {
         "state": "ready", "made_at": made_at, "dropped": len(analysis["cards"]) - len(cards),
         "cards": [{k: c[k] for k in ("title", "text", "tone", "proven")} | {"questions": [q | {"about": about_words.get(q["id"]) or None} for q in c["questions"]], "tag": c.get("tag"), "short": c.get("short") or None, "do": c.get("do") or None, "side": c.get("side") or None, "save": c.get("save") or None, "sum": _sum(c, analysis), "papers": papers, "letters": about_letters, "answered": _answered(c)} for c, papers, about_letters in drawn],

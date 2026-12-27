@@ -19,12 +19,15 @@ export function actOn(c: TodayCard, onOpen: Open) {
   const letter = (l: (typeof letters)[number]) => ({ key: `letter-${l.letter}`, name: l.ours ? `KJO letter ${l.ref}` : `letter ${l.ref}`, title: undefined as string | undefined, go: l.ours ? `Open KJO letter ${l.ref}` : `Open letter ${l.ref}`, onOpen: () => onOpen({ view: "technicalQueries", search: letterSearch(l.letter) }) });
   const question = (q: (typeof c.questions)[number]) => ({ key: q.id, name: q.ref, title: undefined as string | undefined, go: `Open ${q.ref}`, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) });
   const paper = (p: (typeof papers)[number]) => ({ key: `${p.document_id}-${p.page}`, name: paperWord(p.name, p.page), title: p.name as string | undefined, go: openWords(p.name), onOpen: () => openPage({ documentId: p.document_id, page: p.page, name: p.name, quote: p.quote }) });
-  const inTitle = c.questions.filter((q) => c.title.includes(q.ref));
-  const all = [...inTitle.map(question), ...letters.map(letter), ...c.questions.filter((q) => !inTitle.includes(q)).map(question), ...papers.map(paper)];
+  const own = c.questions.filter((q) => !q.beside), inTitle = own.filter((q) => c.title.includes(q.ref)), named = letters.filter((l) => l.named !== false);
+  const all = [...inTitle.map(question), ...named.map(letter), ...own.filter((q) => !inTitle.includes(q)).map(question), ...letters.filter((l) => !named.includes(l)).map(letter), ...papers.map(paper)];
   return { rest: all.slice(1), go: all[0]?.go, onGo: all[0]?.onOpen };
 }
-/** What makes two points one matter: a question, or the contractor's letter they are about. */
-export const matterOf = (c: TodayCard) => [...c.questions.map((q) => q.id), ...(c.letters ?? []).filter((l) => !l.ours).map((l) => `letter-${l.letter}`)];
+/** What makes two points one matter: a question, or the contractor's letter they are about. A letter that is only quoted counts where nothing else does. */
+export function matterOf(c: TodayCard): string[] {
+  const own = c.questions.filter((q) => !q.beside).map((q) => q.id), theirs = (c.letters ?? []).filter((l) => !l.ours), named = theirs.filter((l) => l.named !== false);
+  return [...own, ...(named.length > 0 || own.length > 0 ? named : theirs).map((l) => `letter-${l.letter}`)];
+}
 
 /** The reason, the papers and who read it, for who wants to know more than the two lines. */
 export function Why({ c, by, rest }: { c: TodayCard; /** Who read it and when, where the page does not say so over all of them. */ by?: string; rest: ReturnType<typeof actOn>["rest"] }) {
@@ -32,6 +35,7 @@ export function Why({ c, by, rest }: { c: TodayCard; /** Who read it and when, w
     <Stack gap={2}>
       {c.text ? <Small>{c.text}</Small> : null}
       {rest.length > 0 ? <Small>It rests on: {rest.map((r, i) => <span key={r.key}>{i ? "; " : ""}<LinkButton title={r.title} onClick={r.onOpen}>{r.name}</LinkButton></span>)}</Small> : null}
+      {c.questions.some((q) => q.beside) ? <Small>The AI also put {c.questions.filter((q) => q.beside).map((q) => q.ref).join(", ")} here. Only a draft of ours connects it with this letter.</Small> : null}
       <Small>{c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name, c.papers[0].page)}. ` : ""}{by ? `${by}.` : ""}</Small>
     </Stack>
   );
