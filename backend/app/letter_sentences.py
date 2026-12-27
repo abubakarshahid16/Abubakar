@@ -96,4 +96,4 @@ def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
 
 
 def _plain(sentence: str) -> str:
-    return " ".join(_SOURCE.sub("", sentence).split()).replace(" .", ".")
+    return " ".join(re.sub(r"^\W*(?:\d{1,2}[.)]|\(?[a-z]\))\s+", "", _SOURCE.sub("", sentence)).split()).replace(" .", ".")

@@ -462,7 +462,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             return kept, seconds, 0  # the first letter stands, with every point open
         same = R.same_words(made, after)
         doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back if same or o.get("code"))]
-        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": "\n\n".join([made["letter"], *([R.LEFT, *made["decide"]] if made["decide"] else [])])}, seconds, new.kept_back
+        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, (kept or {**made, "second": [R.NOT_READ]}, seconds, 0))
 

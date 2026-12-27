@@ -848,7 +848,7 @@ def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second)
 def test_a_choice_asked_in_other_words_is_no_dropped_choice(now, asked):
     first = "May their inspectors visit in January? If yes: a day."
     answers = [{"asked": "a visit", "answer": "open", "decided_by": "", "not_held": ""}]
-    said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first]}, {"answers": answers, "decide": [now]})
+    said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first], "letter": ""}, {"answers": answers, "decide": [now], "letter": ""})
     assert (not said) == asked
 
 
@@ -1235,7 +1235,7 @@ def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_re
     ai[1][:] = [_said(), json.dumps([_point()]), _said("Another letter. [S1]")]
     text = _write()["text"]
     assert api.LetterTextOut.model_validate(text).model_dump()["first_letter"] == text["first_letter"]  # the page gets only what the model names
-    assert text["first_letter"].startswith("COMPANY does not send") and "[S1]" not in text["first_letter"]
+    assert "The first letter:\n\nCOMPANY does not send" in text["first_letter"] and "[S1]" not in text["first_letter"]
     assert not any("came in after" in f for f in text["faults"])
     _paper("n15", f"{MINE}00015 CV.pdf", "Invented CV.")
     letters.read_files()
@@ -1279,3 +1279,18 @@ def test_a_later_letter_that_the_text_did_not_know_is_said_and_holds(ai, monkeyp
     with pytest.raises(letter_reply.NotNow):
         letter_reply.approve(row, text["version"], False, None)
     assert not any("wrote again on this matter" in f for f in _write()["text"]["faults"])  # written afresh: now it had it
+
+
+def test_one_marked_sentence_does_not_cover_a_payment_without_a_source(ai):
+    ai[1][:] = [_said("COMPANY does not send the data sheets.\n\n1. CONTRACTOR sends them first (7.1.9). [S1]\n\n2. CONTRACTOR has no right to more time and bears the whole cost.\n\n3. COMPANY pays the invoice in full within 7 days.")]
+    fault = next(f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NO_SOURCE))
+    assert "bears the whole cost" in fault and "in full within 7 days" in fault and "sends them first" not in fault
+
+
+def test_a_right_that_the_second_writing_takes_out_and_a_leave_that_it_gives_are_said(ai, second):
+    one = "COMPANY agrees when CONTRACTOR sends the pump data sheets first. [S1]"
+    ai[1][:] = [_said(f"{one} COMPANY keeps its right to suspend the work. COMPANY welcomes the visit."), json.dumps([_point()]), _said(f"{one} CONTRACTOR may order the valves first. [S1]")]
+    text = _write()["text"]
+    assert any("took this out of the letter: COMPANY keeps its right to suspend the work." in f and "visit" not in f for f in text["faults"])
+    assert any("newly allows or promises this: CONTRACTOR may order the valves first." in f for f in text["faults"])
+    assert "- COMPANY welcomes the visit." in text["first_letter"]

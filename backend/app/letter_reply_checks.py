@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from . import letter_reader, letters
+from . import letter_reader, letter_sentences, letters
 from . import technical_query_direct as D
 from .db import connect
 
@@ -46,6 +46,7 @@ _AFTER_REVIEW = re.compile(r"\b(?:after|once|upon|following|on completion of|whe
 _WILL_ANSWER = re.compile(r"\bCOMPANY\b[^.;]{0,60}\b(?:(?:will|shall|is to)\b[^.;]{0,60}\b(?:answer|reply|respond|decide|decision|approval|position|advise|inform|confirm|state)|answers|replies|responds|decides|(?:gives|issues|confirms) (?:its|the|an?) (?:final )?(?:answer|decision|position|approval|reply)|answer follows)\b")
 _WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d{1,2} \w+ \d{4}\b|\b(?:\d+|two|three|five|seven|ten|fourteen|fifteen|twenty|thirty) (?:\w+ )?days?\b|\[[^\[\]]{0,200}COMPANY", re.IGNORECASE)
 NO_DATE = "The letter promises an answer later without a date: "
+NO_SOURCE = "These sentences settle cost, time or a permission and name no source. Look for the clause before you approve: "
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -302,6 +303,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
             faults.append(f"A sentence names clause {', '.join(clauses)}, but {_which(marks)} behind it {'does' if len(marks) == 1 else 'do'} not show it. Open the clause and compare.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
+    if said.get("result") != RIGHT and in_letter and (bare := letter_sentences.alone(letter)):
+        faults.append(f"{NO_SOURCE}{' / '.join(bare)}")
     if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
     if said.get("no_list"):
