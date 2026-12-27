@@ -696,7 +696,7 @@ def test_s25_what_only_one_of_two_readings_finds_goes_back(library, both):
     for one, other in (("[]", json.dumps([point(**VENT)])), (json.dumps([point(**VENT)]), "[]")):
         run = two(full(choice()), one, other, full(choice()))
         made = draft(*library, run)
-        assert {x["step"] for x in run.seen[1:3]} == {R.STEP, R.STEP_TOO}
+        assert {x["step"] for x in run.seen[1:3]} == {R.STEP, f"{R.STEP}-2"}
         assert len(run.seen) == 4 and "vent of 50 mm" in run.seen[3]["task"] and held(made)
         readers = [x["reader"] for x in run.seen[:3]]
         assert len({id(r) for r in readers}) == 3 and all("secret" not in r.ids for r in readers)
@@ -717,6 +717,27 @@ def test_s25_one_reading_that_fails_is_said_and_costs_the_other_nothing(library,
 def test_s25_two_clean_readings_hold_nothing(library, both):
     made = draft(*library, two(full(choice()), "[]", "[]"))
     assert not held(made) and not any("second reading" in x for x in notes_of(made))
+
+
+def test_s27_four_readings_side_by_side_and_what_only_the_last_finds_goes_back(library, both, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_four_second_readers_enabled", True)
+    run = two(full(choice()), "[]", json.dumps([point(**VENT)]), full(choice()))
+    made = draft(*library, run)
+    readers = run.seen[1:5]
+    assert len(run.seen) == 6 and {x["step"] for x in readers} == {R.STEP, *(f"{R.STEP}-{n}" for n in (2, 3, 4))} and len({id(x["reader"]) for x in run.seen[:5]}) == 5
+    assert sorted(x["system"] for x in readers) == sorted([R.CLAUSES + R.BRIEF, R.OTHER_END + R.BRIEF] * 2) and all("secret" not in x["reader"].ids for x in readers)
+    assert "vent of 50 mm" in run.seen[5]["task"] and held(made)
+    failed = draft(*library, two(full(choice()), "[]", RuntimeError("invented"), full(choice())))
+    assert any(R.HALF_READ in x for x in notes_of(failed))
+
+
+def test_s27_points_of_one_page_and_decision_stand_together_and_the_second_is_short():
+    a, b, c = _read(point(decision="D1", better="Plan 53B for the pump")), _read(point(decision="D2", better="A vent stays open")), _read(point(decision="D1", better="Plan 53B with a tank"))
+    points, _cut = R.join([a, b, c])
+    assert [p["decision"] for p in points] == ["D1", "D1", "D2"]
+    short, other = R.said(points[1], " [S901]", points[0]), R.said(points[2], "", points[1])
+    assert short.startswith("on the same decision and page") and points[1]["better"] in short and points[1]["why"] in short and "[S901]" in short
+    assert other.startswith("a second AI reader") and R.said({**points[1], "proven": False}, "", points[0]).startswith("a second AI reader")
 
 
 def _read(*points, good=True):

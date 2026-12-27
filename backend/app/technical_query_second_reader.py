@@ -25,7 +25,6 @@ from .config import settings
 from .technical_query_decide import SETTLE_FIRST
 
 STEP = "tq-second-reader"
-STEP_TOO = "tq-second-reader-2"
 #: The longest the second reading may take (seconds).
 SECONDS = 10 * 60.0
 #: The sources of the second reader's points get numbers from here on, away from the writer's own.
@@ -47,7 +46,7 @@ BRIEF = """You are a second senior engineer of COMPANY. A colleague wrote the re
 For each decision of the letter:
 - Open the paper that governs it, and the paper's own definition of each level, limit, distance or word the decision rests on. Is there another reading, and does it ask more? A letter that uses the easier reading, or accepts a drawing that meets only the easier one, is wrong unless an opened page settles it.
 - A definition in the governing specification or standard stands above the label, note or legend of a drawing. A drawing that names or measures it differently does not settle the reading.
-- Is there a paper that stands above the ones used, or a written bid answer on this same item, that decides otherwise? Search the record of bid answers for the reason behind the requirement too (the danger or duty that sets the value), not only for its name.
+- Is there a paper that stands above the ones used, or a written bid answer on this same item, that decides otherwise? Of two answers on this same item the later one, by the dates on their pages, is COMPANY's decision, also when it asks less. Search the record of bid answers for the reason behind the requirement too (the danger or duty that sets the value), not only for its name.
 - Where the colleague's decision rests on a page that settles it, leave it closed unless you name the page that decides THIS question otherwise and stands above the first one: a true quote about another matter, or one that only shows that the matter could also be asked, confirmed or left open, is no objection. That holds for the edition of a standard too: the contract's date rule settles it.
 - Does the letter let work begin, or an order go out, that an opened page holds until something is agreed, approved, checked or handed in?
 - Does the letter fix a value, keep an old one or ask for more, where the contract leaves it to the standard and the party's own validated result?
@@ -87,7 +86,7 @@ YOUR REPLY:
 {reply}"""
 
 NO_LIST = "the AI did not write down the readings it chose between, so the app could not compare its choice. Read the deciding page before you approve."
-HALF_READ = "one of the two second readings of the decisions did not finish; the other one did. Compare the decision with its page before you approve, or ask for the reply again."
+HALF_READ = "a part of the second readings of the decisions did not finish; the rest did. Compare the decision with its page before you approve, or ask for the reply again."
 NOT_READ = "the second reading of the decisions did not finish. Compare the decision with its page before you approve, or ask for the reply again."
 WRITTEN_AGAIN = " The letter was written again after this point was raised: see whether it now settles it."
 NOT_COMPARED = ("the letter was written a second time, and the app could not compare its readings with the first ones. Compare each answer with the query "
@@ -298,7 +297,7 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
 
 
 def join(reads: list[tuple[list[dict[str, Any]], int] | None]) -> tuple[list[dict[str, Any]], int] | None:
-    """The points of two readings as one list, those that hold first. A point of the second reading is dropped only where the first one says the very
+    """The points of the readings as one list, those that hold first, those of one page together. A point of a later reading is dropped only where another one says the very
     same: smoke and gas detection, 10 and 20 percent, open and closed share nearly all their words, and a hazard that is lost may cost the answer,
     where one that is said twice costs a line. None: no reading could be used."""
     good = [r for r in reads if r is not None]
@@ -313,7 +312,7 @@ def join(reads: list[tuple[list[dict[str, Any]], int] | None]) -> tuple[list[dic
                 out.append(o)
             elif (o["proven"], o["scoped"]) > (out[n]["proven"], out[n]["scoped"]):
                 out[n] = o  # the same, and code could confirm this one
-    out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"]))
+    out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"], o["document_id"], str(o["page"]).zfill(6), o["decision"]))
     return out, sum(cut for _points, cut in good)
 
 
@@ -343,12 +342,15 @@ def _scoped(o: dict[str, Any], document_id: str, page: Any, proven) -> bool:
             and bool(proven(document_id, at, quote)))  # fmt: skip
 
 
-def said(o: dict[str, Any], mark: str = "") -> str:
-    """One objection as a note for the engineer; `mark` names its page as a source of the reply."""
+def said(o: dict[str, Any], mark: str = "", before: dict[str, Any] | None = None) -> str:
+    """One objection as a note for the engineer; `mark` names its page as a source of the reply. `before`: the point above it; where that is on the same
+    decision and page, this one says only what it adds, so that four readers do not make four long notes of one rule. Nothing it asks is left out."""
     ground = "" if o["proven"] or (o["about"] == "not asked" and o["effect"] != "unsafe") else " The app did not find the words it rests on: read the page yourself."
     later = " It says a later contract paper took the item out of the work: check that this paper is later and in force." if _may_ask_less(o) else ""
     if o["proven"] and o["asks"] == "more" and not o["scoped"]:
         ground += " It did not show that the rule covers this case: read the clause's scope and exemptions."
+    if before and o["proven"] and o["decision"] and all(o[k] == before[k] for k in ("decision", "document_id", "page", "proven", "effect", "asks", "about", "removed")) and advice_only(o) == advice_only(before):
+        return f"on the same decision and page another AI reader says. Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}"
     return (f"a second AI reader says this decision {_EFFECT.get(o['effect'], 'may be wrong')}. Question: {o['question']}. The letter: {o['letter']}. "
             f"Better: {o['better']}. Why: {o['why']}{mark}.{later}{ground}")  # fmt: skip
 

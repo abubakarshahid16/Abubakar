@@ -97,12 +97,12 @@ FORM = "The query is below: its e-mails and attachments, with what was read from
 OPEN = "These attachments are also documents you may open with the tools, to see their pages as pictures: {ids}."
 IN_FORCE = "Contract papers held in more than one revision; the ones in force are:\n{names}\nOlder ones are left out of the library you see."
 #: COMPANY's answers to bidders beside the task, and how much of each.
-BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
+BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. Where two answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
 {answers}"""
 BID_CHARS = 1200
 #: Beside the second engineer's points: the record looked through again in HIS words. The query's words did not lead to the answer on a subject it never names
 #: (count of 27 Dec 2026: of the 42 questions of ten CFCs the new letters left nine out with a loss; one answer stood second for his question and nowhere for the query's words).
-BID_ANSWERS_AGAIN = """MORE OF COMPANY'S WRITTEN BID ANSWERS, found with the second engineer's questions (not handed over before). Read each one to its answer. One that answers a point for this same item is COMPANY's decision for that point, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest the point on it. One about another item, size, service or condition decides nothing here: leave it out.
+BID_ANSWERS_AGAIN = """MORE OF COMPANY'S WRITTEN BID ANSWERS, found with the second engineer's questions (not handed over before). Read each one to its answer. One that answers a point for this same item is COMPANY's decision for that point, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest the point on it. Where two answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand. One about another item, size, service or condition decides nothing here: leave it out.
 {answers}"""
 BID_MORE = 20
 FACTS = "Noted for this project, not confirmed by COMPANY. Open the paper a line names, check it there, and never give a line as COMPANY's word:\n{facts}"
@@ -502,8 +502,9 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own)
-            third = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) if settings.technical_query_two_second_readers_enabled else None
-            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, third=third,
+            beside = 0 if not settings.technical_query_two_second_readers_enabled else 3 if settings.technical_query_four_second_readers_enabled else 1
+            others = [library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) for _ in range(beside)]
+            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, others=others,
                                                            lay=lambda text, points, had: _whole(text, points, had, scope.readable, gate, reader.ids), query=f"{task}\n{given}",
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
@@ -550,27 +551,28 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None, lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
     second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does); `again`: the bid answers nearest some questions;
-    `third`: the look of another second reader beside the first (None: one reads). A fault in here never costs the letter: it is held as not read a second time."""
+    `others`: the looks of further second readers beside the first (none: one reads). A fault in here never costs the letter: it is held as not read a second time."""
     from . import errors
 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, third=third, lay=lay, query=query)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, others=others, lay=lay, query=query)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _looks(matter: str, reply: str, other, third, *, run, stop, heard, laid: str = "") -> list[Any]:
-    """The second reading, or two side by side when `third` has a look into the library of its own (`other` counts for both afterwards). One that
-    fails leaves the other; both failing is a fault, as with one. `laid`, the clauses cut out whole, goes to the one that compares clauses: with them in
-    both hands the two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026)."""
+def _looks(matter: str, reply: str, other, others, *, run, stop, heard, laid: str = "") -> list[Any]:
+    """The second reading, or two or four side by side, each of `others` with a look into the library of its own (`other` counts for all afterwards). One
+    that fails leaves the rest; all failing is a fault, as with one. `laid`, the clauses cut out whole, goes to one that compares clauses only: with them
+    in both hands two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026). Four: each way of reading once more, one of
+    those that compare clauses by its own look alone. Four letters, blind, 100 points: two readings 70 right and 3 unsafe, four 90 right and none unsafe."""
     from . import errors
 
     R = technical_query_second_reader
@@ -578,16 +580,18 @@ def _looks(matter: str, reply: str, other, third, *, run, stop, heard, laid: str
     def look(brief: str, eyes, step: str = R.STEP, beside_it: str = ""):
         return run(brief, "\n\n".join(x for x in (matter, beside_it, reply) if x), eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
 
-    if third is None:
+    if not others:
         return [look(R.BRIEF, other, beside_it=laid)]
-    with ThreadPoolExecutor(2, thread_name_prefix="tq-second") as pool:
-        both = [pool.submit(look, R.CLAUSES + R.BRIEF, other, beside_it=laid), pool.submit(look, R.OTHER_END + R.BRIEF, third, R.STEP_TOO)]
-        failed = [b.exception() for b in both]
-    other.opened |= third.opened
-    other.pictured |= third.pictured
+    ways = ((R.CLAUSES, R.STEP, laid), (R.OTHER_END, f"{R.STEP}-2", ""), (R.CLAUSES, f"{R.STEP}-3", ""), (R.OTHER_END, f"{R.STEP}-4", ""))
+    with ThreadPoolExecutor(1 + len(others), thread_name_prefix="tq-second") as pool:
+        every = [pool.submit(look, way + R.BRIEF, eyes, step, given) for (way, step, given), eyes in zip(ways, (other, *others), strict=False)]
+        failed = [x.exception() for x in every]
+    for eyes in others:
+        other.opened |= eyes.opened
+        other.pictured |= eyes.pictured
     if all(failed):
         raise failed[0]
-    return [errors.fell_back("technical_query_direct: one of two second readings failed; the other goes on", e, claude_session.Answer()) if e else b.result() for b, e in zip(both, failed, strict=True)]
+    return [errors.fell_back("technical_query_direct: one of the second readings failed; the rest goes on", e, claude_session.Answer()) if e else x.result() for x, e in zip(every, failed, strict=True)]
 
 
 def _pages_cited(letter: str) -> set[tuple[str, int]]:
@@ -598,7 +602,7 @@ def _pages_cited(letter: str) -> set[tuple[str, int]]:
         return set()
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None, lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
@@ -613,7 +617,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
-    looked = _looks(matter, f"THE REPLY TO CHECK:\n{answer.text}", other, third, run=run, stop=stop, heard=heard, laid=lay(answer.text, [], matter) if lay else "")
+    looked = _looks(matter, f"THE REPLY TO CHECK:\n{answer.text}", other, others, run=run, stop=stop, heard=heard, laid=lay(answer.text, [], matter) if lay else "")
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     reads = [R.objections(x.text, proven) if x.ended == claude_session.FINISHED else None for x in looked]
@@ -622,7 +626,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     R.duties(points, _pages_cited(letter.text))
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
-    told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
+    told = [(o, R.said(o, f" [S{n}]" if n in sources else "", points[at - 1] if at else None)) for at, (n, o) in enumerate(enumerate(points, R.FIRST_SOURCE))]
     unread = [R.NOT_READ] if read is None else [R.HALF_READ] if None in reads else []
     lines = [*(line for o, line in told if not R.advice_only(o)), *found, *unread, *([R.CUT.format(n=cut)] if cut else [])]
     beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]
