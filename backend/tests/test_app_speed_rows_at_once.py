@@ -112,7 +112,7 @@ def test_r2_no_list_of_all_papers_is_read_row_by_row(library, monkeypatch):
     reader = library_reader.Reader(scope)
     assert len(reader.ids) == PAPERS and reader._documents["p07"]["filename"] == "p07.pdf"
     said, refused = reader.call("find_words", {"words": "pump casing", "limit": 5})
-    assert not refused and said[0]["text"].startswith(f"{PAPERS} page(s) have these words, the first 5:")
+    assert not refused and said[0]["text"].startswith(f"{PAPERS} page(s) have these words, the first 5 (go on with skip=5")
     assert counted.rows < PAPERS / 2
 
 

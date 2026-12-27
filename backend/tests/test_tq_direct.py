@@ -1005,3 +1005,15 @@ def test_a_page_with_words_of_its_own_also_gives_what_only_the_picture_reading_s
     assert page.startswith(stamps) and page.endswith(f"{L.ALSO_SEEN}\nPIT 7 DEPTH 3.2 m")
     assert L._page_words(stamps, "sheet 1 OF 2\nIssued for design") == stamps == L._page_words(stamps, None)
     assert L._page_words("", "PIT 7") == f"{L.RECOGNISED}\nPIT 7" and L._page_words(None, None) == L.NO_TEXT
+
+
+def test_a_long_list_of_pages_can_be_read_to_its_end(library):
+    from app import library_reader as L
+
+    with db.connect() as conn:
+        conn.executemany("INSERT INTO pages (document_id, page_no, text, char_count) VALUES ('spec', ?, 'an invented flange note', 23)", [(n,) for n in range(501, 513)])
+    reader = L.Reader({"spec"})
+    first, second = reader.find_words("invented flange", limit=5), reader.find_words("invented flange", limit=10, skip=5)
+    assert "12 page(s) have these words, the first 5 (go on with skip=5," in first and "page 505 |" in first and "page 506 |" not in first
+    assert "page 505 |" not in second and "page 506 |" in second and "page 512 |" in second and "numbers 6 to 12:" in second and "go on" not in second
+    assert "none after number 40" in reader.find_words("flange", skip=40)

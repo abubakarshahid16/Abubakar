@@ -56,8 +56,8 @@ TOOLS = (
           "and page. Then open the page itself.", {"query": _STR, "document_id": _STR, "limit": _INT}, ["query"]),
     _tool("find_documents", "Find documents by number, title, file name or role. Returns ids, revisions and page counts.",
           {"words": _STR, "limit": _INT}, ["words"]),
-    _tool("find_words", "Find every page that has exactly these words, in the whole library or in one document.",
-          {"words": _STR, "document_id": _STR, "limit": _INT}, ["words"]),
+    _tool("find_words", "Find every page that has exactly these words, in the whole library or in one document. 'skip' goes on after the first pages of a long list.",
+          {"words": _STR, "document_id": _STR, "limit": _INT, "skip": _INT}, ["words"]),
     _tool("list_contents", "List a document's headings and clauses with their pages.", {"document_id": _STR}, ["document_id"]),
     _tool("read_pages", f"Read full pages as text with their tables, up to {PAGES_AT_ONCE} pages at a time.",
           {"document_id": _STR, "first_page": _INT, "last_page": _INT}, ["document_id", "first_page"]),
@@ -211,12 +211,12 @@ class Reader:
             return "No document has these words in its name, title or number. Try the number alone, or find_words."
         return "\n".join([*out, *([f"({len(ranked) - most} more: give the number, or fewer and rarer words)"] if len(ranked) > most else [])])
 
-    def find_words(self, words: str, document_id: str | None = None, limit: int | None = None) -> str:
+    def find_words(self, words: str, document_id: str | None = None, limit: int | None = None, skip: int | None = None) -> str:
         asked = _one_line(words)
         if len(asked) < 2:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
-        most = _limit(limit, 25, 100)
+        most, before = _limit(limit, 25, 100), _limit(skip, 0, 1_000_000) if skip else 0
         # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
         # words in this order, the pattern keeps those where nothing else stands between them
         like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
@@ -237,10 +237,13 @@ class Reader:
                                                       "WHERE p.rowid IN (SELECT value FROM json_each(?)) ORDER BY p.document_id, p.page_no", (some,)):  # fmt: skip
                     if at := exact.search(words_there):
                         found += 1
-                        if len(rows) < most:
+                        if found > before and len(rows) < most:
                             rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
-        out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
+        end = before + len(rows)
+        rest = f" (go on with skip={end}, or name one document, or use rarer words)" if rows and end < found else ""
+        here = f", none after number {before}." if found and not rows else f", numbers {before + 1} to {end}{rest}:" if before else f", the first {end}{rest}:" if rest else ":"
+        out = [f"{found} page(s) have these words{here}"]
         for d, n, text in rows:
             if d in given:
                 out.append(f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}...")

@@ -22,6 +22,8 @@ from .db import connect
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
 MAX_CHARS, MAX_EMAIL_CHARS = 16_000, 4_000
+#: The same for the writer that works in one long session (`technical_query_direct`): the question is read whole, a cut only stops a runaway file.
+SESSION_ROOM = (120_000, 20_000)
 #: The material is never a SOURCE of a stated fact; it IS the basis of the QUESTIONS the reply asks the asking party (IQ benchmark
 #: diagnosis, 16 Dec 2026: the drawings showed what changed at the interface, and no impact question was asked).
 HEAD = (
@@ -296,11 +298,13 @@ def form_begun(document_id: str) -> bool:
         return any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
 
 
-def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False) -> tuple[str, frozenset[str]]:
+def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False, room: tuple[int, int] = (MAX_CHARS, MAX_EMAIL_CHARS)) -> tuple[str, frozenset[str]]:
     """(the material as one labelled text block, the attachment documents it actually carries). ("", {}) when the query has none.
     An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
     entirely by the size limit is not declared as carried. `answered`: COMPANY's reply to the query is on record, so
-    any attachment may be or hold that reply (a letter, a badly read scan, a mixed file): all are left out and counted; the question stays."""
+    any attachment may be or hold that reply (a letter, a badly read scan, a mixed file): all are left out and counted; the question stays.
+    `room`: the most characters in all, and of them for the e-mails."""
+    most, for_mail = room
     may = own_attachment_ids(conn, query_id, allowed_document_ids)
     out = _held_out(
         conn, query_id
@@ -310,7 +314,7 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
     given_mail, held_mail = _messages(
         conn, query_id, held_out_message_ids(conn, query_id)
     )
-    emails = _cut("\n\n".join(given_mail), MAX_EMAIL_CHARS, "the e-mails")
+    emails = _cut("\n\n".join(given_mail), for_mail, "the e-mails")
     rows = conn.execute(
         "SELECT a.document_id, a.media_type, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
         "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' ORDER BY a.created_at, a.id",
@@ -318,7 +322,7 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
     ).fetchall()
     rows = _form_first(conn, query_id, rows)
     own = _own(conn, query_id)
-    room = MAX_CHARS - len(emails)
+    left = most - len(emails)
     given: list[str] = []
     carried: set[str] = set()
     seen: set[str] = set()
@@ -345,13 +349,13 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
         if answered:
             maybe_reply += 1
             continue
-        if room <= 200:
+        if left <= 200:
             cut_out += 1
             continue
         text = _cut(
-            _attachment(conn, doc, len(carried) + 1, row[1], str(row[2] or ""), own), room, "this attachment"
+            _attachment(conn, doc, len(carried) + 1, row[1], str(row[2] or ""), own), left, "this attachment"
         )
-        room -= len(text) + 2
+        left -= len(text) + 2
         given.append(text)
         carried.add(doc)
     notes = [
