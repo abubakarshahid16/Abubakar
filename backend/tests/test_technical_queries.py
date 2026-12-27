@@ -1594,6 +1594,17 @@ def test_gmail_message_normalization_and_worker_are_retry_safe():
         AccessScope("u1", frozenset()),
     )
     assert str(response.path) == original
+    # the data folder moved to another computer: the reference still names the old one's folder
+    with __import__("app.db", fromlist=["connect"]).connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET raw_storage_ref='/Users/old/data/technical_query_mail/' || raw_message_hash || '.eml'"
+        )
+    moved = download_original_query_email(
+        first[0]["query_id"],
+        stored["messages"][0]["id"],
+        AccessScope("u1", frozenset()),
+    )
+    assert str(moved.path) == original
     with pytest.raises(HTTPException) as blocked:
         download_original_query_email(
             first[0]["query_id"],

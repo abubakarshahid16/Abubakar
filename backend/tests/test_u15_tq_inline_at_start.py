@@ -69,3 +69,13 @@ def test_the_import_thread_marks_them_first_and_a_fault_never_stops_it(monkeypat
     monkeypatch.undo()
     monkeypatch.setattr(gmail_import_jobs, "mark_stored_inline_pictures", broken)
     assert gmail_import_jobs.mark_inline_pictures_everywhere() == 0
+
+
+def test_the_pictures_are_marked_after_the_data_moved_to_another_mac():
+    folder = settings.data_dir / "technical_query_mail"
+    folder.mkdir()
+    name = "a" * 64 + ".eml"  # as the app names a kept e-mail
+    _stored_mail(folder / name)
+    _import(None, f"/Users/old/data/technical_query_mail/{name}")
+    gmail_import_jobs.mark_inline_pictures_everywhere()
+    assert _marked()[("TQ-None invented", "logo1.gif")] == 1
