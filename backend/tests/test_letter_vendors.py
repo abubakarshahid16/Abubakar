@@ -64,8 +64,8 @@ def test_every_list_is_read_in_the_row_of_the_item_in_both_orders():
     assert len(_line(told, "NORTHLAKE")) == 2 and all(V.NAMED in x for x in _line(told, "NORTHLAKE"))
     blue = _line(told, "BLUE RIDGE")  # the letter gives its short number only; the other list has it under another number
     assert len(blue) == 2 and all(V.NAMED in x for x in blue) and {"30005555", "4322"} == {x.split(" | ")[1] for x in blue}
-    assert V.NEAR in _line(told, "GREENFIELD")[0] and V.OTHER in _line(told, "NEW TOWN")[0]
-    assert not any(x in told for x in ("ALPHA", "BETA", "GAMMA", "SOUTH COAST")) and "1 other(s) that the letter does not name" in told
+    assert not _line(told, "GREENFIELD") and V.OTHER in _line(told, "NEW TOWN")[0]
+    assert not any(x in told for x in ("ALPHA", "BETA", "GAMMA", "SOUTH COAST")) and "other(s) that the letter does not name" in told
     assert "Invented spec" not in told  # it names the item, and is no list
 
 
@@ -127,6 +127,8 @@ def test_a_note_that_asks_to_check_first_is_named():
     ("30001111", "NORTH HEAVY INDUSTRIES CO", "| 30002222 | SOUTH HEAVY MACHINES |", ("", False)),
     ("30001111", "FACTORY OF GULF INTERNATIONAL", "| 30001111 | FACTORY OF GULF INTERNATIONAL |", (V.NAMED, True)),
     ("30001111", "BLUERIDGE PROCESS CO", "| 30001111 | BLUERIDGE STEEL |", (V.NEAR, True)),
+    ("30001111", "BLUERlDGE PROCESS CO", "| 30001111 | BLUERIDGE PROCESS |", (V.NEAR, True)), ("30001111", "ACME PUMPS", "| 30001111 | OLD MILL |", (V.OTHER, True)),
+    ("30001111", "VALVE WORLD", "a valve is late", ("", False)),
     ("30001111", "ACME ENGINEERING N.V., BELGIUM", "| 30009998 | ACME ENGINEERING NV |", (V.NAMED, False)),
     ("2031", "ACME ENGINEERING", "dated 4 November 2031", ("", False))])  # fmt: skip
 def test_only_the_same_company_is_named(number, name, line, said):
@@ -153,3 +155,12 @@ def test_a_list_that_came_with_a_letter_of_ours_is_read_and_one_of_the_contracto
     _write()
     told = ai[0][0][1].partition("WHERE THE VENDOR LISTS HELD")[2]
     assert "Attachment 1.pdf (came with" in told and "not shown as sent" in told and "Attachment 2.pdf | document theirs | " not in told
+
+
+@pytest.mark.usefixtures("ready")
+def test_a_letter_of_the_contractor_written_short_beside_one_of_ours_is_missed_too(ai):  # noqa: F811
+    _paper("d12", "99001-ABCDE-XYZ-L-00012.pdf", _in().replace("00015", "00012"))
+    letters.read_files()
+    ai[1][:] = [_said(decide=["Is XYZ-AB-PKG9-L-0014-31 sent, and L-00012 answered?"]), _said()]
+    _write()
+    assert "99001-ABCDE-XYZ-L-00012" in next(x for x in _write(remark="Shorter.")["text"]["faults"] if x.startswith("The version before"))

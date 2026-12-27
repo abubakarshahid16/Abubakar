@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from typing import Any, NamedTuple
 
 from .db import rows_at_once
@@ -25,10 +26,8 @@ _ITEMS, _SHOWN = 5, 60
 #: How a firm is registered: the name ends there, and a country may stand behind it.
 _ENDINGS = frozenset(["CO", "LTD", "LLC", "LLP", "INC", "SPA", "SRL", "SL", "GMBH", "BV", "NV", "SA", "SAS", "AG", "KG", "PLC", "PVT", "PTE", "CORP", "CORPORATION", "COMPANY", "LIMITED", "WLL", "FZE", "FZCO"])
 _SMALL = frozenset(["THE", "AND", "OF", "FOR", "AL", "EL", "DE", "LA"])
-#: These alone bring nobody to mind: many firms begin with them.
-_SHARED = frozenset(["SAUDI", "ARABIA", "ARABIAN", "KUWAIT", "GULF", "NATIONAL", "GENERAL", "INTERNATIONAL", "UNITED", "GLOBAL", "MIDDLE", "EASTERN", "HEAVY", "INDUSTRIAL", "INDUSTRIES", "FACTORY", "STEEL"])
 _FAR = 5  # lines between the beginning of a row and its item; more than that and a row in between was not seen
-NAMED, NEAR, OTHER = "named in the letter", "the first word of this name stands in the letter: compare the names", "the letter gives this vendor number to another name"
+NAMED, NEAR, OTHER = "named in the letter", "the letter gives this vendor number, with a name written otherwise: compare the names before you say that the number is wrong", "the letter gives this vendor number to another name"
 UNOPENED = "The held vendor lists name companies of this letter under numbers that the letter does not give, on pages the AI did not open: {pages}. Compare them before you approve."
 #: Only then "no row names a company of this letter" says something; a schedule names items too.
 _ASKS = re.compile(r"\b(?:vendors?|manufacturers?|suppliers?|bidders?)\b", re.IGNORECASE)
@@ -126,9 +125,11 @@ def _how(number: str, name: str, lines: list[tuple[str, str]]) -> tuple[str, boo
         return NAMED, bool(by_number)
     if any(f" {' '.join(mine[:2])} " in row for row in by_number if mine):
         return NAMED, True
-    if mine and len(mine[0]) > 4 and there and mine[0] not in _SHARED:
-        return NEAR, bool(by_number)
-    return (OTHER, True) if by_number else ("", False)
+    if not by_number:
+        return "", False
+    # a typing error or a badly read list is no other company
+    alike = any(SequenceMatcher(None, mine[0], w).ratio() >= 0.8 for row in by_number for w in row.split()) if mine else False
+    return (NEAR if alike else OTHER), True
 
 
 def _shown(name: str, page: int) -> str:

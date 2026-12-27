@@ -361,9 +361,20 @@ def _lost(before: dict[str, Any] | None, made: dict[str, Any], rows: list[dict[s
     if not before or before["kind"] != REPLY:
         return ""
     old, new = before["made"], "\n".join([made["subject"], *made["references"], made["letter"], *made["decide"], *made["notes"]])
-    there = {letters.key(x) for x in letter_reader.numbers(new)}
-    known = {r["letter"] for r in rows}  # a number written short can be read with the wrong series
-    gone = [x for x in dict.fromkeys(letter_reader.numbers("\n".join([*old["references"], old["letter"], *old["decide"]]))) if letters.key(x) in known - there]
+    known = {r["letter"]: r["reference"] for r in rows}
+
+    def named(text: str) -> dict[str, str]:
+        """The letters of the list that a text names. One written short can be read with COMPANY's series, so the contractor's is tried too."""
+        out = {}
+        for x in letter_reader.numbers(text):
+            number = letters._parts(letters.key(x))[1]
+            at = letters.key(x) if letters.key(x) in known else next((r["letter"] for r in rows if r["side"] != letters.OUT and letters._parts(r["letter"])[1] == number), None) if number else None
+            if at:
+                out[at] = known[at]
+        return out
+
+    there = named(new)
+    gone = [name for at, name in named("\n".join([*old["references"], old["letter"], *old["decide"]])).items() if at not in there]
     days = [x for x in dict.fromkeys(_DAY.findall(re.sub(r"\[[^\[\]]*\]", " ", old["letter"]))) if x.casefold() not in " ".join(new.split()).casefold()]
     return LOST.format(names=", ".join([*gone, *days])) if gone or days else ""
 
