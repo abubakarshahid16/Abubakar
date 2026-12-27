@@ -894,7 +894,7 @@ def test_too_firm_goes_back_only_where_the_answer_rests_on_the_attachment_not_he
     assert any("only COMPANY can decide" in f for f in faults) and len(ai[0]) == sessions and "document_id d16;" in ai[0][1][1]
 
 
-@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "yes", 2), ("Send us the list of approved vendors.", "yes", 2), ("update the list of approved mills with mill X", "yes", 3), ("the list of approved mills with mill X", "yes", 3), ("mill X on the list of approved mills", "yes", 3), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
+@pytest.mark.parametrize(("asked", "answer", "sessions"), [("approval of the coordinator", "conditional", 3), ("approval of the coordinator", "no", 2), ("approval of the coordinator", "open", 2), ("a date for the visit", "yes", 2), ("the list of approved steel mills", "yes", 2), ("Send us the list of approved vendors.", "yes", 2), ("update the list of approved mills with mill X", "yes", 3), ("the list of approved mills with mill X", "yes", 3), ("mill X on the list of approved mills", "yes", 3), ("Provide the list of approved vendors including Acme", "yes", 3), ("the list of approved mills naming Acme", "yes", 3), ("list of approved welders deployed offshore", "yes", 3), ("add mill X to the list of approved mills", "yes", 3), ("add vendor X to the approved vendor list", "yes", 3), ("to have the engineer approved before the start", "yes", 3)])
 def test_an_approval_beside_an_attachment_not_held_goes_back_by_code(ai, second, monkeypatch, asked, answer, sessions):
     monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
     ai[1][:] = [_said(answers=[{"asked": asked, "answer": answer}]), "[]", _said(answers=[{"asked": asked, "answer": "open"}])]
@@ -956,6 +956,8 @@ def test_the_id_of_a_paper_proves_no_number(ai, monkeypatch):
     ("Permits follow Clause 9.4.2 [S1].", "7.1.9", True),
     ("Permits follow Clause 7.1 [S1].", "", False),  # its part 7.1.9 stands on the page
     ("Permits follow Clause 7.1.91 [S1].", "", True),
+    ("Permits follow Clause 9.4.2 in the General Terms [S1].", "7.1.9", True),
+    ("Permits follow Clause **9.4.2** of the Contract, Rev. 2 [S1].", "7.1.9", True),
     ("The pipe section 12.5 m long came on (27.12.31) [S1].", "7.1.9", False),
     ("Permits follow Clause 9.4.2 [S9].", "7.1.9", False),  # no such source: said as not found
     ("Permits follow Clause 9.4.2 and Clause 7.1.9 [S1].", "", False),

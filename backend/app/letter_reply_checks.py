@@ -23,8 +23,8 @@ _LETTERED_MARKS = re.compile(r"([\[(\u3010])\s*(S\s?\d{1,3}[a-z]?(?:\s*(?:,|;|&|
 _SPAN_WORD = re.compile(r"-|\u2013|\bto\b", re.IGNORECASE)
 #: One sentence with the marks that stand behind its full stop ("Art. 7.1" does not end one), and the clauses it names. In round brackets only a
 #: number of three parts is a clause: "(1.5 m)" and "(27.12.2031)" are none.
-_SENTENCE = re.compile(r"[^\n]+?(?:(?<!\bart)(?<!\bpara)(?<!\bcl)(?<!\bsec)(?<!\bno)[.!?;](?:[ \t]*\[S\d{1,3}\])*(?=\s|$)|(?=\n|$))", re.IGNORECASE)
-_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|cl\.|(?:sub-?)?articles?|art\.|(?:sub-?)?sections?|sec\.|paragraphs?|para\.?)\s+(?:no\.\s*)?(\d{1,3}(?:\.\d{1,3})+)|\((?!\d\d\.\d\d\.\d\d\b)(\d{1,3}(?:\.\d{1,3}){2,}))(?!\.?\d)(?!\s*(?:mm?|cm|km|bar|in|kg|%)(?:\W|$))", re.IGNORECASE)
+_SENTENCE = re.compile(r"[^\n]+?(?:(?<!\bart)(?<!\bpara)(?<!\bcl)(?<!\bsec)(?<!\bno)(?<!\bexh)(?<!\brev)(?<!\batt)(?<!\bapp)[.!?;](?:[ \t]*\[S\d{1,3}\])*(?=\s|$)|(?=\n|$))", re.IGNORECASE)
+_NAMED_CLAUSE = re.compile(r"(?:\b(?:clauses?|cl\.|(?:sub-?)?articles?|art\.|(?:sub-?)?sections?|sec\.|paragraphs?|para\.?)\s+(?:no\.\s*)?(\d{1,3}(?:\.\d{1,3})+)|\((?!\d\d\.\d\d\.\d\d\b)(\d{1,3}(?:\.\d{1,3}){2,}))(?!\.?\d)(?!\s*(?:mm?|cm|km|bar|kg|%)(?:\W|$))", re.IGNORECASE)
 #: A place COMPANY fills in: whatever stands in square brackets and is no source mark, closed or not; the asked words in round ones; a line to write on.
 _BLANK = re.compile(r"\[(?!S\d{1,3}\])[^\[\]]{0,400}\]?|\(\s*COMPANY (?:to|has to|must) (?:(?:fill|insert|complete|add)\b|decide\b|confirm\b(?!\s+(?:receipt|that|whether|if)\b))[^()]{0,400}\)?|[<{]\s*COMPANY\b[^<>{}]{0,400}|\bTB[CD]\b|_{3,}", re.IGNORECASE)
 _DECIDE = re.compile(r"^(?:\[S\d{1,3}\]|[\W\d_])*decide first\b\W*", re.IGNORECASE)
@@ -235,7 +235,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
 
 def _clauses_and_marks(letter: str) -> list[tuple[list[str], list[int]]]:
     """Of each sentence the clauses it names and the sources marked behind it, where it has both."""
-    found = [(list(dict.fromkeys(a or b for a, b in _NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]) for m in _SENTENCE.finditer(letter)]
+    found = [(list(dict.fromkeys(a or b for a, b in _NAMED_CLAUSE.findall(m[0]))), [int(n) for n in dict.fromkeys(_MARK.findall(m[0]))]) for m in _SENTENCE.finditer(letter.replace("**", ""))]
     return [(clauses, marks) for clauses, marks in found if clauses and marks]
 
 
