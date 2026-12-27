@@ -151,7 +151,7 @@ def _unmatched(said: list[str], held: list[str]) -> list[str]:
     """The listed papers that no held file fits: neither a number nor two words (or the only one) of the entry stand in a file's line. Two wrong
     files were counted as the two listed ones (audit of 28 Dec 2026). An entry with no word to compare is left out."""
     def signs(x: str) -> tuple[set[str], set[str]]:
-        bare = re.sub(r"^\W*\d{1,2}\s*[.)\-:]\s*", "", x).casefold().replace("_", " ")
+        bare = re.sub(r"^\W*\d{1,2}\s*[.)\-:]\s*", "", re.sub(r"\.(?:pdf|docx?|xlsx?|pptx?|zip)\b", " ", x.casefold())).replace("_", " ")
         return {re.sub(r"\W", "", n) for n in re.findall(r"[a-z0-9]*\d[\w\-/.]{3,}", bare)}, {w[:6] for w in re.findall(r"[^\W\d_]{4,}", bare) if w not in _COMMON}
 
     files = [signs(" ".join(x.split(" | ")[1:3])) for x in held]  # its name and title, not the id and the pages
