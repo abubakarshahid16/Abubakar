@@ -109,3 +109,8 @@ def test_the_check_mail_names_the_number_and_not_how_it_was_made(monkeypatch):
     decide, check = mail.open_points(_stored(monkeypatch, (WORK, PICTURE, NUMBERS)))
     assert sum(x.startswith(N.NUMBER) for x in check) == 1 and not any(x.startswith(N.NUMBER) for x in decide)
     assert not any(x.startswith(N.MADE) for x in [*decide, *check])
+
+
+def test_words_of_a_table_stand_in_the_fold():
+    draft = _draft("**Company evaluation**\nFine.\n\n**Basis**\n- Book, page 4", notes=(D.TABLE_NOTE.format(names="Book, page 4"),))
+    assert N.made(draft) == ["Read from a table: Book, page 4."] and N.points(draft) == []
