@@ -50,8 +50,7 @@ NOT_READ = "The second AI reading of the decisions did not finish. Compare each 
 NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
-#: "The list of approved mills" asks for a list, not for an approval.
-_APPROVAL = re.compile(r"approv(?!ed\b)|\bapproved(?=\s*(?:$|[.,;?)]|by\b|as\b|for\b))|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
+_APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
 #: These only take something out of the letter: right or not, they give nothing away.
 _SAFE = ("gives away", "not asked")
 _EFFECT = {"too firm": "decides what only COMPANY can decide, or what a paper not held decides", "left open": "leaves open what a page settles", "wrong": "may be wrong",
