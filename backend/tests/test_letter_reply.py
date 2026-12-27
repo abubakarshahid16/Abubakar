@@ -791,7 +791,14 @@ def test_a_point_that_says_less_goes_back_once_and_the_second_letter_is_shown(ai
     assert len(ai[0]) == 3 and systems[1] == letter_reply.letter_second_reader.BRIEF and systems[0] == systems[2] == letter_reply.BRIEF["reply"]
     assert "EXAMPLE 1" not in ai[0][1][1] and "THE CONTRACTOR'S LETTER TO ANSWER" in ai[0][1][1] and "COMPANY does not send the data sheets." in ai[0][1][1]
     assert "COMPANY decides it" in ai[0][2][1] and text["letter"].startswith("[COMPANY to decide")
-    assert any("nobody asked about" in f and "written again after this point" in f for f in text["faults"])  # it holds until a person has looked
+    assert any("nobody asked about" in p for p in text["sent_back"]) and not any("nobody asked about" in f for f in text["faults"])  # worked on: it stands apart
+    assert api.LetterTextOut.model_validate(text).sent_back == text["sent_back"]
+
+
+def test_a_point_after_which_nothing_changed_still_holds(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point()]), _said()]
+    text = _write()["text"]
+    assert text["sent_back"] == [] and any("nobody asked about" in f and "written again after this point" in f for f in text["faults"])
 
 
 def test_a_point_that_settles_needs_its_words_on_a_page(ai, second):
@@ -831,7 +838,23 @@ def test_a_request_or_a_choice_that_the_second_writing_drops_is_said(ai, second)
     a, b = ({"asked": x, "answer": "open", "not_held": ""} for x in ("the data sheets", "a visit"))
     ai[1][:] = [_said(answers=[a, b], decide=["May they visit? If yes: a day."]), json.dumps([_point()]), _said(answers=[a])]
     faults = _write()["text"]["faults"]
-    assert any("a visit: first open, now not in the list" in f for f in faults) and any("no longer in these words: May they visit?" in f for f in faults)
+    assert any("a visit: first open, now not in the list" in f for f in faults) and any("no longer asks it, or in quite other words: May they visit?" in f for f in faults)
+
+
+@pytest.mark.parametrize(("now", "asked"), [
+    ("Is the visit of their inspectors in January allowed, and by whom? If yes: a day.", True), ("Which pump is meant? If yes: the first.", False)])  # fmt: skip
+def test_a_choice_asked_in_other_words_is_no_dropped_choice(now, asked):
+    first = "May their inspectors visit in January? If yes: a day."
+    answers = [{"asked": "a visit", "answer": "open", "decided_by": "", "not_held": ""}]
+    said = letter_reply.letter_second_reader.changed({"answers": answers, "decide": [first]}, {"answers": answers, "decide": [now]})
+    assert (not said) == asked
+
+
+def test_a_price_alone_does_not_keep_a_choice_shut_but_a_payment_does():
+    def own(question):
+        return letter_reply.letter_second_reader.own_choice([_point(effect="too firm", decision=question, question="x")], [f"{question}? If yes: so."])[0]["own"]
+
+    assert own("Is the split of the price accepted") and own("Is the invoice form accepted") and not own("Who bears the fees") and not own("Is the advance payment accepted")
 
 
 def test_a_second_writing_without_its_list_of_answers_is_said(ai, second):

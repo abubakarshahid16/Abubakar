@@ -455,8 +455,9 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             after = checked(new)
         except technical_query_direct.NotWritten:
             return kept, seconds, 0  # the first letter stands, with every point open
-        doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back)]
-        return {**after, "second": doubts, "first_letter": made["letter"]}, seconds, new.kept_back
+        same = all(after[k] == made[k] for k in ("letter", "decide"))
+        doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back if same or o.get("code"))]
+        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": made["letter"]}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, (kept or {**made, "second": [R.NOT_READ]}, seconds, 0))
 
@@ -680,6 +681,7 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
             "choices": letter_choices.cut_all(now["made"]["decide"], by_person=bool(now["by_person"])), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
+            "sent_back": now["made"].get("sent_back") or [],
             "first_letter": letter_reply_checks.clean(now["made"].get("first_letter") or "") or None, "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
             "approved_at": now["approved_at"], "approved_by": names.get(now["approved_by"] or "") or ("a person" if now["approved_at"] else None),
         }  # fmt: skip
