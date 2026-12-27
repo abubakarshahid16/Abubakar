@@ -762,7 +762,7 @@ def test_the_letter_answers_what_was_asked_and_leaves_few_choices():
 
 
 def _point(**more):
-    return {"question": "the data sheets", "letter": "COMPANY sends none", "better": "COMPANY decides it", "why": "It is a free choice", "effect": "too firm", "document_id": "", "page": None, "quote": "", **more}
+    return {"question": "the data sheets", "letter": "COMPANY sends none", "better": "COMPANY decides it", "why": "It is a free choice", "effect": "too firm", "document_id": "contract", "page": 1, "quote": "shall send the pump data sheets before the order is placed", **more}
 
 
 @pytest.fixture
@@ -844,3 +844,23 @@ def test_a_letter_of_our_own_is_checked_once_as_before(ai, second):
     ai[1][:] = [_said(result="right", why="It holds.", findings=[])]
     _write(OURS)
     assert len(ai[0]) == 1
+
+
+@pytest.mark.parametrize(("text", "names"), [("Attachment: CV of the engineer", True), ("Please find enclosed the list.", True), ("Attachments: None", False), ("Attachment(s): nil. Regards", False), ("We attach importance to it.", False)])
+def test_a_letter_that_names_an_attachment_is_known(text, names):
+    from app import letter_reply_checks as checks
+
+    assert checks.names_attachment(text) is names
+
+
+def test_a_firm_answer_to_a_letter_whose_attachment_is_not_held_is_said(ai, monkeypatch):
+    monkeypatch.setattr(letter_reply.letter_reply_checks, "names_attachment", lambda _t: True)
+    ai[1][:] = [_said(answers=[{"asked": "approval of a person", "answer": "conditional"}, {"asked": "a visit", "answer": "open"}])]
+    (fault,) = [f for f in _write()["text"]["faults"] if "names an attachment" in f]
+    assert fault.endswith("approval of a person") and "NO FILE OF IT IS HELD" in ai[0][0][1]
+
+
+def test_too_firm_goes_back_only_with_its_page(ai, second):
+    ai[1][:] = [_said(), json.dumps([_point(document_id="", page=None, quote="")])]
+    text = _write()["text"]
+    assert len(ai[0]) == 2 and any("only COMPANY can decide" in f and "did not find the words" in f for f in text["faults"])

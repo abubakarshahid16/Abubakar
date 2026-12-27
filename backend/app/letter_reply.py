@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS letter_reply_left (letter TEXT PRIMARY KEY, at TEXT N
 _RULES = """Before you decide
 - List what the contractor's letter asks for, claims or reserves. Each of these gets an answer, or a plain statement of who gives it and by which route. A statement or a date gets a line only when it is wrong and it matters, or when silence would bind COMPANY.
 - A letter of COMPANY answers what was asked and stops. It holds no demand, date, warning, reminder, correction or refusal that the contractor's letter gives no cause for. It asks for a paper or a step only when the answer cannot be given without it; what else the contractor will have to do under the contract needs no line. Cost and time are named only when the contractor's letter raises them or asks for a change.
-- A request for a paper, a list or data: first find in the contract who provides it, also in the parts on what COMPANY provides and on lists of vendors and documents, before you leave it open or refuse it.
+- A request for a paper, a list or data: first find in the contract who provides it, also in the parts on what COMPANY provides and on lists of vendors and documents, before you leave it open or refuse it. A bid answer or an old list says how it was on its own day: alone it is no ground to refuse.
 - A technical point that the contractor has raised, or the contract makes it raise, as a technical query or a conflict clarification is answered there: the letter says so in one sentence, and what that answer says when COMPANY has given it. It is not left open here.
 - A paper that speaks for CONTRACTOR against COMPANY (a bid answer, an exception, a lower requirement) and that CONTRACTOR did not name is not named in the letter; the first note says it, with its page. The letter never states the opposite of it.
 - Search the project letters of both sides on the same matter, also later ones, and open them. Never contradict a letter COMPANY has sent without saying so under "decide".
@@ -136,8 +136,14 @@ Write "answers" first, when that field is asked for: one entry for each thing as
 
 Put [S1], [S2] after each sentence that states a fact or a position, in the letter, the findings, the choices and the notes; never inside another bracket. Square brackets are for source marks and places to fill in only. Each source is a page you opened. Its quote is copied word for word from that page, one unbroken passage of 6 to 60 words that proves the sentence; for something seen only in a picture add "picture": true and say in the quote what the picture shows. Never put a document id in the text."""
 
+#: Said to both sessions by code: twelve times the writer did not say itself that the paper it decided on was not held.
+ALONE = ("THE LETTER NAMES SOMETHING ATTACHED OR ENCLOSED, AND NO FILE OF IT IS HELD. The letter's own file has {pages} page(s): look whether it stands there. "
+         "If not, that paper is not held: an answer that could turn on what is in it is \"open\".")
+#: A letter's file of so few pages holds nothing behind the letter.
+SHORT = 2
 #: Written before the letter, so that each request is decided once and the letter holds no more; `letter_reply_checks` compares it with what is held.
 _ANSWERS = ('"answers": [{{"asked": "one thing the letter asks for, claims or reserves, in at most 15 words", "answer": "yes, conditional, no, given, elsewhere or open: one of these words", '
+            '"decided_by": "the clause with its page, the sent letter or the query that decides it, or COMPANY\'s choice; for a paper, a list or data the clause that says who provides it", '
             '"not_held": "the paper that could change this answer and that you could not open (a CV, a signed paper, a record), else an empty text"}}],\n ').format()  # fmt: skip
 #: How the line begins that names an example standing in a text: it belongs to that text alone.
 _NAMED = company_way_of_deciding.NAMED.split("{")[0]
@@ -343,12 +349,14 @@ def _write(job: Job) -> dict[str, Any]:
     # beside the papers, never in `told`: what stands only in an example proves no number and no clause of the letter
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
     earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
+    pages = _pages_of(job.document_id)
+    alone = not beside and job.kind == REPLY and letter_reply_checks.names_attachment(own[0]["text"])
     whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (
         f"TODAY: {today.isoformat()}",
         technical_query_direct.IN_FORCE.format(names=in_force) if in_force else "",
         technical_query_direct.FACTS.format(facts="\n".join(f"- {x}" for x in facts)) if facts else "",
-        around, f"{whose} ({row['reference']}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
+        around, ALONE.format(pages=pages) if alone else "", f"{whose} ({row['reference']}; its pages, more of them with read_pages):\n{own[0]['text']}") if p]  # fmt: skip
 
     def heard(_requests: int, _calls: int) -> None:
         global _pages
@@ -370,13 +378,19 @@ def _write(job: Job) -> dict[str, Any]:
         other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop)
         kept_back += more
-    made = letter_reply_checks.again({**made, "kept_back": kept_back}, rows)
+    made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone and pages <= SHORT else 0}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
     if examples:
         made["notes"] = [*made["notes"], company_way_of_deciding.USED.format(n=len(examples))]
     made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given)}
     return {"made": made, "model": got.model, "seconds": seconds}
+
+
+def _pages_of(document_id: str) -> int:
+    with connect() as conn:
+        found = conn.execute("SELECT page_count FROM documents WHERE id=?", (document_id,)).fetchone()
+    return int(found[0] or 0) if found else 0
 
 
 def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str, matter: str, reader, other, *, ask, checked, stop) -> tuple[dict[str, Any], float, int]:
