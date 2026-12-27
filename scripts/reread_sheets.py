@@ -97,13 +97,13 @@ def _stands_in(line: list[str], page: str) -> bool:
 
 def _spelled_otherwise(line: list[str], new_lines: dict[tuple[str, ...], list[list[str]]]) -> bool:
     """A new line says the same with a letter or two read differently in its longer words. Every word with a digit, every short word and
-    every "not" is the same: P-101A is another pump than P-101B."""
+    every "not" is the same, and the ends of every word: P-101A is another pump than P-101B, UNIT B another unit even when it is read UNITB."""
 
     def fixed(word: str) -> bool:
         return len(word) < 4 or not word.isalpha()
 
     for other in new_lines.get(tuple(w for w in line if fixed(w)), []):
-        if len(other) == len(line) and all(a == b or (not fixed(a) and not fixed(b) and a[0] == b[0] and abs(len(a) - len(b)) <= 1
+        if len(other) == len(line) and all(a == b or (not fixed(a) and not fixed(b) and a[0] == b[0] and a[-1] == b[-1] and abs(len(a) - len(b)) <= 1
                                                       and SequenceMatcher(None, a, b, autojunk=False).ratio() >= ALIKE) for a, b in zip(line, other, strict=True)):  # fmt: skip
             return True
     return False
@@ -116,10 +116,11 @@ def with_what_is_missing(new: str, old: str) -> tuple[str, int]:
     alike: dict[tuple[str, ...], list[list[str]]] = {}
     for line in said:
         alike.setdefault(tuple(w for w in line if len(w) < 4 or not w.isalpha()), []).append(line)
+    unspaced = {"".join(line) for line in said}  # the reader leaves spaces out or puts them in: the same signs in the same order are the same line
     kept = [
         line
         for line in dict.fromkeys(one.removeprefix(OTHER) for one in old.split("\n"))
-        if any(c.isalnum() for c in line) and not _stands_in(words(line), page) and not _spelled_otherwise(words(line), alike)
+        if any(c.isalnum() for c in line) and "".join(words(line)) not in unspaced and not _stands_in(words(line), page) and not _spelled_otherwise(words(line), alike)
     ]
     return "\n".join([new, *(OTHER + line for line in kept)]), len(kept)
 

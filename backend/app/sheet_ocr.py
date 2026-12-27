@@ -401,8 +401,8 @@ def _from_parts(parts: list[tuple], box: tuple[int, int, int, int], least: int =
 
 def _digits(text: str) -> str:
     """The digits of the words that hold one, I and O in them read as the digits they look like: many drawings write both alike."""
-    alike = str.maketrans("I|LO\u00d8\u2205", "111000")
-    words = re.findall(r"[A-Z0-9\u00d8\u2205|]+", text.upper())
+    alike = str.maketrans("ILO\u00d8\u2205", "11000")
+    words = re.findall(r"[A-Z0-9\u00d8\u2205]+", text.upper())
     return "".join(c for w in words if any(x.isdigit() for x in w) for c in w.translate(alike) if c.isdigit())
 
 

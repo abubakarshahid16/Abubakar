@@ -655,6 +655,7 @@ def test_the_tighter_box_is_the_one_the_detector_would_have_given():
         ("FLOW 1500 M3/H", 0.80, False),  # less sure than the first
         ("FLOW 15 M3/H", 0.99, False),  # a digit less
         ("FLOW 15O M3/N", 0.99, False),  # the same number: the letters stay as they were
+        ("FLOW 150| M3/H", 0.99, False),  # the border of a table is no digit
         ("H/8M 0091 MOTE", 0.99, False),  # on its head: sure nonsense
     ],
 )

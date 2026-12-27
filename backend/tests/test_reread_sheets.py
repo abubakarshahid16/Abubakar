@@ -131,8 +131,10 @@ def test_an_old_line_that_is_only_spelled_otherwise_goes_and_every_other_one_is_
     new = "ALL FOUNDATION BOLTS SHALL BE GALVANIZED\nPUMP P-101A\nVALVE TYPE A FAILS CLOSED\nINLET PRESSURE 5 BARG"
     text, kept = tool.with_what_is_missing(new, "ALL FOUNDATI0N BOLTS SHALL BE GALVANIZED\nALL FOUNDATON BOLTS SHALL BE GALVANISED")
     assert kept == 1 and text.endswith("\n[other reading] ALL FOUNDATI0N BOLTS SHALL BE GALVANIZED"), "a word with a digit counts as it stands"
-    for old in ("PUMP P-101B", "VALVE TYPE B FAILS CLOSED", "OUTLET PRESSURE 5 BARG", "INLET PRESSURE 6 BARG", "ALL BOLTS SHALL BE GALVANIZED"):
+    for old in ("PUMP P-101B", "VALVE TYPE B FAILS CLOSED", "OUTLET PRESSURE 5 BARG", "INLET PRESSURE 6 BARG", "ALL BOLTS SHALL BE GALVANIZED", "ALL FOUNDATION BOLT SHALL BE GALVANIZED"):
         assert tool.with_what_is_missing(new, old) == (new + "\n" + tool.OTHER + old, 1), old
+    assert tool.with_what_is_missing("FOR UNITA ONLY", "FOR UNITB ONLY")[1] == 1
+    assert tool.with_what_is_missing(new, "INLETPRESSURE 5BARG")[1] == 0, "only the spaces differ"
     # read once more, the mark does not grow
     assert tool.with_what_is_missing(new, tool.OTHER + "PUMP P-101B") == (new + "\n" + tool.OTHER + "PUMP P-101B", 1)
 
