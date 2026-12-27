@@ -783,6 +783,10 @@ def import_message(
                 != data["from_address"].strip().casefold()
             ):
                 threaded = None
+            if threaded and ref and ref["prefixed"]:  # sent as an answer in another query's thread: its own full number says it is another query
+                known = conn.execute("SELECT ref_key FROM technical_queries WHERE id=?", (threaded["query_id"],)).fetchone()[0]
+                if known and known != ref["reference"]:
+                    threaded = None
         if threaded:
             visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted) if join_if else {}
             if visible is None:
@@ -1811,7 +1815,7 @@ def prepare_evidence(
             if not any(seen.get("document_id") and seen.get("document_id") == attachment.get("document_id") for seen in attachments_in):
                 attachments_in.append(attachment)
     # the email's question by the CURRENT rules: never its headers, people lists, signatures, notices or an older stored copy
-    email_question = shown_question(current)["extracted_question_main"]
+    email_question = shown_question({**current, "messages": [m for m in current.get("messages") or [] if str(m.get("id")) not in held_messages]})["extracted_question_main"]
     attachment_ids = {
         attachment["document_id"]
         for message_row in current.get("messages", [])
@@ -2149,6 +2153,10 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
     return {"evidence_id": evidence_id, "score": sc, "quote": quote}
 
 
+#: Said to an engineer who saves words typed beside a reply that is no longer the newest.
+NEWER_REPLY = "A newer reply was saved while you were typing. Your words are still in the box and nothing is lost: read the newer reply first, then save again."
+
+
 def add_draft(
     query_id: str,
     answer: str,
@@ -2167,11 +2175,13 @@ def add_draft(
     direction: dict[str, Any] | None = None,
     checked_from: str | None = None,
     from_word=None,
+    based_on: str | None = None,
 ) -> dict[str, Any] | None:
     """`from_word`: called as (conn, draft id) in the same write, by `technical_query_word_import` only: the reply is a corrected Word file, which may
     replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
     that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
+    `based_on`: the reply an engineer had before them while typing; a newer one saved meanwhile is never covered unseen.
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
@@ -2207,6 +2217,11 @@ def add_draft(
                                 "ORDER BY d.version DESC LIMIT 1", (query_id,)).fetchone()  # fmt: skip
             if last is None or last["id"] != checked_from or last["status"] != "awaiting_review":
                 raise ValueError("this reply changed or was decided a moment ago; open it again")
+        if based_on is not None:
+            conn.execute("UPDATE technical_queries SET updated_at=updated_at WHERE id=?", (query_id,))
+            last = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+            if (last["id"] if last else "") != based_on:
+                raise ValueError(NEWER_REPLY)
         version = conn.execute(
             "SELECT COALESCE(MAX(version),0)+1 AS v FROM query_drafts WHERE query_id=?",
             (query_id,),

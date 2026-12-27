@@ -44,6 +44,7 @@ from .. import (
     technical_query_docx,
     technical_query_eml,
     technical_query_files,
+    technical_query_follow_up,
     technical_query_inbox,
     technical_query_jobs,
     technical_query_position,
@@ -255,6 +256,8 @@ class DraftIn(BaseModel):
     answer: str = Field(min_length=1, max_length=100_000)
     assumptions: list[str] = Field(default_factory=list, max_length=100)
     unresolved: list[str] = Field(default_factory=list, max_length=100)
+    #: The reply the engineer had before them; "" when there was none yet; left out: not compared.
+    based_on: str | None = Field(default=None, max_length=100)
 
 
 class CheckedIn(BaseModel):
@@ -1483,6 +1486,9 @@ def create_query_draft(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     _require_identity_to_write(scope)
+    held = technical_queries.get(query_id, *_visible(scope)) if body.based_on == "" else None
+    # the reply that stands is hidden from this person: they were told so, and cannot be asked to read it first
+    hidden = bool(held and held["drafts"] and not _safe_item(held, scope)["drafts"])
     try:
         item = technical_queries.add_draft(
             query_id,
@@ -1491,6 +1497,7 @@ def create_query_draft(
             body.unresolved,
             scope.user_id,
             *_visible(scope),
+            based_on=None if hidden else body.based_on,
         )
     except ValueError as exc:
         raise _refuse(409, str(exc)) from exc
@@ -1681,6 +1688,7 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    began = current  # the e-mails this reply knows
     # the wording is settled from the form's own pages first: never a reply to a cut, doubled or older wording (23 Dec 2026)
     if via_app and technical_query_agent.enabled() and technical_query_wording.renew(query_id):
         current = technical_queries.get(query_id, *_visible(scope)) or current
@@ -1947,6 +1955,8 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         # the query may have moved while the reply was written (a minute or an hour): a MODEL's draft written meanwhile, with no
         # engineer's decision, is replaced by this newer one; an engineer's own reply or a decided query is never touched
         technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))
+        with connect() as conn:
+            unresolved = technical_query_follow_up.with_note(conn, began, unresolved)
         item = technical_queries.add_draft(
             query_id,
             result["answer"],
@@ -2006,6 +2016,8 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
         unresolved.append(named)
     try:
         technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))  # a model's draft is replaced, an engineer's own never
+        with connect() as conn:
+            unresolved = technical_query_follow_up.with_note(conn, current, unresolved)
         item = technical_queries.add_draft(query_id, result["answer"], [], unresolved, scope.user_id, *_visible(scope), citations=citations,
                                            model=result["model"], question=question, earlier_rulings=made["earlier"], direction=direction)  # fmt: skip
     except ValueError as exc:
