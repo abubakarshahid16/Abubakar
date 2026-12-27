@@ -50,7 +50,7 @@ def test_a_label_that_lies_between_two_lines_is_named_too(tmp_path):
     _pdf(_lines(step=10.0)),  # lines set tight
     _pdf(_lines(), bold_twice=True),  # bold made by printing twice
     _pdf([*_lines(), (320, 200, "Beside it, in the next column")]),
-])  # fmt: skip
+], ids=["plain", "tight lines", "bold printed twice", "two columns"])  # fmt: skip
 def test_a_clean_page_is_not_named(tmp_path, data):
     shown = _view(tmp_path, data)
     assert shown["overlap"] == [] and shown["note"] is None
