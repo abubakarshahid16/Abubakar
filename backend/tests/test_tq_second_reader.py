@@ -620,3 +620,14 @@ def test_values_and_names_of_a_point_in_the_letter():
         assert R.not_there(_unsafe(point), said).startswith(R.NOT_THERE + ":"), point
     point = _unsafe("Check the building again with the later QRX and FZZ studies of the building")
     assert "QRX, FZZ" in R.not_there(point, "Check the building again. The later studies of the building stand.") and R.not_there(point, "Check the building again with the later QRX and FZZ studies.") == ""
+
+
+def test_s24_a_doubt_alone_never_makes_the_letter_easier(library, on):
+    doubt = point(decision="D9", quote="Plan 53B is never needed for any service at all.")
+    made = draft(*library, sessions(full(choice()), json.dumps([doubt]), full(choice(used=2))))
+    assert "Plan 53B is required" in made["result"]["answer"] and any("is not used" in x for x in notes_of(made)) and held(made)
+
+
+def test_s24_a_proven_point_on_safety_that_nobody_asked_is_not_called_unconfirmed(library, on):
+    run = sessions(full(choice()), json.dumps([point(about="not asked")]), full(choice()))
+    assert held(draft(*library, run)) and R.IN_DOUBT not in run.seen[2]["task"]

@@ -295,7 +295,10 @@ def form_begun(document_id: str) -> bool:
             "SELECT DISTINCT m.query_id, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE a.document_id = ? AND m.is_inbound = 1", (document_id,)).fetchall()  # fmt: skip
         pages = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
         seen = _as_seen(conn, document_id, [int(p[0]) for p in pages], [str(p[1] or "") for p in pages])
-        return any(written(str(name or ""), seen, _own(conn, query_id)) for query_id, name in queries)
+        # whatever the page is marked as: the session may read a recognised text beside the page's own words (`library_reader`)
+        read = {int(r[0]): str(r[1] or "") for r in conn.execute("SELECT page_no, text FROM page_ocr WHERE document_id = ?", (document_id,))}
+        recognised = [read.get(int(p[0]), "").strip() and read[int(p[0])] or t for p, t in zip(pages, seen, strict=True)]
+        return any(written(str(name or ""), texts, _own(conn, query_id)) for query_id, name in queries for texts in (seen, recognised))
 
 
 def material(conn, query_id: str, allowed_document_ids, *, answered: bool = False, room: tuple[int, int] = (MAX_CHARS, MAX_EMAIL_CHARS)) -> tuple[str, frozenset[str]]:

@@ -39,7 +39,7 @@ NO_TEXT = "(no text on this page: look at it as a picture)"
 RECOGNISED = "(recognised from the picture of the page by this computer: check it on the picture)"
 #: On a page that has words of its own: the lines only the recognition read (a drawing whose text layer holds the stamps and little else).
 ALSO_SEEN = "(more on this page, recognised from its picture by this computer: check it on the picture)"
-_WORD = re.compile(r"\w+(?:[.,]\d+)?")
+_WORD, _FIGURE = re.compile(r"[^\W\d_]{2,60}"), re.compile(r"[<>\u2264\u2265\u00b1+-]?\d+(?:[.,]\d+)*")
 NOT_OPEN = "No document with this id is open to you. Use find_documents or search_library to get an id."
 
 _INT, _NUM, _STR = {"type": "integer"}, {"type": "number"}, {"type": "string"}
@@ -86,6 +86,13 @@ def _limit(value: Any, usual: int, most: int) -> int:
         return max(1, min(int(value), most))
     except (TypeError, ValueError):
         return usual
+
+
+def _skipped(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 class Reader:
@@ -216,7 +223,7 @@ class Reader:
         if len(asked) < 2:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
-        most, before = _limit(limit, 25, 100), _limit(skip, 0, 1_000_000) if skip else 0
+        most, before = _limit(limit, 25, 100), _skipped(skip)
         # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
         # words in this order, the pattern keeps those where nothing else stands between them
         like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
@@ -240,14 +247,16 @@ class Reader:
                         if found > before and len(rows) < most:
                             rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
-        end = before + len(rows)
+        lines, room, end = [], MAX_CHARS, before
+        for d, n, text in rows:  # what does not fit is read with the next `skip`, never cut away
+            line = f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}..." if d in given else ""
+            if lines and len(line) > room:
+                break
+            room, end = room - len(line) - 1, end + 1
+            lines += [line] if line else []
         rest = f" (go on with skip={end}, or name one document, or use rarer words)" if rows and end < found else ""
         here = f", none after number {before}." if found and not rows else f", numbers {before + 1} to {end}{rest}:" if before else f", the first {end}{rest}:" if rest else ":"
-        out = [f"{found} page(s) have these words{here}"]
-        for d, n, text in rows:
-            if d in given:
-                out.append(f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}...")
-        return "\n".join(out)
+        return "\n".join([f"{found} page(s) have these words{here}", *lines])
 
     def list_contents(self, document_id: str) -> str:
         d = self._open(document_id)
@@ -282,6 +291,8 @@ class Reader:
                 if r["tables_json"] and r["tables_json"] not in ("[]", "null"):
                     tables = str(r["tables_json"])
                     page += "\nTables on this page, as read:\n" + tables[:TABLE_CHARS] + (" (cut here: look at the page)" if len(tables) > TABLE_CHARS else "")
+                if more := _also_seen(r["text"], r["seen"]):  # last, so that a long one never pushes the page's own words or tables out
+                    page += "\n" + more
                 if shown and len(page) > room:  # the first page always goes, whole
                     break
                 room -= len(page)
@@ -325,16 +336,36 @@ class Reader:
 
 
 def _page_words(text: str | None, recognised: str | None) -> str:
-    """A page's own words; for a scan the recognised ones, said to be so. A page with words of its own also gets the recognised lines that
-    say something its words do not: on a drawing the text layer is often only the stamps, and the search and the quote check know the rest."""
+    """A page's own words; for a scan the recognised ones, said to be so. A page that has words of its own: `_also_seen` gives the rest."""
     words, seen = str(text or "").strip(), str(recognised or "").strip()
-    if not seen:
+    if len(words) >= THIN_PAGE or not seen:
         return words or NO_TEXT
-    if len(words) < THIN_PAGE:
-        return "\n".join(p for p in (words, RECOGNISED, seen) if p)
-    known = set(_WORD.findall(words.casefold()))
-    more = [line for line in seen.splitlines() if set(_WORD.findall(line.casefold())) - known]
-    return "\n".join([words, ALSO_SEEN, *more]) if more else words
+    return "\n".join(p for p in (words, RECOGNISED, seen) if p)
+
+
+def _near(word: str) -> set[str]:
+    """The word and what is left of it when one letter is taken out: two words that share one of these are one letter apart, or a misread one."""
+    return {word, *(word[:i] + word[i + 1 :] for i in range(len(word)))}
+
+
+def _also_seen(text: str | None, recognised: str | None) -> str:
+    """The recognised lines that say something the page's own words do not: on a drawing the text layer is often only the stamps, while the
+    search and the quote check know the rest. A line comes in for a figure (with its sign) or a word the page does not have; a misread word or
+    two words run together bring no line in a second time."""
+    words, seen = str(text or "").strip().casefold(), str(recognised or "").strip()
+    if len(words) < THIN_PAGE or not seen:
+        return ""
+    figures, known = set(_FIGURE.findall(words)), set(_WORD.findall(words))
+    near = {n for w in known if len(w) > 3 for n in _near(w)}
+    joined = re.sub(r"\W+", "", words)
+
+    def new(line: str) -> bool:
+        line = line.casefold()
+        return bool(set(_FIGURE.findall(line)) - figures) or any(
+            w not in known and w not in joined if len(w) < 4 else w not in joined and not _near(w) & near for w in set(_WORD.findall(line)))  # fmt: skip
+
+    more = [line for line in seen.splitlines() if new(line)]
+    return "\n".join([ALSO_SEEN, *more]) if more else ""
 
 
 def _whole(text: str) -> str:

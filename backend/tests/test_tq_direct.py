@@ -1001,9 +1001,11 @@ def test_a_page_with_words_of_its_own_also_gives_what_only_the_picture_reading_s
     from app import library_reader as L
 
     stamps = "Issued for design. Checked by the invented office. Sheet 1 of 2, revision B, not to scale."
-    page = L._page_words(stamps, f"{stamps}\nPIT 7 DEPTH 3.2 m\nSheet 1 of 2")
-    assert page.startswith(stamps) and page.endswith(f"{L.ALSO_SEEN}\nPIT 7 DEPTH 3.2 m")
-    assert L._page_words(stamps, "sheet 1 OF 2\nIssued for design") == stamps == L._page_words(stamps, None)
+    more = "\n".join(("PIT 7 DEPTH 3.2 m", "Level -2", "REV B AREA", "GAP 40"))
+    assert L._also_seen(stamps, f"{stamps}\n{more}\nSheet 1 of 2") == f"{L.ALSO_SEEN}\n{more}" and L._page_words(stamps, more) == stamps
+    for known in ("sheet 1 OF 2\nIssued for design", "Issued for desigm", "Checkedby the invented office", None, ""):  # known, misread, run together
+        assert L._also_seen(stamps, known) == ""
+    assert L._also_seen(f"{stamps} Attachments: None", "Attachments: Nonc") == "" and L._also_seen("", "PIT 7") == ""
     assert L._page_words("", "PIT 7") == f"{L.RECOGNISED}\nPIT 7" and L._page_words(None, None) == L.NO_TEXT
 
 
@@ -1017,3 +1019,12 @@ def test_a_long_list_of_pages_can_be_read_to_its_end(library):
     assert "12 page(s) have these words, the first 5 (go on with skip=5," in first and "page 505 |" in first and "page 506 |" not in first
     assert "page 505 |" not in second and "page 506 |" in second and "page 512 |" in second and "numbers 6 to 12:" in second and "go on" not in second
     assert "none after number 40" in reader.find_words("flange", skip=40)
+    assert all("page 501 |" in reader.find_words("invented flange", limit=3, skip=n) for n in (-5, 0.5, "0", "x", None))
+    with db.connect() as conn:  # long names: what does not fit comes with the next look, nothing is cut away
+        conn.execute("UPDATE documents SET display_name = ? WHERE id = 'spec'", ("invented " * 900,))
+    reader = L.Reader({"spec"})
+    seen, skip = "", 0
+    while (said_now := reader.find_words("invented flange", limit=100, skip=skip)) and "go on with skip=" in said_now:
+        assert len(said_now) < L.ANSWER_CHARS
+        seen, skip = seen + said_now, int(said_now.split("go on with skip=")[1].split(",")[0])
+    assert skip and all(f"page {n} |" in seen + said_now for n in range(501, 513))
