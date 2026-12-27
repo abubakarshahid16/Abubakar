@@ -16,6 +16,7 @@ record (`letter_reply_papers`) and through the app's own send gate before its wo
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -145,6 +146,11 @@ ALONE = ("THE LETTER NAMES SOMETHING ATTACHED OR ENCLOSED, AND NO FILE OF IT IS 
 SHORT = 2
 #: The app's texts for so many letters of the same sender go beside those that answer each other.
 CITED = 3
+OTHER_COPY = "This text was made from another file with the same letter number. Compare that it answers the letter shown here before you use it."
+LATER_LETTER = "The contractor wrote again on this matter, and the AI did not have it when this text was written: {names}. Read it first, or have the text written afresh."
+ONE_READING = "One AI session made this check. Only replies to the contractor are read by a second one."
+NOT_GIVEN = "These letters on the matter are held, but the AI could not read them: {names}. Read them before you approve."
+OLD_NOT_GIVEN = "The AI could not be given the text that stood before, because one of its papers cannot be read now or its papers are not on record. Compare the two: a change made by a person may be missing."
 CAME_LATER = "{n} {files} of this letter came in after this text was written, and the AI has not read it. Have the text written afresh before you use it."
 #: Characters of such texts after which one that is only named is left out; its letter is named in the list either way.
 ROOM = 12_000
@@ -261,13 +267,22 @@ def _around(rows: list[dict[str, Any]], row: dict[str, Any], given: frozenset[st
     same_side = [x for x in cited if letters.key(x) != row["letter"] and letters._parts(letters.key(x))[0] == letters._parts(row["letter"])[0]]
     earlier = [line(names[letters.key(x)]) if letters.key(x) in names else f"{x} | not among the letters given here" for x in same_side]
     later = [r for r in names.values() if r["letter"] in _naming(rows, row["letter"], read) and letters.key(r["letter"]) not in {letters.key(x) for x in same_side}]
+    said = {letters.key(x) for x in same_side} | {r["letter"] for r in later}
+    on_it = [names[x["letter"]] for x in row.get("later") or [] if x["letter"] in names and x["letter"] not in said]
     return "\n\n".join(part for part in (
         "OTHER LETTERS OF THE SAME SENDER THAT THIS ONE NAMES (open them: this letter may repeat, change or remind of them):\n" + "\n".join(earlier) if earlier else "",
         "OTHER LETTERS OF THE SAME SENDER THAT NAME THIS ONE (open them: one may have changed or settled the matter):\n" + "\n".join(map(line, later)) if later else "",
+        "LATER LETTERS OF THE SAME SENDER ON THE SAME MATTER (open them: one may have changed, settled or withdrawn it):\n" + "\n".join(map(line, on_it)) if on_it else "",
         "THE LETTERS THIS ONE ANSWERS:\n" + "\n".join(map(line, answers)) if answers else "",
         "LETTERS THAT NAME THIS ONE:\n" + "\n".join(map(line, linked)) if linked else "",
         "LETTERS OF COMPANY SHOWN AS SENT:\n" + "\n".join(map(line, sent)) if sent else "",
         "LETTERS OF COMPANY NOT SHOWN AS SENT (read them, but never name them in the letter):\n" + "\n".join(map(line, kept)) if kept else "") if part)  # fmt: skip
+
+
+def _not_given(rows: list[dict[str, Any]], row: dict[str, Any], given: frozenset[str], cited: list[str]) -> list[str]:
+    """The letters this one names or answers, or that name it, whose file is held and did not reach the AI. The AI gets their count, the person their numbers."""
+    near = {*map(letters.key, cited), *(x["letter"] for x in row["replies"]), *(r["letter"] for r in rows if any(x["letter"] == row["letter"] for x in r["replies"]))} - {row["letter"]}
+    return [r["reference"] for r in rows if r["letter"] in near and (r["document_id"] or r["with_question"]) and r["document_id"] not in given]
 
 
 def _naming(rows: list[dict[str, Any]], letter: str, read: dict[str, dict[str, Any]]) -> list[str]:
@@ -289,19 +304,28 @@ def _matter(rows: list[dict[str, Any]], letter: str, most: int = 6) -> list[str]
     return found[1 : most + 1]
 
 
-def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable: frozenset[str], gate: Gate, cited: list[str]) -> str:
+def _may_stand(conn, kept: dict[str, Any], readable: frozenset[str], gate: Gate) -> bool:
+    """An older text of the app may go to the AI again: every paper it was written from can be read and may go out, and none that was only named to
+    it (the list of letters) was closed since. One of these that is only being read again now takes nothing away."""
+    rests = frozenset(kept["made"].get("rests") or ())
+    used = frozenset(kept["made"].get("used") or rests)
+    shut = {d for (d,) in conn.execute("SELECT id FROM documents WHERE status='ready' AND id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(rests)),))} - readable
+    there = rests & readable
+    return bool(used) and used <= readable and not shut and gate(there) == there
+
+
+def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable: frozenset[str], gate: Gate, taken: set[str], cited: list[str]) -> str:
     """The app's newest texts for the letters on the same matter, so that two letters never say two things. The same rule as for an old text
     of its own: only while every paper it rests on may still go out, and only of the file that is held now. `cited`: letters of the same sender that this one names or that name it."""
     names, out = {r["letter"]: r for r in rows}, []
     nearest = _matter(rows, row["letter"])
     for x in dict.fromkeys([*nearest, *cited[:CITED]]):
-        kept = _newest(conn, x)
-        rests = frozenset((kept or {}).get("made", {}).get("rests") or ())
-        if not kept or x not in names or kept["document_id"] != names[x]["document_id"] or not rests or not rests <= readable or gate(rests) != rests:
+        kept = _of(conn, names[x]) if x in names else None
+        if not kept or not _may_stand(conn, kept, readable, gate):
             continue
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
-        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE))])
+        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER))))])
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -316,14 +340,15 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
         if x not in nearest and sum(map(len, out)) + len(text) > ROOM:
             continue
         out.append(text)
+        taken |= set(made.get("used") or made.get("rests") or ())
     return "WHAT THE APP WROTE FOR LETTERS ON THE SAME MATTER (the contractor has none of these texts: never name or quote them in the letter):\n\n" + "\n\n".join(out) if out else ""
 
 
-def _old_text(before: dict[str, Any] | None, job: Job, readable: frozenset[str], gate: Gate) -> str:
-    """The text that stands now, for writing it again: only while every paper it rests on may still go out, and only of this same file."""
-    rests = frozenset((before or {}).get("made", {}).get("rests") or ())
-    if not before or before["document_id"] != job.document_id or not rests or not rests <= readable or gate(rests) != rests:
-        return ""
+def _old_text(before: dict[str, Any] | None, readable: frozenset[str], gate: Gate) -> str:
+    """The text that stands now, for writing it again: only while every paper it rests on may still go out."""
+    with connect() as conn:
+        if not before or not _may_stand(conn, before, readable, gate):
+            return ""
     return f"THE TEXT THAT STANDS NOW:\n{before['made']['letter']}\n\n"
 
 
@@ -360,20 +385,25 @@ def _write(job: Job) -> dict[str, Any]:
         read = {d: json.loads(facts) for d, facts in conn.execute("SELECT document_id, facts FROM letter_files WHERE facts IS NOT NULL") if d in given}
         own_files = {d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (row["letter"],))}
         shut = len(own_files - {row["document_id"], *beside})
-        before = _newest(conn, job.letter)
+        before = _of(conn, row)
     own, refused = reader.call("read_pages", {"document_id": job.document_id, "first_page": 1, "last_page": library_reader.PAGES_AT_ONCE})
     if refused:
         raise technical_query_direct.NotWritten(NOT_OPEN)
     cited = letter_reader.numbers(own[0]["text"].partition("\n")[2])  # without the file's own name
     around = _around(rows, row, given, read, cited)
+    unseen = _not_given(rows, row, given, cited)
     near = [x for x in map(letters.key, cited) if x != row["letter"] and letters._parts(x)[0] == letters._parts(row["letter"])[0]]
+    same_from: set[str] = set()  # what the texts for the same matter were written from: their words can come into this one
     with connect() as conn:
-        same = _same_matter(conn, rows, row, readable, gate, [*near, *_naming(rows, row["letter"], read)])
+        same = _same_matter(conn, rows, row, readable, gate, same_from, [*near, *_naming(rows, row["letter"], read)])
     bundle = any(_pages_of(d) > _pages_of(job.document_id) for d in beside if d in copies)  # the letter once more, with its papers behind it
     papers = letter_papers.papers(library_reader.own_words(own[0]["text"]), [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies], bundle or _pages_of(job.document_id) > letters.BUNDLE)
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
-    old = _old_text(before, job, readable, gate) if job.remark else ""
+    old = _old_text(before, readable, gate) if job.remark else ""
+    unsaid = [*([OLD_NOT_GIVEN] if job.remark and before and not old else []), *([NOT_GIVEN.format(names=", ".join(unseen))] if unseen else [])]
+    if unseen:
+        around += f"\n\n{len(unseen)} letter(s) that this one names or answers are held, but cannot be read now. Say so in the notes, never write that they are not held, and leave open what turns on them."
     today = technical_query_inbox.today()
     # beside the papers, never in `told`: what stands only in an example proves no number and no clause of the letter
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
@@ -409,12 +439,15 @@ def _write(job: Job) -> dict[str, Any]:
         other = library_reader.Reader(readable, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back += more
-    made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else ""}, rows)
+    made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
     if named := company_way_of_deciding.named_in("\n".join([made["subject"], *made["references"], made["letter"], *made["findings"], *made["decide"], *made["notes"]]), examples, "\n".join([*told, remark])):
         made["decide"] = [named, *made["decide"]]
+    if job.kind == CHECK:
+        made["notes"] = [*made["notes"], ONE_READING]
     if examples:
         made["notes"] = [*made["notes"], company_way_of_deciding.USED.format(n=len(examples))]
-    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "files": sorted(own_files | {d for d, _p in reader.opened})}
+    made["knew"] = [x["letter"] for x in row.get("later") or [] if next((r["document_id"] for r in rows if r["letter"] == x["letter"]), None) in given]
+    made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "used": sorted((reader.handed | own_files | same_from | (gate.given - given)) & gate.given), "files": sorted(own_files | {d for d, _p in reader.opened})}
     return {"made": made, "model": got.model, "seconds": seconds}
 
 
@@ -457,7 +490,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
             return kept, seconds, 0  # the first letter stands, with every point open
         same = R.same_words(made, after)
         doubts += [*R.changed(made, after), *(f"A second AI reader: {R.said(o)}{R.WRITTEN_AGAIN}" for o in back if same or o.get("code"))]
-        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": "\n\n".join([made["letter"], *([R.LEFT, *made["decide"]] if made["decide"] else [])])}, seconds, new.kept_back
+        return {**after, "second": doubts, "sent_back": [] if same else [R.said(o) for o in back if not o.get("code")], "first_letter": R.first_writing(made, after)}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, (kept or {**made, "second": [R.NOT_READ]}, seconds, 0))
 
@@ -619,6 +652,40 @@ def _newest(conn, letter: str) -> dict[str, Any] | None:
     return {**dict(r), "made": made}
 
 
+def _of(conn, row: dict[str, Any]) -> dict[str, Any] | None:
+    """The newest text for the letter of this row. A second file of the same letter never takes it from the page: then it is said, as is every
+    later letter of the contractor on the matter that the AI did not have when it wrote."""
+    now = _newest(conn, row["letter"])
+    if now is None:
+        return None
+    said = []
+    if now["document_id"] != row["document_id"]:
+        if not {now["document_id"], row["document_id"]} <= _copies(conn, row["letter"]):
+            return None
+        said.append(OTHER_COPY)
+    if now["kind"] == REPLY and (unknown := _unknown(conn, now, row.get("later") or [])):
+        said.append(LATER_LETTER.format(names=", ".join(unknown)))
+    return {**now, "made": {**now["made"], "faults": [*said, *now["made"]["faults"]]}} if said else now
+
+
+def _copies(conn, letter: str) -> set[str]:
+    return {d for (d,) in conn.execute("SELECT document_id FROM letter_files WHERE letter=? AND is_letter=1", (letter,))}
+
+
+def _unknown(conn, now: dict[str, Any], later: list[dict[str, str]]) -> list[str]:
+    """Those of the later letters that were not among the papers of this text; for an older text without that list, those that came in after it."""
+    knew = now["made"].get("knew")
+    if knew is not None:
+        return [x["reference"] for x in later if x["letter"] not in knew]
+    rests, out = set(now["made"].get("rests") or ()), []
+    for x in later:
+        files = _copies(conn, x["letter"])
+        came = conn.execute("SELECT MIN(uploaded_at) FROM documents WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(files)),)).fetchone()[0]
+        if not files & rests and (rests or came is None or came[:10] >= now["made_at"][:10]):
+            out.append(x["reference"])
+    return out
+
+
 def edit(row: dict[str, Any], version: int, subject: str, references: list[str], text: str, actor: str | None, rows: list[dict[str, Any]]) -> None:
     """A person's own words, as a new version; the earlier one stays."""
     if not text.strip() or not subject.strip():
@@ -633,19 +700,26 @@ def edit(row: dict[str, Any], version: int, subject: str, references: list[str],
 def _current(conn, row: dict[str, Any], version: int) -> dict[str, Any]:
     if step(row["letter"]):  # its next text would stand on the older one and hide the person's
         raise NotNow("The AI is working on this letter. Wait for its text, or press Stop first.")
-    now = _newest(conn, row["letter"])
-    if now is None or now["version"] != version or now["document_id"] != row["document_id"]:
+    now = _of(conn, row)
+    if now is None or now["version"] != version:
         raise NotNow("A newer text of this letter was written meanwhile. Read it first.")
     return now
 
 
-def approve(row: dict[str, Any], version: int, settled: bool, actor: str | None) -> None:
+def points_key(made: dict[str, Any]) -> str:
+    """The points to decide and to check as they stand: a tick given for others is none for these."""
+    return hashlib.sha256(json.dumps([made["decide"], made["faults"]]).encode()).hexdigest()[:16]
+
+
+def approve(row: dict[str, Any], version: int, settled: bool, actor: str | None, seen: str | None = None) -> None:
     """A person approves the words. Open points must be settled in their own word first; a blank can only be filled in."""
     with connect() as conn:
         ensure(conn)
         now = _current(conn, row, version)
         if now["made"]["blanks"]:
             raise NotNow("The letter still has places COMPANY has to fill in. Fill them in, then approve.")
+        if seen is not None and seen != points_key(now["made"]):
+            raise NotNow("Something new came in on this letter since you opened it. Load the page again and read the points above first.")
         if (now["made"]["decide"] or now["made"]["faults"]) and not settled:
             raise NotNow("Settle the points to decide first, and say so.")
         conn.execute("UPDATE letter_replies SET approved_by=?, approved_at=? WHERE id=? AND approved_at IS NULL", (actor, letters.now(), now["id"]))
@@ -673,14 +747,15 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
 
     with connect() as conn:
         mails = letter_check_mail.shown(conn, row["letter"])
-        now = _newest(conn, row["letter"]) if _has_table(conn) else None
+        now = _of(conn, row) if _has_table(conn) else None
         names = _names(conn, {x for x in (now["made_by"], now["approved_by"]) if x}) if now else {}
     at = step(row["letter"])
     out = {"letter": row["letter"], "kind": _kind(row), "step": at, "pages_read": _pages if at == "writing" else None, "failed": _failed.get(row["letter"]), "text": None, "check_mails": mails}
-    if now and now["document_id"] == row["document_id"]:
+    if now:
         out["text"] = {
             **{k: now["made"][k] for k in ("subject", "references", "letter", "result", "verdict", "findings", "decide", "notes", "sources", "faults", "blanks")},
             "choices": letter_choices.cut_all(now["made"]["decide"], by_person=bool(now["by_person"])), "version": now["version"], "by_person": bool(now["by_person"]), "made_at": now["made_at"], "made_by": names.get(now["made_by"] or ""),
+            "points_key": points_key(now["made"]),
             "sent_back": now["made"].get("sent_back") or [],
             "first_letter": letter_reply_checks.clean(now["made"].get("first_letter") or "") or None, "seconds": now["seconds"], "pages": now["made"].get("pages", 0), "papers": now["made"].get("papers", 0),
             "approved_at": now["approved_at"], "approved_by": names.get(now["approved_by"] or "") or ("a person" if now["approved_at"] else None),
@@ -691,20 +766,20 @@ def shown(row: dict[str, Any]) -> dict[str, Any]:
 def kept(row: dict[str, Any]) -> dict[str, Any] | None:
     """The newest stored text of one letter, for a file; None when it was made from another file of the letter."""
     with connect() as conn:
-        now = _newest(conn, row["letter"]) if _has_table(conn) else None
-    return now if now and now["document_id"] == row["document_id"] else None
+        return _of(conn, row) if _has_table(conn) else None
 
 
 def states(rows: list[dict[str, Any]]) -> dict[str, str]:
     """{letter: "writing" / "waiting" / "approved" / "written", or for a letter of ours its verdict}, in one read, for the list."""
     with connect() as conn:
         found = {r["letter"]: r for r in conn.execute("SELECT letter, document_id, kind, approved_at, json_extract(made,'$.result') AS result, MAX(version) FROM letter_replies GROUP BY letter")} if _has_table(conn) else {}
+        same = {r["letter"]: _copies(conn, r["letter"]) for r in rows if r["letter"] in found and found[r["letter"]]["document_id"] != r["document_id"]}
     out = {}
     for r in rows:
         kept = found.get(r["letter"])
         if at := step(r["letter"]):
             out[r["letter"]] = at
-        elif kept and kept["document_id"] == r["document_id"]:
+        elif kept and (kept["document_id"] == r["document_id"] or {kept["document_id"], r["document_id"]} <= same[r["letter"]]):
             out[r["letter"]] = "approved" if kept["approved_at"] else kept["result"] if kept["kind"] == CHECK else "written"
         elif r["letter"] in _failed:
             out[r["letter"]] = "failed"
@@ -716,6 +791,6 @@ def all_checks(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[st
     with connect() as conn:
         if not _has_table(conn):
             return []
-        kept = [(r, _newest(conn, r["letter"])) for r in rows if _kind(r) == CHECK]
+        kept = [(r, _of(conn, r)) for r in rows if _kind(r) == CHECK]
     order = {letter_reply_checks.WRONG: 0, letter_reply_checks.UNCLEAR: 1, letter_reply_checks.INCOMPLETE: 2}
-    return sorted(((r, k) for r, k in kept if k and k["document_id"] == r["document_id"]), key=lambda x: (order.get(x[1]["made"]["result"], 3), x[0]["dated"] or ""))
+    return sorted(((r, k) for r, k in kept if k), key=lambda x: (order.get(x[1]["made"]["result"], 3), x[0]["dated"] or ""))

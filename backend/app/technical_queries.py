@@ -1258,6 +1258,9 @@ def get(
                 letter["checks"] = technical_query_letter.checks(marks)
                 # who asks whom, the frame the reply was written in, for the draft's header (`technical_query_direction`)
                 letter["direction"] = _direction.words(_direction.stored(draft.get("direction_json")))
+                from . import technical_query_run_notes
+
+                technical_query_run_notes.beside_numbers(letter, draft)
             draft["letter"] = letter
         _mark_draft_currency(result["drafts"], _auto.working(result)[0])
         result["decisions"] = [

@@ -2,10 +2,15 @@
  *  the evidence; it sorts the same marks into place and lays the same reply text out as a list. */
 
 /** The marks that say how the query was made (who wrote the question and the reply): folded under "How this was made". */
-const MADE = [/^The question was proposed by the system/, /^The question is an engineer's wording/, /^Written by the (?:AI on this computer|local model)/, /^Checked by an engineer: /];
+const MADE = [/^The question was proposed by the system/, /^The question is an engineer's wording/, /^Written by the (?:AI on this computer|local model)/, /^Checked by an engineer: /,
+  // `technical_query_run_notes.MADE`: true of most replies, so never among the points
+  /^Read from a picture: /, /^Named, but no authority: /, /^Clause number not seen on its page: /];
 /** The server's revision line ("The revision of A, B is not confirmed yet (Documents, Details, Save metadata)."): shown as one plain
  *  sentence per document beside the sources instead, when the page can name those documents itself. */
 export const REVISION_MARK = /^The revision of .+ is not confirmed yet/;
+
+/** Points of the app's own run (`technical_query_run_notes`): shown since 28 Dec 2026, so an older approval was given without them. */
+export const RUN_POINT = /^(?:Number found on no page|Page not read whole|About this run): /;
 
 export function splitMarks(marks: string[], revisionShownBySource: boolean): { made: string[]; shown: string[] } {
   const made: string[] = [];

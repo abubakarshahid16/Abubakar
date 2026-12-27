@@ -501,16 +501,24 @@ def _clear_prompts(page, boxes: list[Box]) -> None:
                           text=pymupdf.PDF_REDACT_TEXT_REMOVE)
 
 
+class FieldTooSmall(ValueError):
+    """A fillable field of the form cannot show the whole part that belongs in it."""
+
+
 @pdf_guard.guarded
 def write(doc, boxes: list[Box], parts: dict[str, list[Any]]) -> dict[str, int]:
     """Write each box's paragraphs into it: as printed when they fit at a readable size, else with the box opened. Returns the page
     (from 1) each part starts on. Raises ValueError when a page cannot be laid out (the caller then adds the answer at the end)."""
     boxes = [b for b in boxes if parts[b.kind]]
     for box in [b for b in boxes if b.form_field is not None]:
-        from .technical_query_return import _fill_widget
+        from .technical_query_return import _field_size, _fill_widget
 
         page = doc[box.page]
-        _fill_widget(next(w for w in page.widgets() if w.field_name == box.form_field), parts[box.kind])
+        field = next(w for w in page.widgets() if w.field_name == box.form_field)
+        fits = _field_size(doc, box.page, field.xref, parts[box.kind])
+        if fits is None:  # a field cannot grow as a printed box can
+            raise FieldTooSmall
+        _fill_widget(field, parts[box.kind], fits)
     starts: dict[str, int] = {b.kind: b.page + 1 for b in boxes if b.form_field is not None}
     boxes = [b for b in boxes if b.form_field is None]
     if any(a.page == b.page and a.stop > b.top for a, b in pairwise(sorted(boxes, key=lambda b: (b.page, b.top)))):
