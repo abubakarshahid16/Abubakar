@@ -415,6 +415,8 @@ NEW = ["Correction: the lid is 80 mm, not 50 mm.", "We withdraw item 2.", "Thank
 def test_a_thank_you_or_a_reminder_starts_no_new_reply_over_a_whole_start(replied, monkeypatch, body, new, status):
     """Independent check of 28 Dec 2026: "Thank you, noted" had a whole new reply written each time."""
     with connect() as conn:
+        if "regards" in body and not new:  # the sender's first mail stood over the same signature and notice
+            conn.execute("UPDATE query_messages SET body=?", ("Which pipe?\n\nBest regards," + body.partition("regards")[2],))
         draft = conn.execute("UPDATE query_drafts SET question='Which pipe?' RETURNING id").fetchone()[0]
         conn.execute("UPDATE technical_queries SET status=?, proposed_question='Which pipe?'", (status,))
         if status == "approved":
@@ -480,4 +482,15 @@ def test_what_stands_below_the_legal_notice_of_an_html_mail_is_read(below, idle)
 
     body = visible("<div>Thank you.</div><div>Best regards,</div><div>Ali Person</div><div>This e-mail is confidential and intended only for the addressee.</div>"
                    f"<div>Please notify the sender and delete it.</div><div>{below}</div>")  # fmt: skip
-    assert "\n\n" not in body and adds_nothing("RE: Pipe", body, [("Pipe", "Which pipe?")]) is idle
+    first = "Which pipe?\nBest regards,\nAli Person\nThis e-mail is confidential and intended only for the addressee.\nPlease notify the sender and delete it."
+    assert "\n\n" not in body and adds_nothing("RE: Pipe", body, [("Pipe", first)]) is idle
+
+
+@pytest.mark.parametrize("below, idle", [("Ali Person\nLead Engineer\nVendor Works Ltd", True), ("Bo Newname", True), ("Ali Person\nUse Steel Grade C", False), ("Bo Newname\nUse Steel Grade C", False),
+                                         ("Ali Person\nThis message is confidential.\nThe sender withdraws the second question in this message.", False), ("Ali Person\nYes.", False)])  # fmt: skip
+def test_under_a_sign_off_only_what_stood_there_before_is_passed_over(below, idle):
+    """Second independent check of 28 Dec 2026: "Use Steel Grade C" was taken for a name, a withdrawal for the legal notice."""
+    from app.technical_query_mail import adds_nothing
+
+    first = "Is yes. enough?\n\nRegards,\nAli Person\nLead Engineer\nVendor Works Ltd\nThis message is confidential."
+    assert adds_nothing("RE: Pipe", f"Noted, thank you.\n\nRegards,\n{below}", [("Pipe", first)]) is idle

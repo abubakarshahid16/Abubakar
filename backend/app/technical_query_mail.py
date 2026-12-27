@@ -361,9 +361,6 @@ _REGARDS = re.compile(r"^(?!.*\d)[\w ,&]{0,20}\b(?:regards|sincerely|faithfully|
 _NAMED = re.compile(r"^(?=.*[A-Z][a-z])(?:(?:[A-Z][a-z]+|[A-Z]{1,4})(?![A-Za-z])[.,&|]?[ -]*){1,6}$")  # not a line in capitals: "LID IS GREEN"
 _CONTACT = re.compile(r"^(?:(?:tel|phone|mobile|mob|fax|cell|e-?mail|web|t|m|e)\b\s*[.:]?\s*)?(?:\+?[\d ()./-]{7,24}|[\w.+-]+@[\w.-]+|www\.[\w./-]+)$", re.IGNORECASE)
 _HELLO = re.compile(r"^(?:dear|hi|hello)(?: [^\W\d_]+\.?){1,4}\s*[,:]$", re.IGNORECASE)
-
-
-_OF_THE_NOTICE = re.compile(r"\b(?:sender|recipient|addressee|this (?:e-?mail|message|communication))\b", re.IGNORECASE)
 _WROTE = re.compile(r"^on .{3,160} wrote:$", re.IGNORECASE)
 #: The head of a mail as Outlook quotes it: from, a day, a subject, one below the other.
 _QUOTED_HEAD = re.compile(r"(?ims)^(?:-{2,}\s*original message\s*-{2,}\s*|_{5,}\s*)?from:[^\n]+\n(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?(?:sent|date):)(?=(?:(?:sent|date|to|cc|subject|importance):[^\n]*\n)*?subject:)(?:(?:sent|date|to|cc|subject|importance):[^\n]*(?:\n|\Z)){2,6}")
@@ -394,15 +391,18 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
     if not all(w in named or w in _SUBJECT_WORDS for w in _words(_COUNTED.sub(" ", subject or ""))):
         return False
     earlier = [_words_of(b or "") for _s, b in before]
+    stood = {_words_of(line) for _s, b in before for line in str(b or "").splitlines()}
     if head := _QUOTED_HEAD.search(text):
         if _words_of(text[head.end():]) not in [x for x in earlier if x]:
             return False
         text = text[: head.start()]
-    quoted = signed = notice = False
+    quoted = signed = first = False
     for line in text.splitlines():
-        # the legal notice under the name, line by line: a mail read from its HTML has no blank line that would end it
-        notice = signed and not re.search(r"\d", line) and bool(_NOTICE.search(line) or (notice and _OF_THE_NOTICE.search(line)))
-        if notice or not _words(line):
+        if not _words(line):
+            continue
+        # a signature and its legal notice stand in every mail of the sender; only the name right under the sign-off may be new
+        if signed and _words_of(line) in stood:
+            first = False
             continue
         if line.startswith(">"):
             quoted = True
@@ -411,10 +411,11 @@ def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str |
                 return False
         elif quoted:
             return False
-        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (signed and (_NAMED.match(line) or _CONTACT.match(line)))):
+        elif not (_WROTE.match(line) or _only_thanks_or_reminds(line, named) or _HELLO.match(line) or (first and _NAMED.match(line)) or (signed and _CONTACT.match(line))):
             if not _REGARDS.match(line) or not all(w in _SIGNED for w in _words(line)):
                 return False
-        signed = signed or bool(_REGARDS.match(line))
+        first = bool(_REGARDS.match(line))
+        signed = signed or first
     return True
 
 
