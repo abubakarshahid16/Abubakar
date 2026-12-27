@@ -5,8 +5,9 @@ import { useFreshPages } from "./useFreshPages";
 
 const load = vi.fn();
 let now = "aaaaaaaaaaaa", hidden = false;
-function Page({ out = false, holds = false }: { out?: boolean; holds?: boolean }) {
-  const newer = useFreshPages(out, () => holds, load);
+type Hot = Parameters<typeof useFreshPages>[3];
+function Page({ out = false, holds = false, hot }: { out?: boolean; holds?: boolean; hot?: Hot }) {
+  const newer = useFreshPages(out, () => holds, load, hot);
   return <>{out ? <main className="sign-in"><input aria-label="Email" /></main> : <><input aria-label="Reply" /><button>Ask</button><a href="/api/letters/checks.docx" onClick={(e) => e.preventDefault()}>All checks</a><nav id="sidebar-nav"><button>Chat</button></nav></>}{newer ? <p>newer</p> : null}</>;
 }
 const wait = () => act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
@@ -88,4 +89,19 @@ it.each(["", "<!doctype html>"])("believes only a version: %o changes nothing", 
   render(<Page />);
   await wait();
   expect(screen.queryByText("newer")).toBeNull();
+});
+
+it.each(["vite:beforeUpdate", "vite:beforeFullReload"])("begun work holds back %s, a reader gets it at once", async (event) => {
+  const asked = new Map<string, () => unknown>();
+  const hot = { on: (what: string, then: () => unknown) => { asked.set(what, then); }, off: (what: string) => { asked.delete(what); } } as unknown as Hot;
+  const page = render(<Page hot={hot} />), said = vi.fn();
+  const change = async () => { said.mockReset(); void Promise.resolve(asked.get(event)?.()).then(said); await act(async () => { await vi.advanceTimersByTimeAsync(5000); }); };
+  expect(asked.has(event)).toBe(true);
+  await change();
+  expect(said).toHaveBeenCalled();
+  fireEvent.input(screen.getByLabelText("Reply"), { target: { value: "x" } });
+  await change();
+  expect(said).not.toHaveBeenCalled();
+  page.unmount();
+  expect(asked.size).toBe(0);
 });
