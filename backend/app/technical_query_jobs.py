@@ -53,6 +53,8 @@ _wake = threading.Event()
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 _lock = threading.Lock()
+#: The jobs in hand now. Of the module, not of the line: a line started again after a fault must not take a query whose worker still runs.
+_taken: set[str] = set()
 
 
 def create_table(conn) -> None:
@@ -379,7 +381,7 @@ def _loop() -> None:
         technical_query_bundle.split_stored(_stop.is_set)  # once per stored attachment: a file of many forms gives each its own query
     except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations below go on
         log.warning("technical query: stored files were not checked for several forms (%s)", type(exc).__name__)
-    taken: set[str] = set()
+    taken = _taken
     while not _stop.is_set():
         with _lock:
             full, busy = len(taken) >= _width(), frozenset(taken)
