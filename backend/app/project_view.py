@@ -7,6 +7,9 @@ IT IS NOT OUR CODE. The page shows it in a closed frame that has no part in the 
 that let it load nothing from anywhere, and the app's own page (`frontend/index.html`, frame-src) lets no frame go to another address. The server hands it out as plain text, so that its address opened by itself runs nothing.
 
 WHO MAY OPEN IT: administrators, and the people an administrator ticked (`project_view_people`). To anybody else it does not exist.
+THE PICTURE OF THE SIGN-IN PAGE (`SIGN_IN_PICTURE`; owner, 27 Dec 2026) is one still picture of the same view, seen before anybody signed in:
+it must hold no name, label, number or logo. Without it that page looks as before.
+
 It is a concept picture: the page says so beside it. Read only: no model, no network. The way-back switch: PROJECT_3D_VIEW_ENABLED.
 """
 
@@ -20,6 +23,10 @@ from .config import settings
 from .db import connect
 
 FILE = ("project_view", "view.html")
+SIGN_IN_PICTURE = ("project_view", "sign-in.jpg")
+#: The first bytes of a JPEG picture, and the most it may weigh: the page before sign-in must open at once.
+JPEG = b"\xff\xd8\xff"
+PICTURE_MOST = 600_000
 #: The first bytes of a prepared file; a visual without them is not shown.
 MARK = b"<!doctype html><!-- prepared for the app: project view 1 -->"
 #: What the visual may do: run its own parts and draw its own pictures. Nothing is loaded from, or sent to, any address.
@@ -41,6 +48,18 @@ def here() -> bool:
             return f.read(len(MARK)) == MARK
     except FileNotFoundError:
         return False
+
+
+def sign_in_picture() -> Path | None:
+    """The still picture behind the sign-in page; None: there is none, it is no picture, or the view is switched off."""
+    picture = settings.data_dir.joinpath(*SIGN_IN_PICTURE)
+    if not settings.project_3d_view_enabled:
+        return None
+    try:
+        with picture.open("rb") as f:
+            return picture if f.read(len(JPEG)) == JPEG and picture.stat().st_size <= PICTURE_MOST else None
+    except FileNotFoundError:
+        return None
 
 
 def _table(conn) -> None:

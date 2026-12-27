@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import access, project_view
 from app.config import settings
@@ -83,6 +85,30 @@ def test_a_second_visual_keeps_the_first_and_a_bad_file_changes_nothing(visual):
     other.write_text(VISUAL.replace("<script>1", "<script>new RTCPeerConnection()"), encoding="utf-8")
     assert tool.main([str(other), "--data-dir", str(visual)]) == 1 == tool.main([str(other), "--data-dir", str(visual / "nowhere")])
     assert project_view.path().read_bytes() == now
+
+
+def test_the_sign_in_page_gets_its_picture_before_sign_in_and_nothing_else(visual, ask, monkeypatch):
+    nobody = person(None)
+    assert ask(nobody, path="/sign-in-picture").status_code == 204  # none was put: the page looks as before
+    good, bad, big, cut = (visual / f"{n}.jpg" for n in "abcd")
+    turned = Image.Exif()
+    turned[0x0112], turned[0x010E] = 6, "Zorvo"  # lying on its side, with words in the file
+    Image.new("RGB", (40, 20), "navy").save(good, exif=turned, comment=b"Zorvo", progressive=True)
+    good.write_bytes(good.read_bytes() + b"Zorvo")
+    bad.write_bytes(b"<svg onload=1>")
+    Image.effect_noise((1400, 1400), 90).save(big, quality=95)
+    cut.write_bytes(good.read_bytes()[:-60])
+    before = project_view.path().read_bytes()
+    assert [tool.main(["--sign-in-picture", str(p), "--data-dir", str(visual)]) for p in (bad, big, cut, good)] == [1, 1, 1, 0]
+    assert tool.main([str(visual / "visual.html"), "--sign-in-picture", str(bad), "--data-dir", str(visual)]) == 1  # neither is put
+    got = ask(nobody, path="/sign-in-picture")
+    assert got.status_code == 200 and b"Zorvo" not in got.content and b"Exif" not in got.content and got.headers["content-type"] == "image/jpeg"
+    assert Image.open(io.BytesIO(got.content)).size == (20, 40)  # upright
+    assert project_view.path().read_bytes() == before and ask(nobody, path="/page").status_code == 401
+    assert tool.main(["--sign-in-picture", str(good), "--data-dir", str(visual)]) == 0
+    assert [p.read_bytes() for p in project_view.path().parent.glob("sign-in-before-*.jpg")] == [got.content]
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert ask(nobody, path="/sign-in-picture").status_code == 204
 
 
 def test_only_an_administrator_and_the_people_ticked_may_open_it(visual, ask):

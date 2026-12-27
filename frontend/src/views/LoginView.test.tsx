@@ -3,7 +3,7 @@
  * test), rate limiting as the only exception, offline short-circuits, and the
  * password never survives a failed attempt.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -164,4 +164,16 @@ describe("RoleBadge", () => {
     expect(container.textContent).toContain("IT, Administrator, Query reviewer");
     expect(container.textContent).not.toMatch(/_|TECHNICAL|ADMIN/);
   });
+});
+
+it("a picture of the project comes in behind the words only when it is loaded, and has no words of its own", () => {
+  const { container } = render(<LoginView onLogin={vi.fn()} connected />);
+  const photo = container.querySelector("img.sign-in__photo")!, band = photo.parentElement!;
+  expect(photo).toHaveAttribute("src", "/api/project-view/sign-in-picture");
+  expect(photo).toHaveAttribute("alt", "");
+  expect(band).not.toHaveAttribute("data-photo");
+  fireEvent.load(photo);
+  expect(band).toHaveAttribute("data-photo", "true");
+  fireEvent.error(photo); // none on this computer: the page as it was
+  expect(band).not.toHaveAttribute("data-photo");
 });
