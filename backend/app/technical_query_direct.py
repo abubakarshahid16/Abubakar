@@ -414,7 +414,7 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
         if e["document_id"] in given:
             text = " ".join(e["text"].split())
             shown.append(f"- document_id {e['document_id']}, page {e['page_start']}: {text if len(text) <= BID_CHARS else text[:BID_CHARS].rsplit(' ', 1)[0] + ' [goes on: open the page]'}")
-    shown = [x for x in shown if x not in had]
+    shown = [x for x in shown if x not in had.splitlines()]
     return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join(shown)) if shown else ""
 
 

@@ -557,7 +557,13 @@ def test_the_same_words_on_two_decisions_tell_both_changes():
     points = [{"effect": "same", "better": "x", "decision": d} for d in ("D1", "D2", "D1")]
     changed = {"d1": "Q. Before: 3. Now: 9 bar. End.", "d2": "Q. Before: 3. Now: 5 bar. End."}
     out = R.joined([(o, "One line") for o in points], changed, "")
-    assert "9 bar" in out["One line"] and "5 bar" in out["One line"] and not changed
+    assert "9 bar" in out["One line"] and "5 bar" in out["One line"] and "Before: 3" in out["One line"] and not changed
+
+
+def test_a_point_that_names_two_decisions_takes_no_change_with_it():
+    changed = {"d1": "Question: Run? Before: 1 hour. Now: 4 hours.", "d2": "Question: Guarantee? Before: 24 months. Now: 12 months. It asks less."}
+    out = R.joined([({"effect": "wrong", "better": "x", "decision": "D1 and D2"}, "One line")], changed, "")
+    assert out == {"One line": "One line"} and len(changed) == 2
 
 
 def test_a_direction_lost_or_added_turns_an_answer():
