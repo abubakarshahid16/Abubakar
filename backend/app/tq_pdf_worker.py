@@ -1,4 +1,4 @@
-"""The PDF worker (reviewer A of #2325, round 4): ONE job on a contractor PDF (fill it, draw its pages, or read its layout) in a short-lived process
+"""The PDF worker (reviewer A of #2325, round 4): ONE job on a contractor PDF (fill it, draw its pages, measure or read its layout) in a short-lived process
 of its own, started by `technical_query_return._in_worker`. It reads a JSON line and the PDF's bytes on standard input and writes a
 JSON line and the result's bytes on standard output. It sets its own memory and processor-time limits first, and imports no
 settings, database or secrets: only `technical_query_return` and `tq_word_copy`, which loads those only where they are used, never here."""
@@ -40,6 +40,11 @@ def main() -> int:
         elif job.get("op") == "pages":
             pages, total = R._pdf_pages_here(data)
             reply = {"ok": True, "pages": pages, "total": total}
+        elif job.get("op") == "overlap":
+            from app import pdf_guard, tq_form_overlap
+
+            with pdf_guard.open_pdf(stream=data, filetype="pdf") as doc:
+                reply = {"ok": True, "overlap": tq_form_overlap.of_document(doc, R.MAX_VIEW_PAGES)}
         elif job.get("op") == "word":
             from app import tq_word_copy
 
