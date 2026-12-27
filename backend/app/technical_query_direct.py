@@ -535,11 +535,16 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
 
 
 def _written_whole(letter: str, first: str) -> bool:
-    """The second writing is a whole reply: it has each part (evaluation, resolution, sources) that the first one had."""
+    """The second writing is a whole reply: it has each part (evaluation, resolution, sources) that the first one had. A first one that
+    cannot be read asks for nothing."""
     try:
-        now, before = parts_of(letter), parts_of(first)
+        now = parts_of(letter)
     except NotWritten:
         return False
+    try:
+        before = parts_of(first)
+    except NotWritten:
+        return True
     return all(any(line.strip() for line in now[k]) for k in ("evaluation", "resolution") if any(line.strip() for line in before[k])) and bool(sources_of(now["sources"]) or not sources_of(before["sources"]))
 
 

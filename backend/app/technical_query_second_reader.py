@@ -77,6 +77,9 @@ _ASKS = {"less": 0, "same": 1, "more": 2}
 _ID = re.compile(r"\b[0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12}\b", re.IGNORECASE)
 _LIST_HEAD = re.compile(r"^[ \t#*_]{0,8}decisions(?: \((?:a )?json(?: list)?\))?[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
 _SOURCES_HEAD = re.compile(r"^[ \t#*_]{0,8}sources[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
+_FIELD = re.compile(r"[\"\u201c]readings[\"\u201d]\s{0,5}:")
+_FIELD_LINE = re.compile(r"^[ \t,\[\]{}]{0,40}[\"\u201c](?:id|question|governs|readings|says|asks|used|why)[\"\u201d]\s{0,5}:.*$", re.MULTILINE)
+_BRACKET_LINE = re.compile(r"^(?:[ \t]{0,40}[,\[\]{}]){1,10}[ \t]{0,40}$|^```[a-z]{0,10}[ \t]{0,40}$", re.MULTILINE)
 _LETTER_HEAD = re.compile(r"^[ \t#*_]{0,8}company evaluation[ \t*_:]{0,8}$", re.IGNORECASE | re.MULTILINE)
 
 
@@ -108,16 +111,16 @@ def _lists(text: str) -> list[tuple[list, int, int]]:
 
 def _without(text: str, at: int, end: int) -> str:
     """The text without the list that stands there and its code fence; every word before it keeps its place."""
-    before = re.sub(r"```[a-z]*[ \t]*\n?[ \t]*$", "", text[:at])
-    return before + re.sub(r"^[ \t]*\n?[ \t]*```", "", text[end:])
+    before = re.sub(r"```[a-z]{0,10}[ \t]{0,40}\n?[ \t]{0,40}$", "", text[:at])
+    return before + re.sub(r"^[ \t]{0,40}\n?[ \t]{0,40}```", "", text[end:])
 
 
-def _broken(text: str, stop: int) -> tuple[int, int] | None:
-    """The place of a list of readings that is no JSON: from its "[{" to the last "}]" before the sources."""
-    word = re.compile(r"[\"\u201c]readings[\"\u201d]\s*:").search(text, 0, stop)
-    start = re.compile(r"\[\s{0,20}\{").search(text, 0, word.start()) if word else None
-    ends = [m.end() for m in re.compile(r"\}\s{0,20},?\s{0,20}\]").finditer(text, word.end(), stop)] if start else []
-    return (start.start(), ends[-1]) if ends else None
+def _no_loose_list(text: str) -> str:
+    """The reply without the lines of a list that nobody can read: only lines that begin with one of the list's own field names, and before
+    the sources lines of brackets alone. A line of the letter, a heading or a source never goes."""
+    text = _FIELD_LINE.sub("", text)
+    sources = _SOURCES_HEAD.search(text)
+    return _BRACKET_LINE.sub("", text[:sources.start()]) + text[sources.start():] if sources else text
 
 
 def split(text: str) -> tuple[list | None, str]:
@@ -127,14 +130,10 @@ def split(text: str) -> tuple[list | None, str]:
     for found, at, end in reversed(_lists(text)):  # from the end, so that the places before stay right
         if any(isinstance(d, dict) and "readings" in d for d in found):
             decisions, text = [*found, *decisions], _without(text, at, end)
-    sources = _SOURCES_HEAD.search(text)
-    stop = sources.start() if sources else len(text)
-    if span := _broken(text, stop):  # a list nobody can read, beside a readable one or alone: said by `NO_LIST`
-        return None, _LIST_HEAD.sub("", _without(text, *span))
     letter = _LETTER_HEAD.search(text)
-    head = _LIST_HEAD.search(text, 0, letter.start()) if letter else None
-    if head and not decisions and (other := re.compile(r"\[.*\]", re.DOTALL).search(text, head.end(), letter.start())):
-        return None, _LIST_HEAD.sub("", _without(text, *other.span()))
+    loose = _FIELD.search(text) or (not decisions and letter and _LIST_HEAD.search(text, 0, letter.start()))
+    if loose:  # a list nobody can read, alone or beside a readable one: said by `NO_LIST`, which holds
+        return None, _LIST_HEAD.sub("", _no_loose_list(text))
     return (decisions, _LIST_HEAD.sub("", text)) if decisions else (None, text)
 
 

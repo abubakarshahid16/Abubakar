@@ -298,3 +298,40 @@ def test_s15_a_letter_that_only_speaks_of_readings_is_not_cut():
 def test_s15_a_broken_character_never_reaches_the_store():
     o = R.objections(json.dumps([point(why="x \ud800 y")]), lambda *a: False)[0][0]
     R.said(o).encode("utf-8")
+
+
+ORDER = "CONTRACTOR shall supply Plan 53B"
+
+
+@pytest.mark.parametrize("form", ["one line", "many lines"])
+@pytest.mark.parametrize("place", ["top", "evaluation", "resolution", "notes", "end", "top and notes", "evaluation and resolution"])
+@pytest.mark.parametrize("sources", ["Sources", "5. Sources", "Sources (a JSON list)"])
+def test_s16_a_list_nobody_can_read_holds_and_takes_no_word_of_the_letter(library, on, form, place, sources):
+    raw = json.dumps([choice()], indent=1 if form == "many lines" else None).replace("Plan 11 for", 'a 2" Plan 11 for')
+    text = letter([PLAN, TESTED])
+    heads = {"evaluation": "Company evaluation\n", "resolution": "Resolution / instruction\n", "notes": "Notes for the engineer\n"}
+    for at, head in heads.items():
+        if at in place:
+            text = text.replace(head, f"{head}{raw}\n", 1)
+    if "top" in place:
+        text = f"Decisions\n{raw}\n\n{text}"
+    if place == "end":
+        text = f"{text}\n{raw}"
+    text = text.replace("Sources\n", f"{sources}\n", 1)
+    decisions, rest = R.split(text)
+    assert decisions is None and '"says"' not in rest and '"question"' not in rest
+    made = draft(*library, sessions(text, "[]"))
+    answer = made["result"]["answer"]
+    assert held(made) and "Plan 53B is required" in answer and ORDER in answer and "Clause 7.3 agrees" in answer
+
+
+def test_s16_an_entry_outside_the_list_holds(library, on):
+    loose = json.dumps(choice(id="D2", used=2))
+    made = draft(*library, sessions(full(choice()).replace("Company evaluation", f"{loose}\n\nCompany evaluation", 1), "[]"))
+    assert held(made) and '"D2"' not in made["result"]["answer"]
+
+
+def test_s16_a_whole_second_letter_is_used_when_the_first_could_not_be_read(library, on):
+    bad = full(choice()).replace("Company evaluation", "Evaluation by us", 1)
+    made = draft(*library, sessions(bad, json.dumps([point()]), full(choice())))
+    assert "Plan 53B is required" in made["result"]["answer"]
