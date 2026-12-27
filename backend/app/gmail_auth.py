@@ -212,6 +212,22 @@ def _exchange(data: dict[str, str]) -> dict[str, Any]:
     return response.json()
 
 
+def _without_token_here(address: str, user_id: str, store: Any) -> Any:
+    """This person's mailbox whose token is not in THIS computer's Keychain: the app's data came from another Mac, the token did not (it
+    never does). None when there is no such mailbox, or when its token is here."""
+    with connect() as conn:
+        box = conn.execute(
+            "SELECT id,label_id FROM gmail_mailboxes WHERE lower(email)=? AND owner_user_id=?", (address, user_id)
+        ).fetchone()
+    if box is None:
+        return None
+    try:
+        store.get_refresh_token(box["id"])
+    except gmail_credentials.CredentialMissing:
+        return box
+    return None
+
+
 def complete(
     code: str,
     state: str,
@@ -256,6 +272,16 @@ def complete(
     if sending_for is not None:
         return _complete_regrant(sending_for, user_id, address, refresh_token, _granted(tokens), store)
     scopes = " ".join(sorted(_granted(tokens) or SCOPES))
+    moved = _without_token_here(address, user_id, store)
+    if moved is not None:
+        store.save_refresh_token(moved["id"], refresh_token)
+        connected = "active" if moved["label_id"] else "needs_label"
+        with connect() as conn:  # the label and the cursor stay: the mail that came in during the move is still fetched
+            conn.execute(
+                "UPDATE gmail_mailboxes SET connection_state=?,status_note=NULL,granted_scopes=?,updated_at=? WHERE id=?",
+                (connected, scopes, now(), moved["id"]),
+            )
+        return {"mailbox_id": moved["id"], "email": address, "connection_state": connected}
     with connect() as conn:  # connecting again a mailbox that was revoked or in error: the same row takes the new token and chooses its label again
         again = conn.execute(
             "SELECT id FROM gmail_mailboxes WHERE lower(email)=? AND owner_user_id=? AND connection_state IN ('revoked','error')", (address, user_id)
