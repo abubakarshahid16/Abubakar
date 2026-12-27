@@ -854,6 +854,9 @@ class SettingsExt(BaseModel):
     #: PUBLIC NEWS OF THE PROJECT (owner, 25 Dec 2026; `project_news`): words an administrator typed are searched on the public web by the Claude
     #: program on the subscription (USD 0), with no paper given. Without words nothing is searched. Way-back switch. Env: PROJECT_NEWS_ENABLED.
     project_news_enabled: bool = True
+    #: THE PROJECT IN 3D ON THE DASHBOARD (owner, 27 Dec 2026; `project_view`): a concept picture from the data folder, for administrators and whom
+    #: they tick. Without the file there is no card. The way-back switch. Env: PROJECT_3D_VIEW_ENABLED.
+    project_3d_view_enabled: bool = True
     #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
     #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
     #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else

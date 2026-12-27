@@ -1,0 +1,73 @@
+"""The project in 3D (owner, 27 Dec 2026; `project_view`).
+
+    GET /api/project-view               may this person open it, and for an administrator who else may.
+    GET /api/project-view/page          the visual itself, as text for the page's closed frame; 404 for who may not open it.
+    PUT /api/project-view/people/{id}   an administrator lets one person open it, or takes it back.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from .. import access, errors, project_view, schemas
+from ..api_utils import _require_identity_to_write, reject_unknown_params
+
+router = APIRouter()
+
+
+class ProjectViewPerson(BaseModel):
+    id: str
+    name: str
+    allowed: bool
+
+
+class ProjectViewOut(BaseModel):
+    #: False: no visual on this computer, switched off, or this person may not open it; which of these is not said
+    open: bool
+    #: may this person say who opens it
+    may_set: bool = False
+    people: list[ProjectViewPerson] = []
+
+
+class ProjectViewAllowed(BaseModel):
+    allowed: bool
+
+
+def _missing(what: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, what))
+
+
+def _shown(scope: access.AccessScope) -> dict:
+    if not project_view.here() or not project_view.may_open(scope):
+        return {"open": False}
+    return {"open": True, "may_set": scope.is_admin, "people": project_view.people() if scope.is_admin else []}
+
+
+@router.get("/api/project-view", response_model=ProjectViewOut, responses={**schemas.ERRORS_401})
+def project_view_state(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)  # signed in: the same 401 as everywhere
+    reject_unknown_params(request, set())
+    return _shown(scope)
+
+
+@router.get("/api/project-view/page", response_class=FileResponse, responses={**schemas.ERRORS_401})
+def project_view_page(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    if not project_view.here() or not project_view.may_open(scope):
+        raise _missing("there is no 3D view to open")
+    # plain text on purpose (see `project_view`): no copy is kept by the browser for the next person at this computer
+    return FileResponse(project_view.path(), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@router.put("/api/project-view/people/{user_id}", response_model=ProjectViewOut, responses={**schemas.ERRORS_401})
+def project_view_allow(user_id: str, body: ProjectViewAllowed, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="only an administrator can do this")
+    if not project_view.allow(user_id, body.allowed, scope.user_id):
+        raise _missing("there is no such account")
+    return _shown(scope)

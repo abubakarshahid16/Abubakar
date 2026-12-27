@@ -121,6 +121,9 @@ export const LETTERS = "?kind=LETTER";
 export const asksLate = (search: string): boolean => new URLSearchParams(search).get("show") === "overdue";
 export const asksLetters = (search: string): boolean => new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
 
+/** The project in 3D, a page of its own under the Dashboard: `/dashboard/3d`. */
+export const VIEW_3D = "3d";
+
 export function titleForView(view: ViewId, search = ""): string {
   return `${view === "technicalQueries" && asksLetters(search) ? "Letters" : titles[view]} · ${APP_NAME}`;
 }

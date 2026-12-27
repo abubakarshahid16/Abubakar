@@ -14,7 +14,7 @@ import type { RegisterNeedId } from "../../api/register";
 export const CHECK_FIRST = "The app does not send replies to contractors and may not know that one already went out, so check first.";
 
 export type NeedId = "late" | "waiting" | "approved" | "same_number" | "missing" | "reviews" | "role" | "deliverables";
-export type Target = { view: "technicalQueries" | "documents" | "standards" | "review" | "deliverables"; id?: string; search?: string };
+export type Target = { view: "technicalQueries" | "documents" | "standards" | "review" | "deliverables" | "dashboard"; id?: string; search?: string };
 export interface Need {
   id: NeedId; count: number; late?: boolean; what: string; where: string;
   title: string; why: string;

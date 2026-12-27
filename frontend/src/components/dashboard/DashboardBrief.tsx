@@ -25,6 +25,7 @@ import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
 import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
 import { NewsPart } from "./NewsPart";
+import { ProjectViewCard } from "./ProjectViewCard";
 import { lateness } from "./standingWords";
 import { dayOf, TodayView, useDay } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
@@ -111,6 +112,7 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
               <Changed brief={brief} onOpen={onOpen} />
             </Pair>
           </PagePart>
+          <ProjectViewCard onOpen={onOpen} />
           <NewsPart />
           <DoorsPart brief={brief} work={work} onOpen={onOpen}>
             <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
