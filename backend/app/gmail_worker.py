@@ -264,14 +264,15 @@ def auto_prepare(query_id: str | None, actor_user_id: str | None, repeated: bool
     """A NEW query's evidence is prepared at once, in the background, one query at a time (the evidence job's one thread), with the mailbox
     owner's read scope, so an engineer opens a query that is already prepared (lead-4 and the planner, 26 Nov 2026). A query prepared
     already is prepared again only for an e-mail that came since (`technical_query_follow_up`); a fault here never stops the import (the engineer can still press "Prepare evidence")."""
-    from . import technical_query_follow_up, technical_query_jobs
+    from . import technical_query_app_draft, technical_query_follow_up, technical_query_jobs
 
     if not query_id:
         return
     try:
         with connect() as conn:
             job = technical_query_jobs.latest(conn, query_id)
-            if (job is None and repeated) or job is not None and not technical_query_follow_up.came_after(conn, query_id, job["created_at"]):
+            # a repeated import of an old query without a job prepares nothing; one whose first import broke off is still new
+            if (job is None and repeated and not technical_query_app_draft._new(query_id)) or job is not None and not technical_query_follow_up.came_after(conn, query_id, job["created_at"]):
                 return
         scope = access.scope_for_user(actor_user_id)
         technical_query_jobs.enqueue(

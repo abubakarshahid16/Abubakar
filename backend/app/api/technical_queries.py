@@ -1486,6 +1486,9 @@ def create_query_draft(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     _require_identity_to_write(scope)
+    held = technical_queries.get(query_id, *_visible(scope)) if body.based_on == "" else None
+    # the reply that stands is hidden from this person: they were told so, and cannot be asked to read it first
+    hidden = bool(held and held["drafts"] and not _safe_item(held, scope)["drafts"])
     try:
         item = technical_queries.add_draft(
             query_id,
@@ -1494,7 +1497,7 @@ def create_query_draft(
             body.unresolved,
             scope.user_id,
             *_visible(scope),
-            based_on=body.based_on,
+            based_on=None if hidden else body.based_on,
         )
     except ValueError as exc:
         raise _refuse(409, str(exc)) from exc

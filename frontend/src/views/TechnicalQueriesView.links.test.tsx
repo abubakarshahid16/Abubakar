@@ -200,6 +200,7 @@ describe("the opened query: references, preview, editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
     expect(await screen.findByText(/A newer reply was saved/)).toBeInTheDocument();
     expect(box.value).toBe("My words.");
+    expect(box).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save my reply for approval" }));
     await waitFor(() => expect(api.createDraft).toHaveBeenLastCalledWith("q1", "My words.", "r9"));
   });

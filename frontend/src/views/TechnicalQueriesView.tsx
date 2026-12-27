@@ -32,7 +32,7 @@ import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
-import { NO_EDIT, editOf, replyOf, sameWords, type ReplyEdit } from "./technicalQueryEdit";
+import { NO_EDIT, editOf, isTyped, replyOf, takenIn, type ReplyEdit } from "./technicalQueryEdit";
 import { RUN_POINT, pointGroups, splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
@@ -198,7 +198,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   /** The engineer's words; when a newer reply was saved meanwhile it is shown, the words stay in the box, and the next press saves over it. */
   const saveReply = async (id: string) => {
     const saved = await technicalQueriesApi.createDraft(id, replyOf(edit), edit.base);
-    if (!saved.ok && !saved.disconnected) {
+    if (saved.ok && openId.current === id) setEdit(editOf(saved.data.drafts?.at(-1)));
+    if (!saved.ok && !saved.disconnected && /^A newer reply/.test(saved.error.message)) {
       const now = await technicalQueriesApi.get(id);
       if (now.ok && openId.current === id) { setSelected(now.data); setEdit((typed) => ({ ...typed, base: now.data.drafts?.at(-1)?.id ?? "" })); }
     }
@@ -290,7 +291,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     setQuestionOpen(true);
   }, [selected?.id, selected?.confirmed_question, selected?.proposed_question, selected?.proposed_questions, selected?.extracted_question, selected?.extracted_question_main]);
 
-  useEffect(() => { setEditingReply(false); }, [selected?.id, selected?.drafts?.at(-1)?.id]); // another query, or a new reply saved
+  useEffect(() => { if (!isTyped(edit)) setEditingReply(false); }, [selected?.id, selected?.drafts?.at(-1)?.id]); // another query, or a new reply saved; never over words typed
 
   useEffect(() => {
     try {
@@ -492,7 +493,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (longRunning) setWaitingFor((now) => now.filter((one) => one !== id)); else setBusy(false);
       if (openId.current !== id) { if (result.ok && result.data) setItems((current) => current.map((item) => item.id === id ? result.data : item)); else if (!result.ok) setLateErrors((now) => ({ ...now, [id]: result.error?.message || "That did not work. Please try again." })); return; }
       if (!result.ok) { const message = result.error?.message || "That did not work. Please try again."; if (onRefused) onRefused(message); else setError(message); return; }
-      if (result.data) { setSelected(result.data); setEdit(editOf(result.data.drafts?.at(-1))); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
+      if (result.data) { setSelected(result.data); setEdit((now) => takenIn(now, result.data.drafts?.at(-1))); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
     });
   };
 
@@ -528,7 +529,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         setLateErrors((now) => { const { [fresh.id]: _gone, ...rest } = now; return rest; }); // the reply came after all
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
-        if (openId.current === fresh.id) setEdit(editOf(fresh.drafts?.at(-1))); // never over what is typed for another query
+        if (openId.current === fresh.id) setEdit((now) => takenIn(now, fresh.drafts?.at(-1)));
       });
     };
     return askAgain(() => Promise.all(writing.map(look)), 4000);
@@ -538,7 +539,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     if (!claudeWriting || selected?.id !== claudeWriting.id) return;
     const newer = (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from;
     if (newer || notWritten(selected.ready)) setWriting((now) => now.filter((one) => one !== claudeWriting)); // written, or the app said why not
-    if (newer) setEdit(editOf(selected.drafts?.at(-1))); // whichever look saw it first: never the old reply left to be saved over it
+    if (newer) setEdit((now) => takenIn(now, selected.drafts?.at(-1))); // whichever look saw it first: never the old reply left to be saved over it
   }, [selected, claudeWriting]);
 
   const preparingAll = (prepareAll?.plan.waiting_or_running ?? 0) > 0 && !prepareAll?.asking;
@@ -572,12 +573,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
     const shown = selected.drafts?.at(-1)?.version ?? 0;
-    const before = editOf(selected.drafts?.at(-1));
     return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
         // a reply landing after the page gave up waiting fills the edit box too: the old one is never left there to be saved over it
         if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) {
-          const fresh = editOf(detail.data.drafts?.at(-1));
-          setEdit((now) => (sameWords(now, before) ? fresh : now)); // words the engineer is typing stay
+          setEdit((now) => takenIn(now, detail.data.drafts?.at(-1))); // words the engineer is typing stay
         }
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
       }), 3000);

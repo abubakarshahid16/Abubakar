@@ -173,6 +173,12 @@ def test_what_a_later_mail_quotes_never_hides_or_repeats_a_question():
     assert LATER not in _shown(first, "Thank you, noted." + quoted)
 
 
+@pytest.mark.parametrize("line, asks", [("Kindly expedite your response.", False), ("Please provide your reply to TQ-0012 at the earliest.", False),
+                                        ("Can you please advise the status?", False), ("Please send the drawing as soon as possible.", True)])  # fmt: skip
+def test_a_reminder_is_no_question(line, asks):
+    assert (LATER in _shown("Please confirm the pipe size.", line)) is asks
+
+
 def test_a_mail_that_comes_while_the_job_waits_is_taken_in_whole(replied, monkeypatch):
     job = J.enqueue(replied, {"old"}, *VISIBLE, start_thread=False)
     told, waits = [], [True, False]
@@ -207,6 +213,10 @@ def test_a_repeated_import_prepares_only_for_a_new_mail(replied, store, monkeypa
         conn.execute(f"DELETE FROM {J.TABLE} WHERE query_id=?", (replied,))
     gmail_worker.auto_prepare(replied, "u1", repeated=True)
     assert _jobs(replied) == []  # an old e-mail read again prepares nothing
+    with connect() as conn:
+        conn.execute("DELETE FROM query_drafts WHERE query_id=?", (replied,))
+    gmail_worker.auto_prepare(replied, "u1", repeated=True)
+    assert len(_jobs(replied)) == 1  # its first import broke off before it was prepared
 
 
 def test_a_stopped_preparation_for_a_new_mail_is_done_once_more(replied, monkeypatch):
@@ -264,6 +274,24 @@ def test_an_engineers_words_never_cover_a_newer_reply_unseen(replied):
     assert [d["answer"] for d in item["drafts"]][-1] == "Newer."
     saved = tq.add_draft(replied, "Mine.", [], [], "u1", *VISIBLE, based_on=item["drafts"][-1]["id"])
     assert saved["drafts"][-1]["answer"] == "Mine."
+
+
+def test_a_person_who_may_not_see_the_reply_can_still_write_one(replied, monkeypatch):
+    from app import access
+    from app.api import technical_queries as api
+
+    with connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (replied,))
+    monkeypatch.setattr(api, "_require_identity_to_write", lambda _s: None)
+    monkeypatch.setattr(api, "_visible", lambda _s: VISIBLE)
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(), unrestricted=True)
+    body = api.DraftIn(answer="Mine.", based_on="")
+    monkeypatch.setattr(api, "_safe_item", lambda item, _s: item)
+    with pytest.raises(api.HTTPException):
+        api.create_query_draft(replied, body, scope)
+    monkeypatch.setattr(api, "_safe_item", lambda item, _s: {**item, "drafts": []})
+    api.create_query_draft(replied, body, scope)
+    assert tq.get(replied, *VISIBLE)["drafts"][-1]["answer"] == "Mine."
 
 
 def _row(state: str, events=()) -> dict:

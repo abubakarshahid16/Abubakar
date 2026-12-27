@@ -310,6 +310,20 @@ def email_question(text: str | None, common: frozenset[str] = frozenset()) -> st
 LATER = "A later e-mail asks (where the two differ, the later one counts):"
 
 
+#: All the words of a line that only asks for an answer soon: it is no question to answer.
+_REMINDER_WORDS = frozenset(
+    "please kindly can could would will you we i us our your the a an this that these to for of on in at by with from and is are be been as it any dear all sir "
+    "madam regards request requested requesting expedite urgent urgently urgency early earliest earlier soon soonest possible convenience asap immediate immediately "
+    "awaiting await waiting still pending overdue outstanding reminder gentle kind friendly follow following up below above mentioned subject same matter query queries "
+    "tq cfc clarification clarifications response responses reply replies respond answer answers feedback comments status update advise provide send give let know when "
+    "expect expected look looking forward attention action needful do revert back further delay".split()
+)
+
+
+def _reminds(line: str) -> bool:
+    return all(w in _REMINDER_WORDS or any(c.isdigit() for c in w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
+
+
 #: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
 QUOTED_LINE = 12
 
@@ -329,7 +343,7 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
             own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
             own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
             more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
-            if more:
+            if any(_asks(line) and not _reminds(line) for line in more.splitlines()):
                 parts.append((f"{LATER}\n" if parts else "") + more)
         said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
