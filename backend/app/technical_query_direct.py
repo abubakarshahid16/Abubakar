@@ -613,7 +613,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or R.first_stays(decisions, after, points) or (
-            all(b.endswith(R.IN_DOUBT) for b in back) and R.asks_less(decisions, after)):  # a doubt alone never makes a letter easier
+            all(b.endswith(R.IN_DOUBT) for b in back) and (R.asks_less(decisions, after) or _weaker(letter.text, text))):  # a doubt alone never makes a letter easier
         return letter, [*R.notes([*lines, *(c["line"] for c in (chosen["changed"] if chosen else [])), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
@@ -698,6 +698,29 @@ def _gone(first: str, second: str) -> list[str]:
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
     # the numbers of the first letter's sources name other pages now
     return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
+
+
+def _weaker(first: str, second: str) -> bool:
+    """A sourced sentence of the first letter, in its evaluation or its orders, has no like in the second one, or an order came back with a "not" or
+    "without" more. For a second writing that had nothing but doubts to go by: it may add and correct, not take away."""
+    from .technical_query_unsupported import sentences
+
+    def words(x: str) -> set[str]:
+        return set(re.findall(r"[a-z]{4,}|\d+(?:\.\d+)?", re.sub(r"\[[^\[\]]{0,60}\]", " ", x).casefold()))
+
+    def said(letter: str, part: str) -> list[str]:
+        text = plain_marks("\n".join(parts_of(letter)[part]))
+        return [text[a:b] for a, b in sentences(text)]
+
+    noes = technical_query_second_reader.sense
+    orders = said(second, "resolution")
+    every = [*said(second, "evaluation"), *orders]
+    for part, among in (("evaluation", every), ("resolution", orders)):
+        for x in (x for x in said(first, part) if re.search(r"\[S\d", x)):
+            like = [y for y in among if 2 * len(words(x) & words(y)) >= len(words(x))]
+            if not like or (part == "resolution" and all(noes(y)[1] > noes(x)[1] for y in like)):
+                return True
+    return False
 
 
 def _written_whole(letter: str, first: str) -> bool:

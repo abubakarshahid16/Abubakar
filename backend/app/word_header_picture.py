@@ -108,7 +108,7 @@ def _header(xml: bytes) -> bytes | None:
 
 def _labels_out(page) -> bool:
     """Whether a floating box placed on the page was taken out of a table of this header, into the header's own last paragraph."""
-    own = _kids(page.documentElement, "p")
+    own = [p for p in _kids(page.documentElement, "p") if not p.getElementsByTagNameNS("*", "vanish")]  # in a hidden one the label would be gone
     if not own:
         return False
     hit = False

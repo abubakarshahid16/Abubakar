@@ -111,6 +111,7 @@ def test_a_label_placed_on_the_page_hangs_outside_the_headers_table():
     assert H._header(made.encode()) is None  # once is enough
     assert H._header(_with_label(_label("paragraph")).encode()) is None  # its place is counted from the cell: it stays there
     assert H._header(_with_label(_label()).replace("</w:tbl><w:p/>", "</w:tbl>").encode()) is None  # no paragraph of its own to hang in
+    assert H._header(_with_label(_label()).replace("</w:tbl><w:p/>", "</w:tbl><w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr></w:p>").encode()) is None  # it is hidden
 
 
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="needs LibreOffice")

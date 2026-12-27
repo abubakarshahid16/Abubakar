@@ -633,3 +633,15 @@ def test_s24_a_doubt_alone_never_makes_the_letter_easier(library, on):
 def test_s24_a_proven_point_on_safety_that_nobody_asked_is_not_called_unconfirmed(library, on):
     run = sessions(full(choice()), json.dumps([point(about="not asked")]), full(choice()))
     assert held(draft(*library, run)) and R.IN_DOUBT not in run.seen[2]["task"]
+
+
+@pytest.mark.parametrize("now, stays", [("", True), (" The CONTRACTOR may ship without testing every seal at the works [S1].", True), (" The CONTRACTOR shall test every seal at the works before shipping [S1].", False),
+                                       (" The CONTRACTOR shall test every seal at the works twice before shipping, and hand in the record [S1].", False)])
+def test_s24_a_doubt_alone_takes_no_order_out_of_the_letter(now, stays):
+    from app import technical_query_direct as D
+
+    letter = "Company evaluation\nCOMPANY accepts the larger pump seal of the bid [S1].\n\nResolution / instruction\nThe CONTRACTOR shall supply Plan 53B [S1].{}\n\nSources\n[]"
+    first = letter.format(" The CONTRACTOR shall test every seal at the works [S1].")
+    assert D._weaker(first, letter.format(now)) is stays
+    assert D._weaker(first, first.replace("COMPANY accepts the larger pump seal of the bid [S1].", "See below."))
+    assert not D._weaker(first, first.replace("COMPANY accepts the larger", "COMPANY does not accept the larger"))
