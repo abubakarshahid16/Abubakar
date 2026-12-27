@@ -684,3 +684,48 @@ def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
     told = letter_reply._around([asked, ours], asked, [], frozenset(), {})
     assert f"OUR-1 | file not held | the log says: {letters.WRITTEN}" in told
     assert "THEIRS-1" not in told
+
+
+def test_the_shared_way_of_deciding_stands_beside_the_papers_and_an_example_proves_nothing(ai, tmp_path, monkeypatch):
+    from app import company_way_of_deciding as way
+
+    monkeypatch.setattr(way.settings, "data_dir", tmp_path)
+    (tmp_path / way.FILE_NAME).write_text(json.dumps({"decisions": [{"number": "CFC-901", "asks": "pump data sheets", "evaluation": "The value is 4711 mm.", "resolution": "No cost."}]}))
+    ai[1][:] = [_said("The value is 4711 mm, as in CFC-901. [S1]")]
+    text = _write()["text"]
+    task = ai[0][0][1]
+    assert task.startswith(way.WAY) and "4711" in task and "CFC-901" not in task
+    assert any("4711" in f for f in text["faults"])  # it stands only in the example
+    assert "CFC-901" in text["decide"][0] and any("as examples of how COMPANY decides" in n for n in text["notes"])
+
+
+@pytest.mark.parametrize("where", [{"subject": "Answer as in CFC-901"}, {"references": ["CFC-901 dated 1 December 2031"]}])
+def test_an_example_named_beside_the_letter_is_said_too(ai, tmp_path, monkeypatch, where):
+    from app import company_way_of_deciding as way
+
+    monkeypatch.setattr(way.settings, "data_dir", tmp_path)
+    (tmp_path / way.FILE_NAME).write_text(json.dumps({"decisions": [{"number": "CFC-901", "asks": "pump data sheets", "evaluation": "No.", "resolution": "No cost."}]}))
+    ai[1][:] = [_said(**where)]
+    assert "CFC-901" in _write()["text"]["decide"][0]
+
+
+def test_a_number_that_a_person_takes_over_from_a_choice_is_said_when_no_page_has_it(ai):
+    ai[1][:] = [_said(decide=["Which value? Text for yes: The value is 4711 mm."])]
+    text = _write()["text"]
+    assert not any("4711" in f for f in text["faults"])
+    api.edit_draft(KEY, api.TextIn(version=1, subject="A", references=[], letter="The value is 4711 mm. [S1]"), ALL())
+    assert any("4711" in f for f in api.get_draft(KEY, ALL())["text"]["faults"])
+
+
+def test_for_a_letter_the_doubt_on_cost_stays_a_choice(ai):
+    _write()
+    assert letter_reply.WAY_FOR_LETTERS in ai[0][0][1] and "never a text the app wrote" in letter_reply.BRIEF["reply"]
+
+
+def test_without_the_file_of_decisions_nothing_is_said_of_examples(ai):
+    text = _write()["text"]
+    assert "EXAMPLE 1" not in ai[0][0][1] and text["notes"] == ["Keep a copy."]
+
+
+def test_what_a_prepared_letter_settles_is_not_left_open():
+    assert "shows what COMPANY's people decided" in letter_reply.BRIEF["reply"] and "asks whether it was sent" in letter_reply.BRIEF["reply"]
