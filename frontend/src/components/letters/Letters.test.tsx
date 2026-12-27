@@ -395,7 +395,7 @@ it("names the written replies that a newer letter of the contractor may have ove
   api.list.mockImplementation(() => ok({ ...DATA, rows: [waits(20, { days_late: 9, due: "2031-12-11" }), old, letter(24)] }));
   render(<LettersList />);
   const card = (await screen.findByRole("heading", { name: "Check, then send, 2 written replies" })).closest("li")!;
-  expect(card.textContent).toContain("L-24 came after the reply to L-21.");
+  expect(card.textContent).toContain("L-24 came after L-21, whose reply is not sent.");
   expect(card.textContent).toContain("First check that each reply still fits");
   expect(within(card).getAllByRole("button")[0].textContent).toBe("L-21"); // what may be out of date is read first
   fireEvent.click(within(card).getByRole("button", { name: "L-21" }));

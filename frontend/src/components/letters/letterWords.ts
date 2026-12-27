@@ -54,8 +54,8 @@ export function unsentReplies(written: Letter[]): number | null {
 export function overtaken(written: Letter[], most = 3): string {
   const old = written.filter((x) => x.newer?.length), left = old.length - most;
   if (old.length === 0) return "";
-  const lines = old.slice(0, most).map((x) => { const y = x.newer!.map((n) => shortNumber(n.reference)); return `${y.slice(0, 3).join(", ")}${y.length > 3 ? ` and ${y.length - 3} more` : ""} came after the reply to ${shortNumber(x.reference)}.`; });
-  return `${lines.join(" ")}${left > 0 ? ` The same holds for ${plural(left, "more letter")}.` : ""} The number or the subject is the same: read the newer letter before the reply goes.`;
+  const lines = old.slice(0, most).map((x) => { const y = x.newer!.map((n) => shortNumber(n.reference)); return `${y.slice(0, 3).join(", ")}${y.length > 3 ? ` and ${y.length - 3} more` : ""} came after ${shortNumber(x.reference)}, whose reply is not sent.`; });
+  return `${lines.join(" ")}${left > 0 ? ` The same holds for ${plural(left, "more letter")}.` : ""} Each names the earlier letter or has the same subject: read it before the reply goes.`;
 }
 
 /** Capitals read slowly: "REQUEST FOR ACCESS TO SAP" becomes "Request for Access to SAP". A subject already in small letters stays as it is. */

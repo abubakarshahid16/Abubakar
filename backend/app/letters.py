@@ -211,6 +211,9 @@ def read_files() -> int:
                     found = letter_reader.read("\n\f".join(pages), doc["n"])
                 except Exception as exc:  # noqa: BLE001 - this one is listed as not read; the others go on
                     log_.warning("a letter could not be read (%s)", type(exc).__name__)
+                    # what an earlier reader read stays; it is not asked again by this one
+                    if conn.execute("UPDATE letter_files SET reader=?, pictures=? WHERE document_id=? AND facts IS NOT NULL", (READER, doc["pictures"], doc["id"])).rowcount:
+                        continue
             # an attachment carries its letter's number in its name but has none of its own on the page
             sure = bool(found and letter_reader.is_letter(found))
             own = bool(found and found.reference and found.subject)
@@ -218,7 +221,8 @@ def read_files() -> int:
             conn.execute(
                 "INSERT INTO letter_files(document_id,letter,is_letter,facts,reader,read_at,pictures) VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id)"
                 " DO UPDATE SET letter=excluded.letter, is_letter=excluded.is_letter, facts=excluded.facts, reader=excluded.reader,"
-                " read_at=excluded.read_at, pictures=excluded.pictures",
+                # read again by a newer reader: it keeps its place among the copies, or a stored reply would stand on another file
+                " read_at=CASE WHEN letter_files.facts IS NULL THEN excluded.read_at ELSE letter_files.read_at END, pictures=excluded.pictures",
                 (
                     doc["id"],
                     key(letter) if letter else None,
@@ -405,6 +409,12 @@ def _links(files: dict, log: dict, decided: dict) -> dict[str, dict[str, str]]:
     }
 
 
+def _whole_subject(subject: str | None) -> str:
+    """For "the same subject": every word of it, and at least three, so that two letters called "Reminder" are not one matter."""
+    words = re.findall(r"[a-z0-9]+", (subject or "").lower())
+    return " ".join(words) if len(words) > 2 else ""
+
+
 def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]]) -> None:
     """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
     they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
@@ -417,13 +427,13 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
         if x["side"] == OUT or x["state"] != WRITTEN:
             continue
         waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
-        dates = [d for r in waits if (d := (files.get(r) or {}).get("dated") or (log.get(r) or {}).get("dated"))]
-        since, subject = max(dates, default=x["dated"]), _same(x["subject"])
+        dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt")]
+        since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
         x["newer"] = [
             {"letter": y["letter"], "reference": y["reference"]}
             for y in rows
             if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and y["dated"] > since
-            and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (len(subject) > 7 and subject == _same(y["subject"])))
+            and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (subject and subject == _whole_subject(y["subject"])))
         ]  # fmt: skip
 
 
