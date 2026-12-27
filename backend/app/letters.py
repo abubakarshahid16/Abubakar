@@ -415,7 +415,7 @@ def _whole_subject(subject: str | None) -> str:
     return " ".join(words) if len(words) > 2 else ""
 
 
-def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]]) -> None:
+def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]], today: date) -> None:
     """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
     they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
     names = {
@@ -427,7 +427,7 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
         if x["side"] == OUT or x["state"] != WRITTEN:
             continue
         waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
-        dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt")]
+        dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
         since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
         x["newer"] = [
             {"letter": y["letter"], "reference": y["reference"]}
@@ -719,7 +719,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             }
         )
     rows.sort(key=lambda r: (r["dated"] or "", _parts(r["letter"])), reverse=True)
-    _came_after(rows, files, log, linked)
+    _came_after(rows, files, log, linked, today)
     came = [r for r in rows if r["side"] != OUT]
     counts: dict[str, int] = defaultdict(int)
     for r in came:

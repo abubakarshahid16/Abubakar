@@ -865,6 +865,11 @@ def test_a_doubtful_or_missing_date_of_the_reply_hides_no_newer_letter():
     letters.load_log(letter_log.read(_log((B + "0014-31", None, MINE + "00015", "Reply", "No", None, "AB", None, None, "Under sign")))[0], "u1")
     row = _row(A + "15")
     assert row["state"] == letters.WRITTEN and [x["letter"] for x in row["newer"]] == [A + "16"]
+    _paper("d12", f"{MINE}00012.pdf", _in("00012", dated="October 1st, 2031"))
+    letters.read_files()
+    for wrong in (date(2032, 12, 9), date(2030, 12, 9)):  # a wrong year in the log neither hides the newer letter nor makes an older one newer
+        letters.load_log(letter_log.read(_log((B + "0014-31", wrong, MINE + "00015", "Reply", "No", None, "AB", None, None, "Under sign")))[0], "u1")
+        assert [x["letter"] for x in _row(A + "15")["newer"]] == [A + "16"]
 
 
 def test_reading_a_letter_again_keeps_its_place_and_what_was_read(monkeypatch):
