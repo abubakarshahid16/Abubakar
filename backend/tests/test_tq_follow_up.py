@@ -62,6 +62,20 @@ def _auto_prepare(query: str, monkeypatch) -> None:
     gmail_worker.auto_prepare(query, "u1")
 
 
+def _whole_start(monkeypatch) -> None:
+    """The server start as it is (`main.lifespan`), every step in its own order; only the background threads stay still."""
+    from fastapi.testclient import TestClient
+
+    from app import gmail_import_jobs, gmail_sync, technical_query_check_mail
+    from app.main import app
+
+    for module in (J, gmail_import_jobs, gmail_sync, technical_query_check_mail):
+        monkeypatch.setattr(module, "start", lambda *_a, **_k: None)
+    monkeypatch.setattr(J, "AUTO_START", True)
+    with TestClient(app):
+        pass
+
+
 def test_a_second_mail_prepares_the_query_again_and_the_apps_reply_is_written_again(replied, monkeypatch):
     _auto_prepare(replied, monkeypatch)
     assert len(_jobs(replied)) == 1  # nothing new came: nothing is done twice
@@ -226,15 +240,13 @@ def test_a_stopped_preparation_for_a_new_mail_is_done_once_more(replied, monkeyp
     states = []
     for _ in range(2):
         J._set(job, state="running")
-        J.recover_interrupted()
+        _whole_start(monkeypatch)
         states.append(_jobs(replied)[-1]["state"])
     assert states == ["queued", "failed"]
 
 
 @pytest.mark.parametrize("case", ["left", "changes", "mail", "waiting", "job", "wording"])
-def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied, case):
-    from app import technical_query_redraft as R
-
+def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied, monkeypatch, case):
     with connect() as conn:
         draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (replied,)).fetchone()[0]
         conn.execute("UPDATE query_drafts SET question='Which pipe?'")
@@ -243,6 +255,10 @@ def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied,
             conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) VALUES ('d1',?,?,'request_changes','2026-12-01T09:00:00Z')", (replied, draft))
         if case == "waiting":
             conn.execute("UPDATE technical_queries SET draft_note=? WHERE id=?", (D.WAITING_NOTE, replied))
+            from app import access
+
+            monkeypatch.setattr(J, "admin_scope", lambda: access.scope_for_user("u1"))  # the start puts it on the line again, not written here
+            monkeypatch.setattr(D, "enqueue", lambda *_a: None)
         if case == "wording":
             conn.execute("UPDATE technical_queries SET edited_question='Which valve?' WHERE id=?", (replied,))
     if case == "mail":
@@ -251,10 +267,34 @@ def test_a_finished_reply_left_in_drafting_waits_for_its_engineer_again(replied,
             conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (replied,))
     if case == "job":
         J.enqueue(replied, set(), *VISIBLE, start_thread=False)
-    R.left_drafting()
+    _whole_start(monkeypatch)
     with connect() as conn:
         status = conn.execute("SELECT status FROM technical_queries WHERE id=?", (replied,)).fetchone()[0]
     assert status == {"left": "awaiting_review", "changes": "changes_requested"}.get(case, "drafting")
+
+
+@pytest.mark.parametrize("search, queued", [("today", 0), ("older", 1)])
+def test_a_reply_of_an_older_version_stays_with_its_engineer_over_whole_starts(replied, monkeypatch, search, queued):
+    """Live, 28 Dec 2026: put back by one step of the start, and sent to "drafting" and searched again by the next one, at every start."""
+    from app.technical_query_items import SEARCH_VERSION
+
+    now = SEARCH_VERSION if search == "today" else SEARCH_VERSION - 1
+    with connect() as conn:
+        conn.execute("UPDATE query_drafts SET question='Which pipe?', prompt_version='system-draft-1'")
+        conn.execute("UPDATE technical_queries SET status='drafting', owner_user_id='u1', proposed_question='Which pipe?', evidence_question='Which pipe?', "
+                     "evidence_search_version=?, draft_note=?", (now, A.TOO_WEAK))  # fmt: skip
+        conn.execute(f"UPDATE {J.TABLE} SET created_at='2026-12-01T09:00:00Z', question_rules=?", (J.QUESTION_RULES,))
+    for _start in range(2):
+        _whole_start(monkeypatch)
+        assert len(_jobs(replied)) == 1 + queued  # a really new search still takes it, once
+        with connect() as conn:
+            if queued:  # the new search ran and again wrote no reply
+                conn.execute(f"UPDATE {J.TABLE} SET state='done'")
+                conn.execute("UPDATE technical_queries SET evidence_search_version=?", (SEARCH_VERSION,))
+            else:
+                assert conn.execute("SELECT status FROM technical_queries").fetchone()[0] == "awaiting_review"
+    with connect() as conn:
+        assert conn.execute("SELECT status FROM technical_queries").fetchone()[0] == "awaiting_review"
 
 
 def test_a_mail_with_another_full_number_never_joins_the_thread(store):  # noqa: F811
