@@ -95,6 +95,8 @@ describe("the query screen order and its one notes fold", () => {
     expect(screen.queryByTestId("reply-text")).toBeNull();
     expect(screen.queryByTestId("approve-once")).toBeNull();
     expect(screen.getByTestId("status-note").textContent).toContain("earlier wording");
+    // the way on stands there, not only inside the closed Redo fold (audit of 28 Dec 2026, fault T18)
+    expect(within(screen.getByTestId("reply-for-new-wording")).getByRole("button", { name: "Write the reply again" })).toBeTruthy();
     expect(within(screen.getByTestId("earlier-replies")).getByText("Invented reply d1.")).toBeTruthy();
   });
 

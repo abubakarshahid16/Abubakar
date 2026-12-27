@@ -1293,6 +1293,7 @@ def get(
             )
         ]
         result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in technical_query_unread.lines(conn, result)]
+        result["mail_cut"] = technical_query_unread.mail_cut(conn, query_id)
         in_mail = set(technical_query_unread.sketches(conn, query_id))
         for attachment in (a for m in result["messages"] for a in m["attachments"]):
             attachment["picture_not_read"] = bool(attachment.get("inline_picture")) and attachment["filename"] in in_mail
@@ -1306,6 +1307,14 @@ def get(
     return result
 
 
+def earlier_wording(draft: dict[str, Any], question: str) -> bool | None:
+    """The reply was written for a different wording than the one the system works from now; None when either is not known."""
+    wrote_for = (draft.get("question") or "").strip()
+    # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
+    loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
+    return (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
+
+
 def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
     """READ-ONLY fields on each draft (computed now, nothing stored): only the newest draft is the current reply. `is_current` is true for
     the newest one alone; `replaced_by_newer` for every older one; `for_earlier_wording` when the draft was written for a different wording
@@ -1313,10 +1322,7 @@ def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
     for index, draft in enumerate(drafts):
         draft["is_current"] = index == len(drafts) - 1
         draft["replaced_by_newer"] = index < len(drafts) - 1
-        wrote_for = (draft.get("question") or "").strip()
-        # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
-        loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
-        draft["for_earlier_wording"] = (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
+        draft["for_earlier_wording"] = earlier_wording(draft, question)
 
 
 def item_source_counts(item: dict[str, Any]) -> dict[str, Any] | None:

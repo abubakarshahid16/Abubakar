@@ -129,7 +129,11 @@ def delivery_status(query_row: dict[str, Any], latest_draft: dict[str, Any] | No
     return AWAITING if status == "awaiting_review" and not old_reply(latest_draft) else DRAFT
 
 
-def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> str:
+#: The question was changed after the reply: no reply to finish or approve, a new one has to be written (audit of 28 Dec 2026).
+QUESTION_CHANGED = "The question changed after the reply: write the reply again"
+
+
+def next_action(query_row: dict[str, Any], status: str, deadline_state: str, question_changed: bool = False) -> str:
     """The one thing to do next, in plain words."""
     stored = query_row.get("status")
     if status in DONE:
@@ -138,6 +142,8 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
         return "Open it and see why it stopped" if stored == "failed" else "Check why the email was not sent"
     if status == APPROVED:
         return "Wait: the email is being sent" if stored == "send_pending" else "Prepare the email and send it"
+    if question_changed and (stored in ("awaiting_review", "changes_requested") or query_row.get("waiting_on_person")):
+        return QUESTION_CHANGED
     if status == AWAITING:
         return "Read the reply and check it"
     if stored == "awaiting_review":
@@ -561,11 +567,13 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             )
         else:
             files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
+    from .technical_queries import earlier_wording
     from .technical_query_approval import WORKING_NOTE
+    from .technical_query_auto import working
 
     drafts = {
         d["query_id"]: dict(d)
-        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, citations_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
+        for d in conn.execute(f"SELECT query_id, id, version, question, model, prompt_version, earlier_rulings_json, citations_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
     }
     for s in conn.execute(f"SELECT query_id, draft_id, state, is_test, created_at FROM query_sends WHERE query_id IN {among}", (ids,)):
         sends[s["query_id"]].append(dict(s))
@@ -591,6 +599,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         if first is None and (at := when(row.get("received_at"))):
             first = last = (at, str(row["received_at"]))
         status = delivery_status(row, drafts.get(key), sends[key])
+        changed = bool(earlier_wording(drafts.get(key) or {}, working(row)[0]))
         known = technical_query_records.of(row, saudi_day(last[1]) if last and any(m["provider"] != "library" for m in mails[key]) else None) if status not in DONE else None
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
@@ -613,7 +622,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": COMPARE_FIRST if compare else ON_HOLD if held else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
+            "next_action": COMPARE_FIRST if compare else ON_HOLD if held else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"], changed),
             "on_record": known,
             "compare_first": compare,
             "on_hold": held,
