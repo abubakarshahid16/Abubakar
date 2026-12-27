@@ -74,17 +74,20 @@ def _go(tool, tmp_path, capsys, step: str, *more: str) -> dict:
     return next(iter(json.loads(capsys.readouterr().out).values()))
 
 
-@pytest.mark.parametrize(("before", "given"), [("", True), ("Sent to COMPANY for approval", False)])
-def test_ticks_held_back_in_a_paper_read_again_are_said_to_both(tool, tmp_path, capsys, before, given):
+@pytest.mark.parametrize(("before", "after", "given", "held"), [("", "", True, False), ("Sent to COMPANY for approval", "", False, True),
+                                                                 ("", "COMPANY Evaluation\n\u2612 Accepted \u2610 Rejected", True, True),
+                                                                 ("", "Documents sent to COMPANY\n\u2022 Drawing A-1\n\u2022 Sheet B-2", True, False),
+                                                                 ("Sent to COMPANY for approval\n\u2022 \u2612 Safety", "", False, True)])  # fmt: skip
+def test_ticks_held_back_in_a_paper_read_again_are_said_to_both(tool, tmp_path, capsys, before, after, given, held):
     """Live, 28 Dec 2026: two forms lost all their ticks for the AI; the question had been prepared before the signs were read, so nobody was told."""
     doc_id = _paper(tmp_path, OLD)
-    _sql("UPDATE pages SET text=? WHERE document_id=?", f"{before}\n{NEW}", doc_id)
+    _sql("UPDATE pages SET text=? WHERE document_id=?", f"{before}\n{NEW}\n{after}", doc_id)
     with db.connect() as conn:
         written = technical_query_material.material(conn, "q-form.docx", None, room=technical_query_material.SESSION_ROOM)[0]
     told = "\n".join(r["line"] for r in technical_queries.get("q-form.docx", "u1", True, True)["attachment_reading"])
     assert ("\u2612 Cost" in written) is given
-    assert ("Which boxes are ticked in this form is not given" in written) is not given
-    assert ("ticked boxes were not given to the AI" in told) is not given
+    assert ("Some ticked boxes of this form are not shown" in written) is held
+    assert ("ticked boxes were not given to the AI" in told) is held
 
 
 def test_the_signs_reach_the_writer_and_the_start_of_the_app_does_not_undo_them(tool, tmp_path, capsys):

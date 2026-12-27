@@ -275,9 +275,11 @@ def _unmarked(pages: list[str]) -> list[str]:
 
 def ticks_held_back(filename: str, pages: list[str]) -> bool:
     """Ticked boxes of this Word file are not given to the AI because they may be COMPANY's own choice."""
-    from .docx_signs import MARK
 
-    return filename.lower().endswith(".docx") and any(len(MARK.findall(was)) > len(MARK.findall(now)) for was, now in zip(pages, _unmarked(pages), strict=True))
+    def ticks(page: str) -> int:
+        return len(re.findall("[\u2611\u2612\u2713-\u2718]", page))
+
+    return filename.lower().endswith(".docx") and any(ticks(was) > ticks(now) for was, now in zip(pages, _unmarked(pages), strict=True))
 
 
 def separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
