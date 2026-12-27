@@ -76,9 +76,10 @@ def _pages(conn, document_id: str, page: int) -> list[tuple[int, str]]:
     return [(r["n"], r["t"] if len((r["t"] or "").strip()) >= len((r["seen"] or "").strip()) // 2 else r["seen"]) for r in rows]
 
 
-def whole_clauses(conn, sources: Iterable[dict[str, Any]], ids: frozenset[str]) -> list[dict[str, Any]]:
-    """The clause around each source's words, each once, in the order given."""
+def whole_clauses(conn, sources: Iterable[dict[str, Any]], ids: frozenset[str]) -> tuple[list[dict[str, Any]], list[tuple[str, int]]]:
+    """(the clause around each source's words, each once, in the order given; the places whose words code did not find)."""
     out: dict[tuple, dict[str, Any]] = {}
+    uncut: list[tuple[str, int]] = []
     for s in sources:
         doc, page, quote = s.get("document_id"), s.get("page"), s.get("quote")
         if doc not in ids or type(page) is not int or not 1 <= page < 100_000 or not isinstance(quote, str):
@@ -87,7 +88,9 @@ def whole_clauses(conn, sources: Iterable[dict[str, Any]], ids: frozenset[str]) 
             key = (doc, found["page"], found["clause"] or found["text"][:80])
             if len(found["text"]) > len(out.get(key, found | {"text": ""})["text"]):
                 out[key] = found | {"document_id": doc}
-    return list(out.values())
+        else:
+            uncut.append((doc, page))
+    return list(out.values()), list(dict.fromkeys(uncut))
 
 
 def numbers_of(text: str) -> list[str]:
@@ -110,7 +113,7 @@ def answers_naming(entries: list[dict[str, Any]], numbers: list[str]) -> list[di
     return out[:ANSWERS]
 
 
-def laid(clauses: list[dict[str, Any]], answers: list[dict[str, Any]], had: str = "") -> str:
+def laid(clauses: list[dict[str, Any]], answers: list[dict[str, Any]], had: str = "", uncut: Iterable[tuple[str, int]] = ()) -> str:
     """Both as text for a session, within their room; what `had` holds already is left out, and what does not fit is said."""
     shown, room = [], ALL_CHARS
     for c in clauses:
@@ -122,6 +125,8 @@ def laid(clauses: list[dict[str, Any]], answers: list[dict[str, Any]], had: str 
             break
         shown.append(line)
         room -= len(line)
+    if shown and (rest := "; ".join(f"document_id {d}, page {p}" for d, p in uncut)):
+        shown.append(f"NOT CUT OUT, open these pages and read the whole clause there: {rest}.")
     given, room = [], ANSWERS_CHARS
     for e in answers:
         line = f"- document_id {e['document_id']}, page {e['page_start']}: {' '.join(e['text'].split())}"

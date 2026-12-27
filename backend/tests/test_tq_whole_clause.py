@@ -125,6 +125,19 @@ def test_w5_a_fault_costs_nothing(library, whole, monkeypatch):
     assert "Plan 53B" in made["result"]["answer"]
 
 
+def test_w5_a_drawing_that_only_a_point_names_is_looked_for(library, whole, monkeypatch):
+    entry = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "41 Bidder: INV-01-FIRE-DWG-0007? COMPANY: three detectors of each type."}
+    monkeypatch.setattr("app.technical_query_bid_answers.entries", lambda conn, contracts: [entry])
+    run = sessions(full(choice()), json.dumps([point(why="layout INV-01-FIRE-DWG-0007 shows the service is hazardous")]), full(choice()))
+    draft(*library, run)
+    assert "three detectors" not in run.seen[1]["task"] and "three detectors of each type" in run.seen[2]["task"]
+
+
+def test_w2_a_place_that_could_not_be_cut_is_said():
+    clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
+    assert "NOT CUT OUT" in W.laid([clause], [], "", [("c", 9)]) and "document_id c, page 9" in W.laid([clause], [], "", [("c", 9)])
+
+
 def test_w6_the_way_back(library, on):
     run = sessions(full(choice()), json.dumps([point()]), full(choice()))
     draft(*library, run)

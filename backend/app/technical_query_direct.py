@@ -747,14 +747,14 @@ def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozen
         named = [*sources_of(parts["sources"]).values(), *(o for o in points if o["proven"])]
         ids = gate(frozenset(s["document_id"] for s in named) & may_open)
         with connect() as conn:
-            clauses = W.whole_clauses(conn, named, ids)
+            clauses, uncut = W.whole_clauses(conn, named, ids)
             used = "\n".join([*parts["evaluation"], *parts["resolution"], *(" ".join(str(x or "") for x in r) for d in sorted(ids) for r in conn.execute(
-                "SELECT d.filename, c.title, c.document_number FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?", (d,))), *(s.get("paper") or "" for s in named)])
+                "SELECT d.filename, c.title, c.document_number FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?", (d,))), *(s.get("paper") or "" for s in named), *(str(o.get(k) or "") for o in points for k in ("question", "letter", "better", "why", "quote"))])
             numbers = W.numbers_of(used)
             contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open)) if numbers else []
             answers = W.answers_naming(B.entries(conn, contracts), numbers) if contracts else []
         given = gate(frozenset(e["document_id"] for e in answers) & may_open) if answers else frozenset()
-        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had)
+        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut)
     except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before
         return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
 
