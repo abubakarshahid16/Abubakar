@@ -218,6 +218,8 @@ def _once(pages: list[str]) -> list[str] | None:
 _MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|reply|evaluation|resolution|review status)\b", re.IGNORECASE)
 
 
+#: A longer line that begins as such a title ("COMPANY Evaluation - to be completed by COMPANY Representative only").
+_OPENS_AS_OURS = re.compile(r"\W*(?:\w+\W+){0,2}company\W+(?:\w+\W+){0,3}(?:decision|disposition|approval|response|reply|evaluation|resolution|instruction|review|use|comments?|remarks?)\b", re.IGNORECASE)
 #: What only the one who decides ticks, whatever the box is called.
 _VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?:dis)?agreed|no objection|refused)\b", re.IGNORECASE)
 
@@ -230,7 +232,9 @@ def _unmarked(pages: list[str]) -> list[str]:
     from .docx_signs import unmarked as bare
 
     def ours(text: str) -> bool:
-        return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text))
+        if "?" in text or not _MAY_BE_OURS.search(text):
+            return False
+        return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text)) or names_box(text)
 
     paged, inside, choices, told = [page.splitlines() for page in pages], False, [], False
     for lines in paged:
