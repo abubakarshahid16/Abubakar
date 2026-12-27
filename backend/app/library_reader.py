@@ -37,6 +37,10 @@ PICTURE_BYTES = 3_500_000
 THIN_PAGE = 60
 NO_TEXT = "(no text on this page: look at it as a picture)"
 RECOGNISED = "(recognised from the picture of the page by this computer: check it on the picture)"
+#: On a page that has words of its own: the lines only the recognition read (a drawing whose text layer holds the stamps and little else).
+ALSO_SEEN = "(more on this page, recognised from its picture by this computer: check it on the picture)"
+#: A word or a figure with its decimals, or a sign that changes what a figure says.
+_MARK = re.compile(r"\d+(?:[.,]\d+)+|\w+|[<>\u2264\u2265\u00b1+=/%\u00b0-]")
 NOT_OPEN = "No document with this id is open to you. Use find_documents or search_library to get an id."
 
 _INT, _NUM, _STR = {"type": "integer"}, {"type": "number"}, {"type": "string"}
@@ -53,8 +57,8 @@ TOOLS = (
           "and page. Then open the page itself.", {"query": _STR, "document_id": _STR, "limit": _INT}, ["query"]),
     _tool("find_documents", "Find documents by number, title, file name or role. Returns ids, revisions and page counts.",
           {"words": _STR, "limit": _INT}, ["words"]),
-    _tool("find_words", "Find every page that has exactly these words, in the whole library or in one document.",
-          {"words": _STR, "document_id": _STR, "limit": _INT}, ["words"]),
+    _tool("find_words", "Find every page that has exactly these words, in the whole library or in one document. 'skip' goes on after the first pages of a long list.",
+          {"words": _STR, "document_id": _STR, "limit": _INT, "skip": _INT}, ["words"]),
     _tool("list_contents", "List a document's headings and clauses with their pages.", {"document_id": _STR}, ["document_id"]),
     _tool("read_pages", f"Read full pages as text with their tables, up to {PAGES_AT_ONCE} pages at a time.",
           {"document_id": _STR, "first_page": _INT, "last_page": _INT}, ["document_id", "first_page"]),
@@ -85,14 +89,23 @@ def _limit(value: Any, usual: int, most: int) -> int:
         return usual
 
 
+def _skipped(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 class Reader:
     """The tools over the documents of `allowed`. `hand_over(ids)` returns those of `ids` whose words may go out now (all of them when
     it is not given); `note(conn, id)` adds words to a document's line (its authority, its edition). `opened` holds the pages handed
-    over as text or picture: {(document id, page)}."""
+    over as text or picture: {(document id, page)}. `bare`: papers read without the recognised lines beside their own words (a query's own
+    form, where such a line may be COMPANY's answer and nobody can tell)."""
 
     def __init__(self, allowed: Iterable[str], *, hand_over: Callable[[frozenset[str]], frozenset[str]] | None = None,
-                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = ()) -> None:  # fmt: skip
+                 note: Callable[[Any, str], str] | None = None, more: Iterable[tuple[dict, Callable[..., str]]] = (), bare: Iterable[str] = ()) -> None:  # fmt: skip
         self._hand_over, self._note = hand_over or (lambda ids: ids), note
+        self._bare = frozenset(bare)
         more = tuple(more)
         self.more = {tool["name"]: call for tool, call in more}  # tools of one kind of task, with what answers them
         self.tools = (*TOOLS, *(tool for tool, _call in more))
@@ -208,12 +221,12 @@ class Reader:
             return "No document has these words in its name, title or number. Try the number alone, or find_words."
         return "\n".join([*out, *([f"({len(ranked) - most} more: give the number, or fewer and rarer words)"] if len(ranked) > most else [])])
 
-    def find_words(self, words: str, document_id: str | None = None, limit: int | None = None) -> str:
+    def find_words(self, words: str, document_id: str | None = None, limit: int | None = None, skip: int | None = None) -> str:
         asked = _one_line(words)
         if len(asked) < 2:
             raise Refused("Give at least two characters.")
         within = [self._open(document_id)["id"]] if document_id else sorted(self.ids)
-        most = _limit(limit, 25, 100)
+        most, before = _limit(limit, 25, 100), _skipped(skip)
         # whatever stands between the words on the page (line breaks, runs of spaces) counts as one space: SQL finds the pages that have the
         # words in this order, the pattern keeps those where nothing else stands between them
         like = "%" + "%".join(re.sub(r"([%_\\])", r"\\\1", w) for w in asked.split()) + "%"
@@ -234,14 +247,19 @@ class Reader:
                                                       "WHERE p.rowid IN (SELECT value FROM json_each(?)) ORDER BY p.document_id, p.page_no", (some,)):  # fmt: skip
                     if at := exact.search(words_there):
                         found += 1
-                        if len(rows) < most:
+                        if found > before and len(rows) < most:
                             rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
-        out = [f"{found} page(s) have these words" + (f", the first {most}:" if found > most else ":")]
-        for d, n, text in rows:
-            if d in given:
-                out.append(f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}...")
-        return "\n".join(out)
+        lines, room, end = [], MAX_CHARS, before
+        for d, n, text in rows:  # what does not fit is read with the next `skip`, never cut away
+            line = f"{d} | {self._documents[d]['display_name'] or self._documents[d]['filename']} | page {n} | ...{text}..." if d in given else ""
+            if lines and len(line) > room:
+                break
+            room, end = room - len(line) - 1, end + 1
+            lines += [line] if line else []
+        rest = f" (go on with skip={end}, or name one document, or use rarer words)" if rows and end < found else ""
+        here = f", none after number {before}." if found and not rows else f", numbers {before + 1} to {end}{rest}:" if before else f", the first {end}{rest}:" if rest else ":"
+        return "\n".join([f"{found} page(s) have these words{here}", *lines])
 
     def list_contents(self, document_id: str) -> str:
         d = self._open(document_id)
@@ -276,6 +294,8 @@ class Reader:
                 if r["tables_json"] and r["tables_json"] not in ("[]", "null"):
                     tables = str(r["tables_json"])
                     page += "\nTables on this page, as read:\n" + tables[:TABLE_CHARS] + (" (cut here: look at the page)" if len(tables) > TABLE_CHARS else "")
+                if d["id"] not in self._bare and (more := _also_seen(r["text"], r["seen"])):  # last, so that a long one never pushes the page's own words or tables out
+                    page += "\n" + more
                 if shown and len(page) > room:  # the first page always goes, whole
                     break
                 room -= len(page)
@@ -319,11 +339,34 @@ class Reader:
 
 
 def _page_words(text: str | None, recognised: str | None) -> str:
-    """A page's own words; for a scan the recognised ones, said to be so."""
+    """A page's own words; for a scan the recognised ones, said to be so. A page that has words of its own: `_also_seen` gives the rest."""
     words, seen = str(text or "").strip(), str(recognised or "").strip()
     if len(words) >= THIN_PAGE or not seen:
         return words or NO_TEXT
     return "\n".join(p for p in (words, RECOGNISED, seen) if p)
+
+
+def _marks(text: str) -> str:
+    """The words, figures and signs in their order, one space around each; a dash or a comparison written another way is the same sign."""
+    text = re.sub(r"[\u2010-\u2015\u2212]", "-", text.casefold()).replace(">=", "\u2265").replace("<=", "\u2264")
+    return f" {' '.join(_MARK.findall(text))} "
+
+
+def _also_seen(text: str | None, recognised: str | None) -> str:
+    """The recognised lines that the page's own words do not have: on a drawing the text layer is often only the stamps, while the search and the
+    quote check know the rest. Only a line that stands there word for word, figure for figure and sign for sign is left out: a misread line
+    comes in twice, but no other tag, unit or "not" is dropped (review of 27 Dec 2026)."""
+    seen = str(recognised or "").strip()
+    if len(str(text or "").strip()) < THIN_PAGE or not seen:
+        return ""
+    words = _marks(str(text))
+    more = [line for line in seen.splitlines() if (marks := _marks(line)).strip() and marks not in words]
+    return "\n".join([ALSO_SEEN, *more]) if more else ""
+
+
+def own_words(pages: str) -> str:
+    """What `read_pages` gave, without the lines only the recognition read beside a page's own words."""
+    return re.sub(re.escape(ALSO_SEEN) + r".*?(?=\n===== page |\Z)", "", pages, flags=re.DOTALL)
 
 
 def _whole(text: str) -> str:

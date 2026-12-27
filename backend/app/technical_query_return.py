@@ -1066,14 +1066,18 @@ def _draft_band(page) -> Any:
 
 
 def _draft_mark(doc, first_added: int | None) -> str:
-    """The red draft line on page 1 in a free band; else in the top margin of the first added page (outside its text area); else on
+    """The red draft line in a free band of page 1 or of the next page that has one; else in the top margin of the first added page (outside its text area); else on
     a short added last page. Says where, for the screen."""
     import pymupdf
 
     line = f"<p style='font-family:sans-serif;font-size:8pt;font-weight:bold;color:#B91C1C'>{_xml_text(draft_top())}</p>"
-    band = _draft_band(doc[0])
-    if band is not None and doc[0].insert_htmlbox(band, line)[0] >= 0:
-        return "page 1"
+    # 78 filled forms had an empty page more, for this line alone, though a later page had room for it (27 Dec 2026)
+    for page in doc if first_added is None else (doc[0],):
+        if page.number and (page.rotation or next(page.annots() or iter(()), None) is not None):
+            continue  # a turned page counts its places otherwise, and a stamp on it is no print the band knows of
+        band = _draft_band(page)
+        if band is not None and page.insert_htmlbox(band, line)[0] >= 0:
+            return f"page {page.number + 1}"
     if first_added is not None:
         page = doc[first_added]
         page.insert_htmlbox(pymupdf.Rect(56, 20, page.rect.width - 56, 50), line)
@@ -1590,6 +1594,15 @@ def _pdf_pages_here(data: bytes) -> tuple[list[str], int]:
     return pages, total
 
 
+def _overlap(filled: bytes, own: bytes = b"") -> list[int]:
+    """The pages on which words lie over words (`tq_form_overlap`), measured in the PDF worker; `own`: the contractor's PDF as it came."""
+    reply, _body = _in_worker({"op": "overlap", "own": len(own)}, own + filled)
+    found = reply.get("overlap")
+    if not isinstance(found, list) or not all(isinstance(n, int) for n in found):
+        raise FormError(PDF_NOT_SAFE)
+    return found
+
+
 def _word_to_pdf(data: bytes) -> bytes | None:
     """The Word file as a PDF through LibreOffice on this computer, sandboxed and one at a time (`vector_convert`); None without it."""
     import os
@@ -1639,8 +1652,9 @@ def _word_text_html(data: bytes) -> str:
     return "".join(parts)
 
 
-#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number).
-DRAWN_AS = 3
+#: Counted up when the pages of the same file are drawn another way (2: the header's logo stays off the number; 4: a label
+#: of the header stays off the reply; 5: words over words are named).
+DRAWN_AS = 5
 
 
 def view(result: dict[str, Any]) -> dict[str, Any]:
@@ -1650,6 +1664,8 @@ def view(result: dict[str, Any]) -> dict[str, Any]:
 
 def _view(result: dict[str, Any]) -> dict[str, Any]:
     """Pictures of the produced file's pages (cached beside it), or for a Word file on a computer with no converter its words."""
+    from . import tq_form_overlap
+
     path = Path(result["path"])
     data = path.read_bytes()
     stamp = hashlib.sha256(data + bytes([bool(result.get("approved")), DRAWN_AS])).hexdigest()[:16]
@@ -1674,6 +1690,13 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
             return shown  # not kept: the next look tries again
         if shown["total_pages"] > len(shown["pages"]):
             shown["note"] = f"The first {len(shown['pages'])} of {shown['total_pages']} pages are shown. The download holds them all."
+        try:
+            own = _stored_bytes(result["document_id"]) if path.suffix == ".pdf" and result.get("document_id") else None
+            shown["overlap"] = _overlap(pdf, own or b"")
+        except Exception as exc:  # noqa: BLE001 - it only adds a sentence: the pages are shown all the same
+            log.info("technical query: words over words not measured (%s)", type(exc).__name__)
+            return shown  # not kept: the next look measures again
+        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown["overlap"]), shown["note"]) if x) or None
     else:
         shown["html"] = _word_text_html(data)
         shown["note"] = "This computer cannot draw the Word pages, so only the words are shown. Download the file to see the layout."

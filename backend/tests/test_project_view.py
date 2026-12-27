@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import struct
 import sys
 from pathlib import Path
 
@@ -111,6 +112,20 @@ def test_the_sign_in_page_gets_its_picture_before_sign_in_and_nothing_else(visua
     assert ask(nobody, path="/sign-in-picture").status_code == 204
 
 
+def test_the_card_has_its_picture_only_for_who_may_open_the_view(visual, ask, monkeypatch):
+    assert ask(ADMIN, path="/card-picture").status_code == 404
+    Image.new("RGB", (220, 64), "teal").save(visual / "wide.jpg")
+    assert tool.main(["--card-picture", str(visual / "wide.jpg"), "--data-dir", str(visual)]) == 0
+    got = ask(ADMIN, path="/card-picture")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/jpeg" and "private" in got.headers["cache-control"]
+    assert ask(person("p1"), path="/card-picture").status_code == 404 and ask(person(None), path="/card-picture").status_code == 401
+    assert ask(ADMIN, "PUT", "/people/p1", json={"allowed": True}).status_code == 200
+    assert ask(person("p1"), path="/card-picture").status_code == 200
+    assert ask(person(None), path="/sign-in-picture").status_code == 204  # the other picture is another file
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert ask(ADMIN, path="/card-picture").status_code == 404
+
+
 def test_the_name_is_one_plain_line_from_the_data_folder(visual, ask, monkeypatch):
     nobody = person(None)
     said = lambda: ask(nobody, path="/name").json()  # noqa: E731
@@ -154,3 +169,30 @@ def test_without_the_file_with_an_unprepared_one_or_switched_off_there_is_none(v
     assert ask(ADMIN).json()["open"] is False and ask(ADMIN, path="/page").status_code == 404
     project_view.path().unlink()
     assert ask(ADMIN).json()["open"] is False
+
+
+def box(kind: bytes, inside: bytes) -> bytes:
+    return struct.pack(">I4s", len(inside) + 8, kind) + inside
+
+
+def a_film(*kinds: bytes) -> bytes:
+    """The parts of a film in the right order, with a word written beside it in three places; its pictures are invented bytes."""
+    note = box(b"udta", b"made by Zorvo")
+    tracks = b"".join(box(b"trak", box(b"tkhd", bytes(4)) + note + box(b"mdia", box(b"hdlr", bytes(8) + k + bytes(12) + b"Zorvo camera") + box(b"minf", note + box(b"stbl", box(b"stsd", bytes(58) + b"Zorvo packer".ljust(32)) + note)))) for k in kinds)
+    return box(b"ftyp", b"isom") + box(b"moov", box(b"mvhd", bytes(4)) + tracks + note) + box(b"uuid", b"Zorvo") + box(b"mdat", b"0123456789")
+
+
+def test_the_film_is_silent_says_nothing_beside_its_pictures_and_comes_in_parts_before_sign_in(visual, ask, monkeypatch):
+    nobody = person(None)
+    assert ask(nobody, path="/film").status_code == 204
+    given = {"sound": a_film(b"vide", b"soun"), "none": a_film(), "cut": a_film(b"vide")[:-4], "pieces": a_film(b"vide") + box(b"moof", b""), "page": b"<!doctype html>", "good": a_film(b"vide")}
+    for name, content in given.items():
+        (visual / name).write_bytes(content)
+        assert tool.main(["--film", str(visual / name), "--data-dir", str(visual)]) == (0 if name == "good" else 1), name
+    got = ask(nobody, path="/film")
+    assert (got.status_code, got.headers["content-type"], len(got.content)) == (200, "video/mp4", len(given["good"]))
+    assert b"Zorvo" not in got.content and got.content.endswith(b"0123456789")
+    part = ask(nobody, path="/film", headers={"Range": "bytes=-4"})
+    assert (part.status_code, part.content) == (206, b"6789")
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert ask(nobody, path="/film").status_code == 204

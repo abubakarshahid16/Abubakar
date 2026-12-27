@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
-import { actOn } from "./cardActs";
+import { actOn, matterOf, Why } from "./cardActs";
 import { MoneyPart, rightsOf, useMoneyPart } from "./MoneyPart";
 import { dollars, paperWord } from "./moneyWords";
 
@@ -171,18 +171,32 @@ describe("the names of papers on a card", () => {
 
 describe("the button of a point about a letter", () => {
   const card = (title: string, papers: string[], more: object = {}) => ({ title, text: null, tone: "risk", questions: [{ id: "q5", ref: "TQ-5" }], papers: papers.map((name, i) => ({ document_id: `d${i}`, name, page: 1 })), ...more });
-  it("opens that letter, not the question it also rests on", () => {
-    const act = actOn(card("Answer letter L-74", ["SAES-L-074.pdf", "INV-L-00074.pdf"]), vi.fn());
-    expect([act.go, act.rest.map((r) => r.key)]).toEqual(["Open letter L-00074", ["q5", "d0-1"]]);
-    expect(actOn(card("Pay nothing", ["INV-L-00074.pdf"], { do: "Answer L-00074 in writing." }), vi.fn()).rest.map((r) => r.name)).toEqual(["TQ-5"]);
-  });
-  it("leads to the letters when the letter is not among its papers", () => {
-    const onOpen = vi.fn(), act = actOn(card("Answer letter L-74", ["INV-L-00174.pdf"]), onOpen);
+  const theirs = { letter: "INV-ABC-XYZ-L-74", ref: "L-00074", ours: false }, ours = { letter: "XYZ-ABC-INV-L-33-31", ref: "L-0033-31", ours: true };
+  it("opens the letter the server names, says when it is KJO's own, and never guesses one from a sentence", () => {
+    const onOpen = vi.fn(), act = actOn(card("Answer the letter", ["0817_INV.pdf"], { letters: [theirs, ours], do: "Check our letter L-0033-31." }), onOpen);
     act.onGo!();
-    expect([act.go, onOpen.mock.calls[0]![0]]).toEqual(["Find letter L-00074", { view: "technicalQueries", search: "?kind=LETTER" }]);
-    expect(act.rest).toHaveLength(2);
+    expect([act.go, act.rest.map((r) => r.name), onOpen.mock.calls[0]![0]]).toEqual(["Open letter L-00074", ["KJO letter L-0033-31", "TQ-5", "0817_INV, page 1"], { view: "technicalQueries", search: "?kind=LETTER&letter=INV-ABC-XYZ-L-74" }]);
+    expect(actOn(card("Check our reply", [], { letters: [ours] }), vi.fn()).go).toBe("Open KJO letter L-0033-31");
+    expect(actOn(card("Answer letter L-74", ["INV-L-00174.pdf"]), vi.fn()).go).toBe("Open TQ-5");
   });
-  it("stays the question where no letter is named, also beside a standard's number", () => {
-    for (const standard of ["SAES-L-100", "SATIP-L-350-01", "SAIC-L-2007"]) expect(actOn(card(`Follow ${standard}`, ["INV-L-00074.pdf"]), vi.fn()).go).toBe("Open TQ-5");
+  it("puts a letter it only quotes after its question, and a question only our draft connects nowhere near the button", () => {
+    const quoted = { ...theirs, named: false }, act = actOn(card("Decide the pipe", [], { letters: [quoted] }), vi.fn());
+    expect([act.go, act.rest.map((r) => r.name)]).toEqual(["Open TQ-5", ["letter L-00074"]]);
+    const aside = card("Seek a credit", [], { letters: [theirs], questions: [{ id: "q5", ref: "TQ-5", beside: true }] });
+    expect([actOn(aside, vi.fn()).go, actOn(aside, vi.fn()).rest, matterOf(aside)]).toEqual(["Open letter L-00074", [], ["letter-INV-ABC-XYZ-L-74"]]);
+    expect([matterOf(card("Decide the pipe", [], { letters: [quoted] })), matterOf(card("A", [], { letters: [quoted], questions: [] }))]).toEqual([["q5"], ["letter-INV-ABC-XYZ-L-74"]]);
+    const step = card("Decide the pipe", [], { letters: [{ ...theirs, named: false }, { ...theirs, letter: "INV-9", ref: "L-00009", quoted: false }] });
+    expect([actOn(step, vi.fn()).go, actOn(step, vi.fn()).rest.map((r) => r.name), matterOf(step)]).toEqual(["Open TQ-5", ["letter L-00074", "letter L-00009"], ["q5"]]);
+    expect(matterOf({ ...step, questions: [] })).toEqual(["letter-INV-ABC-XYZ-L-74"]);
+    const more = card("Seek a credit", [], { questions: [], letters: [theirs, { ...ours, quoted: false }] });
+    const { container, unmount } = render(<Why c={more} rest={actOn(more, vi.fn()).rest} />);
+    expect(container.textContent).toContain("It also names: KJO letter"); // named, not quoted: the card does not rest on it
+    expect(container.textContent).not.toContain("It rests on");
+    unmount();
+    render(<Why c={aside} rest={[]} />);
+    expect(screen.getByText(/also put TQ-5 here\. No quote on this card shows/)).toBeTruthy();
+  });
+  it("opens the question first when the title names it", () => {
+    expect(actOn(card("Answer TQ-5 now", [], { letters: [theirs] }), vi.fn()).go).toBe("Open TQ-5");
   });
 });

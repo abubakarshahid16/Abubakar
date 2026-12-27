@@ -31,6 +31,7 @@ SWITCH_HEADING = "## AI switches"
 #: AI switches whose name does not carry one of `AI_WORDS` but that turn an AI step on or off (listed by name, never by guess).
 NAMED_SWITCHES = frozenset(
     {
+        "technical_query_two_second_readers_enabled",  # two second readings of a TQ / CFC reply side by side (27 Dec 2026)
         "aim_focused_review_enabled",  # writer, checking engineer, resolution (7 Dec 2026)
         "aim_derived_figures_enabled",  # the figures a paper derives: one added AI step
         "aim_listed_papers_enabled",  # the other listed papers given to the focused review's writer and checking engineer (7 Dec 2026)

@@ -117,6 +117,9 @@ export function isRoutableView(view: string): view is ViewId {
 
 /** The letters' list on the page of the questions (owner, 25 Dec 2026: a third type there). */
 export const LETTERS = "?kind=LETTER";
+/** One letter, opened in that list. */
+export const letterSearch = (letter: string): string => `${LETTERS}&letter=${encodeURIComponent(letter)}`;
+export const letterAsked = (search: string): string | null => new URLSearchParams(search).get("letter");
 /** The late ones first, as the Dashboard counts them. */
 export const asksLate = (search: string): boolean => new URLSearchParams(search).get("show") === "overdue";
 export const asksLetters = (search: string): boolean => new URLSearchParams(search).get("kind")?.toUpperCase() === "LETTER";
