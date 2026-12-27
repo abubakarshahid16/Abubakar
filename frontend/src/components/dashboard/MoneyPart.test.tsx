@@ -186,7 +186,7 @@ describe("the button of a point about a letter", () => {
     expect([actOn(aside, vi.fn()).go, actOn(aside, vi.fn()).rest, matterOf(aside)]).toEqual(["Open letter L-00074", [], ["letter-INV-ABC-XYZ-L-74"]]);
     expect([matterOf(card("Decide the pipe", [], { letters: [quoted] })), matterOf(card("A", [], { letters: [quoted], questions: [] }))]).toEqual([["q5"], ["letter-INV-ABC-XYZ-L-74"]]);
     render(<Why c={aside} rest={[]} />);
-    expect(screen.getByText(/also put TQ-5 here\. Only a draft of ours connects it/)).toBeTruthy();
+    expect(screen.getByText(/also put TQ-5 here\. No quote on this card shows/)).toBeTruthy();
   });
   it("opens the question first when the title names it", () => {
     expect(actOn(card("Answer TQ-5 now", [], { letters: [theirs] }), vi.fn()).go).toBe("Open TQ-5");

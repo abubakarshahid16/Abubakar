@@ -16,20 +16,25 @@ from .chat_analyst import named_in
 #: the project before the L. "SAES-L-100" is a standard.
 _WRITTEN = re.compile(
     r"(?i)(?<![A-Za-z0-9\-])(?P<whole>[A-Z0-9]+(?:-[A-Z0-9]+){2,}-L-\d+(?:-\d\d)?)(?![\d\-])"
-    r"|(?<![A-Za-z0-9\-])L-(?P<n>\d+)(?:-(?P<y>\d\d))?(?![\d\-])|\b(?:letters?|repl(?:y|ies))\s+(?P<m>0\d+)(?:-(?P<x>\d\d))?(?![\d\-])"
+    r"|(?<![A-Za-z0-9\-])(?<!SAES )L-(?P<n>\d+)(?:-(?P<y>\d\d))?(?![\d\-])|\b(?:letters?|repl(?:y|ies))\s+(?P<m>0\d+)(?:-(?P<x>\d\d))?(?![\d\-])"
 )
-#: Directly before a number: whose it is. "Our reply to L-33" speaks of theirs.
-_OURS = re.compile(r"(?i)\b(?:our|kjo(?:'s|\u2019s)?|company(?:'s|\u2019s)?|unsent)\s+(?:(?:own|unsent|written|earlier|waiting|draft)\s+)*(?:letter\s+|reply\s+)?$|\brepl(?:y|ies)\s+$")
+_OWNER = r"\b(?:our|kjo(?:'s|\u2019s)?|company(?:'s|\u2019s)?|unsent)\s+(?:(?:own|unsent|written|earlier|waiting|draft)\s+)*"
+#: Directly before a number: whose it is. "Our reply to L-33" and "the contractor's reply L-33" speak of theirs; any other reply is ours.
+_THEIRS = re.compile(
+    r"(?i)\b(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:(?:the|their|this)\s+)?(?:contractor(?:'s|\u2019s)\s+)?(?:letters?\s+)?$|\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:(?:letters?|repl(?:y|ies))\s+)?$"
+)
+_OURS = re.compile(rf"(?i){_OWNER}(?:letters?\s+|repl(?:y|ies)\s+)?$|\brepl(?:y|ies)\s+$")
 #: What the reader sees at once, the title first: the letter named earliest is the one the card is about.
 _FIELDS = ("title", "do", "short", "text", "save")
 
 
-#: "replies 0033 and 0034" names two
-_MORE = re.compile(r"(?i)\b(letters|replies)\s+0\d+(?:-\d\d)?(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)0\d+(?:-\d\d)?)+(?![\d\-])")
+#: "our replies 0033 and 0034" names two, both ours
+_ONE = r"(?:0\d+|L-\d+)(?:-\d\d)?"
+_MORE = re.compile(rf"(?i)(?P<said>(?:{_OWNER})?\b(?:letters|replies)\s+){_ONE}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_ONE})+(?![\d\-])")
 
 
 def _each(m: re.Match) -> str:
-    return re.sub(r"(,\s*(?:and\s+)?|\band\s+)(?=0)", lambda x: f"{x[0]}{m[1]} ", m[0])
+    return re.sub(r"(?i)(,\s*(?:and\s+)?|\band\s+)(?=0|L-)", lambda x: f"{x[0]}{m['said']}", m[0])
 
 
 def _tail(reference: str) -> tuple[str, str]:
@@ -38,8 +43,11 @@ def _tail(reference: str) -> tuple[str, str]:
     return (m[1], m[2] or "") if m else ("", "")
 
 
-def _of_ours(m: re.Match, before: str) -> bool:
-    return bool((m["m"] and m[0].lower().startswith("repl")) or _OURS.search(before))
+def _whose(m: re.Match, before: str) -> str:
+    """The side these words name: ours, theirs, or "" where they leave it open."""
+    if _THEIRS.search(before):
+        return "in"
+    return letters.OUT if (m["m"] and m[0].lower().startswith("repl")) or _OURS.search(before) else ""
 
 
 def _meant(m: re.Match, before: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -50,8 +58,8 @@ def _meant(m: re.Match, before: str, rows: list[dict[str, Any]]) -> dict[str, An
     digits, year = m["n"] or m["m"], m["y"] or m["x"] or ""
     same = [(r, *_tail(r["reference"])) for r in rows]
     same = [x for x in same if x[1] and int(x[1]) == int(digits) and (not year or x[2] == year) and (x[1] == digits or not digits.startswith("0"))]
-    if _of_ours(m, before):
-        same = [x for x in same if x[0]["side"] == letters.OUT]
+    if whose := _whose(m, before):
+        same = [x for x in same if (x[0]["side"] == letters.OUT) == (whose == letters.OUT)]
     return same[0][0] if len(same) == 1 else None
 
 
@@ -70,7 +78,7 @@ def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, 
         for m in _WRITTEN.finditer(said):
             r = _meant(m, said[: m.start()], rows)
             if r is None:
-                lost = lost or not (m["y"] or m["x"] or _of_ours(m, said[: m.start()]))
+                lost = lost or not (m["y"] or m["x"] or _whose(m, said[: m.start()]) == letters.OUT)
             elif r not in named:
                 named.append(r)
     theirs, ours = [r for r in named if r["side"] != letters.OUT], [r for r in named if r["side"] == letters.OUT]
@@ -83,7 +91,7 @@ def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, 
 
 def beside(card: dict[str, Any], analysis: dict[str, Any], about: list[dict[str, Any]]) -> set[str]:
     """The ids of the questions that only stand beside the matter: the card's words name a contractor's letter, and neither they name the question
-    nor its proof quotes the contractor's own text of it (live, 27 Dec 2026: only our draft connected the two). They are said, never opened first."""
+    nor its proof quotes the contractor's own text of it (live, 27 Dec 2026: a draft of ours was all that connected the two). They are said, never opened first."""
     if not any(x["named"] and not x["ours"] for x in about):
         return set()
     said = {n.upper() for n in named_in(" ".join(str(card.get(f) or "") for f in _FIELDS))}
@@ -91,13 +99,13 @@ def beside(card: dict[str, Any], analysis: dict[str, Any], about: list[dict[str,
     return {q["id"] for q in card["questions"] if q["ref"].upper() not in said | quoted}
 
 
-#: An order to close a matter for good, only as an order of its own: at the start or after a comma. "Why they refuse" and "do not reject" are none.
-_ORDER = r"(?P<start>^|[,;:]\s+|\bthen\s+)"
+#: An order to close a matter for good, only as an order of its own: at the start, after a comma, "then" or "and".
+_ORDER = r"(?P<start>^|[,;:.]\s+|\b(?:then|and)\s+)"
 _NOTHING = re.compile(rf"(?i){_ORDER}(?P<verb>(?:accept|pay|confirm|admit|concede|grant|agree to) nothing)(?=\s*(?:$|[.,;:]))")
-_REFUSE = re.compile(rf"(?i){_ORDER}(?P<verb>refuse|reject|decline|deny)\b(?=\s+\w)")
-
-
+_REFUSE = re.compile(rf"(?i){_ORDER}(?P<verb>refuse|reject|decline|deny)\b(?=\s+(?!or\b|and\b)\w)")
 _WRITES = re.compile(r"(?i)\b(?P<verb>writes?|prepares?)\s+(?P<a>a|the)\s+(?P<what>refusal|rejection)\b")
+#: Words that make the rest of the sentence a question or somebody else's act: "ask why they refuse", "decide whether to accept or reject".
+_OPEN = re.compile(r"(?i)\b(?:whether|why|how|if|not|never|who|that|they|contractor)\b[^.;]*$")
 
 
 def careful(words: str | None) -> str | None:
@@ -105,6 +113,12 @@ def careful(words: str | None) -> str | None:
     "check whether to refuse the claim". The contract person decides it."""
     if not words:
         return words
+
+    def softer(m: re.Match) -> str:
+        if _OPEN.search(m.string[: m.start("verb")]):
+            return m[0]
+        return f"{m['start']}{'check' if m['start'] and m['start'][0] != '.' else 'Check'} whether to {m['verb'].lower()}"
+
     words = _NOTHING.sub(lambda m: f"{m['start']}{m['verb']} yet", words)
     words = _WRITES.sub(lambda m: f"{m['verb']} {m['a']} draft {m['what']}", words)
-    return _REFUSE.sub(lambda m: f"{m['start']}{'check' if m['start'] else 'Check'} whether to {m['verb'].lower()}", words)
+    return _REFUSE.sub(softer, words)

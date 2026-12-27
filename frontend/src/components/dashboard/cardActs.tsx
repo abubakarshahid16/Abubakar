@@ -35,7 +35,7 @@ export function Why({ c, by, rest }: { c: TodayCard; /** Who read it and when, w
     <Stack gap={2}>
       {c.text ? <Small>{c.text}</Small> : null}
       {rest.length > 0 ? <Small>It rests on: {rest.map((r, i) => <span key={r.key}>{i ? "; " : ""}<LinkButton title={r.title} onClick={r.onOpen}>{r.name}</LinkButton></span>)}</Small> : null}
-      {c.questions.some((q) => q.beside) ? <Small>The AI also put {c.questions.filter((q) => q.beside).map((q) => q.ref).join(", ")} here. Only a draft of ours connects it with this letter.</Small> : null}
+      {c.questions.some((q) => q.beside) ? <Small>The AI also put {c.questions.filter((q) => q.beside).map((q) => q.ref).join(", ")} here. No quote on this card shows that it is about this letter.</Small> : null}
       <Small>{c.questions.length === 0 && c.papers?.[0] ? `In ${paperWord(c.papers[0].name, c.papers[0].page)}. ` : ""}{by ? `${by}.` : ""}</Small>
     </Stack>
   );
