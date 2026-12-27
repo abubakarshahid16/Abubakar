@@ -465,16 +465,17 @@ def _read_all(conn, scope: access.AccessScope):
     rows = [
         (r, scope.unrestricted or scope.may_read_attachment(r["document_id"]))
         for r in conn.execute(
-            "SELECT document_id, letter, is_letter, facts, reader FROM letter_files WHERE letter IS NOT NULL ORDER BY read_at, document_id"
+            "SELECT f.document_id, f.letter, f.is_letter, f.facts, f.reader, d.page_count FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter IS NOT NULL ORDER BY f.read_at, f.document_id"
         )
         if _of_the_project(r["letter"])
     ]
     log = _log_lines(conn)
     told = _told(conn, log)
     series = {_parts(x)[0] for x in told}
-    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end
+    # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end. A paper that surely is a letter stands before one that only has the number and a subject, and of these the shortest: an invoice or another
+    # firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
     for r, mine in sorted(
-        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]))
+        rows, key=lambda x: (not x[1], scope.may_read(x[0]["document_id"]), bool(x[0]["is_letter"]), -(x[0]["page_count"] or 0))
     ):
         x = r["letter"]
         reads = r["is_letter"] or (r["facts"] and _parts(x)[0] in series)
@@ -490,7 +491,8 @@ def _read_all(conn, scope: access.AccessScope):
             and _same(files[x]["subject"]) != _same(facts["subject"])
         ):
             twice.add(x)
-        files.setdefault(x, facts | {"read_from": r["document_id"]})
+        if mine or x not in files:  # its subject and dates come from the paper that stands in front
+            files[x] = facts | {"read_from": r["document_id"]}
     held = {r["letter"] for r, _ in rows}
     # a number in a file's name alone is no letter yet; a paper the app has still to read is only counted
     read = {r["letter"] for r, _ in rows if r["reader"]}

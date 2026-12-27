@@ -178,7 +178,7 @@ def _whole(found: Any, listed: list[dict[str, str]]) -> bool:
 _WORDS = ("yes", "conditional", "no", "given", "elsewhere", "open")
 _FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
 _ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
-_NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b", re.IGNORECASE)
+_NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b(?!\.?\s*\d)", re.IGNORECASE)
 
 
 def names_attachment(text: str) -> bool:
@@ -310,6 +310,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The letter gives a firm answer, but a paper that could change it was not held. Read that paper first: {'; '.join(said['too_firm'])}")
     if said.get("alone") and (firm := [x["asked"] for x in said.get("answers", []) if _FIRM.match(x["answer"]) and x["asked"]]):
         faults.append(f"The contractor's letter names an attachment that the app does not hold (its file has {said['alone']} page(s)). See whether this answer rests on it: {'; '.join(firm)}")
+    if said.get("missing"):
+        faults.append(said["missing"])
     faults += said.get("second", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
