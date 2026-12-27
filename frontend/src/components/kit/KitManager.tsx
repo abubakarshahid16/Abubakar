@@ -179,3 +179,8 @@ export function About({ title, quiet, said, pair, children }: { title: string; /
 export function AboutOne({ children }: { children: ReactNode }) {
   return <div className="kit-about__one">{children}</div>;
 }
+/** A page made outside the app, shown inside it. CLOSED: it runs its own parts only; it has no part in the sign-in, reads nothing of the app,
+ *  opens no window and sends no form. Never add `allow-same-origin` here: with it the page could act as the person. */
+export function ClosedFrame({ title, page }: { title: string; page: string }) {
+  return <iframe className="kit-closed-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} />;
+}

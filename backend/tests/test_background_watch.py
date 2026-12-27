@@ -36,6 +36,8 @@ def job(monkeypatch):
     monkeypatch.setattr(watch, "import_module", lambda _name: module)
     line = watch.Line("invented", "The invented job")
     monkeypatch.setattr(watch, "LINES", (line,))
+    # a test before this one may have closed the app, which leaves the watcher's own stop set for the whole process
+    monkeypatch.setattr(watch, "_stop", threading.Event())
     return module
 
 

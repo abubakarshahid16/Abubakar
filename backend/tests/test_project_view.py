@@ -1,0 +1,114 @@
+"""The project in 3D (`project_view`, `scripts/prepare_project_view.py`): an invented small visual; who may open it, what the prepared file may do."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, project_view
+from app.config import settings
+from app.db import connect
+from app.main import app
+from tests.test_chat_queries import (
+    storage,  # noqa: F401 - the empty app of its fixture
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import prepare_project_view as tool
+
+VISUAL = (
+    '<!DOCTYPE html>\n<html><head lang="en"><title>Zorvo</title></head><body><video src="data:video/mp4;base64,' + "QUJD" * 500 + '"></video>'
+    '<button id="vFilm">Film</button><p><b>Film</b> runs.</p><p>Kept.</p><img src="data:image/png;base64,QUJD"><script>1</script></body></html>'
+)
+
+
+def person(user_id: str | None, *more: str) -> access.AccessScope:
+    return access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(), unrestricted=False, capabilities=frozenset(more))
+
+
+@pytest.fixture
+def visual(storage, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    source = tmp_path / "visual.html"
+    source.write_text(VISUAL, encoding="utf-8")
+    assert tool.main([str(source), "--data-dir", str(tmp_path)]) == 0
+    with connect() as conn:
+        conn.execute("UPDATE users SET is_active = 0")  # those of the fixture
+        for uid, name, active in (("p1", "Bina", 1), ("p2", "Amos", 1), ("p3", "Gone", 0)):
+            conn.execute("INSERT INTO users(id,email,display_name,password_hash,is_active,created_at) VALUES (?,?,?,?,?,'2030-01-01')", (uid, f"{uid}@zorvo.com", name, "x", active))
+    return tmp_path
+
+
+@pytest.fixture
+def ask():
+    def go(scope, method="GET", path="", **kw):
+        app.dependency_overrides[access.current_scope] = lambda: scope
+        return TestClient(app).request(method, f"/api/project-view{path}", **kw)
+
+    yield go
+    app.dependency_overrides.pop(access.current_scope, None)
+
+
+ADMIN = person("boss", access.ADMIN_CAPABILITY)
+
+
+def test_the_prepared_file_has_no_film_and_may_load_nothing(visual):
+    ready = project_view.path().read_text(encoding="utf-8")
+    assert "QUJDQUJD" not in ready and tool.NO_FILM in ready and "runs." not in ready and "Kept." in ready
+    assert ready.startswith(project_view.MARK.decode()) and 'src="data:image/png;base64,QUJD"' in ready
+    assert ready[len(project_view.MARK) :].startswith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')  # before anything it must hold for
+    assert "http" not in project_view.RULES and "connect-src 'none'" in project_view.RULES
+    assert "#vFilm" in ready and (visual / "visual.html").read_text(encoding="utf-8") == VISUAL
+
+
+def test_the_rules_stand_before_everything_whatever_the_file_looks_like():
+    for start in ("<html><script>1</script><header>", "<!-- <head> --><head><script>1</script>", "<html><head><script>1</script>"):
+        ready = tool.prepared("<!doctype html>" + start)
+        assert ready.startswith(project_view.MARK.decode() + '<meta http-equiv="Content-Security-Policy"') and ready.endswith(start)
+
+
+def test_a_second_visual_keeps_the_first_and_a_bad_file_changes_nothing(visual):
+    first = project_view.path().read_bytes()
+    other = visual / "other.html"
+    other.write_text(VISUAL.replace("Kept.", "New."), encoding="utf-8")
+    assert tool.main([str(other), "--data-dir", str(visual)]) == 0
+    assert [p.read_bytes() for p in project_view.path().parent.glob("view-before-*.html")] == [first]
+    now = project_view.path().read_bytes()
+    assert b"New." in now
+    other.write_text("no page", encoding="utf-8")
+    assert tool.main([str(other), "--data-dir", str(visual)]) == 1
+    other.write_text(VISUAL.replace("<script>1", "<script>new RTCPeerConnection()"), encoding="utf-8")
+    assert tool.main([str(other), "--data-dir", str(visual)]) == 1 == tool.main([str(other), "--data-dir", str(visual / "nowhere")])
+    assert project_view.path().read_bytes() == now
+
+
+def test_only_an_administrator_and_the_people_ticked_may_open_it(visual, ask):
+    assert ask(ADMIN).json() == {"open": True, "may_set": True, "people": [{"id": "p2", "name": "Amos", "allowed": False}, {"id": "p1", "name": "Bina", "allowed": False}]}
+    bina = person("p1")
+    closed = {"open": False, "may_set": False, "people": []}
+    assert ask(bina).json() == closed and ask(bina, path="/page").status_code == 404
+    assert ask(bina, "PUT", "/people/p1", json={"allowed": True}).status_code == 403
+    assert ask(ADMIN, "PUT", "/people/p1", json={"allowed": True}).json()["people"][1]["allowed"] is True
+    assert ask(bina).json() == closed | {"open": True}  # and never the list of people
+    got = ask(bina, path="/page")
+    assert got.status_code == 200 and got.content == project_view.path().read_bytes()
+    assert got.headers["content-type"].startswith("text/plain") and got.headers["x-content-type-options"] == "nosniff" and got.headers["cache-control"] == "no-store"
+    assert ask(person("p2"), path="/page").status_code == 404
+    ask(ADMIN, "PUT", "/people/p1", json={"allowed": False})
+    assert ask(bina, path="/page").status_code == 404
+    assert ask(ADMIN, "PUT", "/people/nobody", json={"allowed": True}).status_code == 404
+    assert ask(person(None)).status_code == 401 == ask(person(None), path="/page").status_code
+
+
+def test_without_the_file_with_an_unprepared_one_or_switched_off_there_is_none(visual, ask, monkeypatch):
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert ask(ADMIN).json()["open"] is False and ask(ADMIN, path="/page").status_code == 404
+    monkeypatch.setattr(settings, "project_3d_view_enabled", True)
+    assert ask(ADMIN).json()["open"] is True
+    project_view.path().write_text(VISUAL, encoding="utf-8")
+    assert ask(ADMIN).json()["open"] is False and ask(ADMIN, path="/page").status_code == 404
+    project_view.path().unlink()
+    assert ask(ADMIN).json()["open"] is False

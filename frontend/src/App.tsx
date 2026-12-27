@@ -30,10 +30,11 @@ import { LeaveConfirm } from "./components/review/workspace/LeaveConfirm";
 import { type LeaveSaver, LeaveSaverContext, useLeaveGuard } from "./components/review/workspace/useLeaveGuard";
 import { CrsDraftContext, clearDecisionDrafts, keepOnlyDraftsOf, setDraftOwner } from "./components/review/crs/useCrsDecisions";
 import { NavigationContext } from "./components/NavLink";
-import { parseRoute, pathForView, titleForView, type AppRoute } from "./routing";
+import { parseRoute, pathForView, titleForView, VIEW_3D, type AppRoute } from "./routing";
 import { NEW_LOOK } from "./look";
 
 // V1b: the pages the reader opens less often are loaded when first opened, not with the first screen.
+const ProjectView = lazy(() => import("./views/ProjectView").then((m) => ({ default: m.ProjectView })));
 const AdminScreen = lazy(() => import("./views/AdminScreen").then((m) => ({ default: m.AdminScreen })));
 const StandardsView = lazy(() => import("./views/StandardsView").then((m) => ({ default: m.StandardsView })));
 const AnalysisModeScreen = lazy(() => import("./views/AnalysisModeScreen").then((m) => ({ default: m.AnalysisModeScreen })));
@@ -97,6 +98,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     return window.location.search;
   });
   const view = route.kind === "view" ? route.view : initialView;
+  const in3d = route.kind === "view" && route.view === "dashboard" && route.recordId === VIEW_3D;
   // v2.1 (N1): the address the app is showing now, so a Back press that
   // the reader takes back (unsaved decisions, "Stay here") can put it back.
   const shownAddress = useRef<string>(
@@ -579,7 +581,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
             <QuestionsAndLetters key={visit} search={search} onSearch={(next) => onNavigate("technicalQueries", undefined, undefined, next)} queryId={route.kind === "view" ? route.recordId : undefined} isAdmin={canAdmin}
               onShow={(id) => onNavigate("technicalQueries", id)} />
           )}
-          {view === "dashboard" && (
+          {view === "dashboard" && in3d && <ProjectView onBack={() => onNavigate("dashboard")} />}
+          {view === "dashboard" && !in3d && (
             <DashboardView
               connection={connection} onRetryConnection={recheck}
               onOpenReview={(runId) => onNavigate("review", runId)}

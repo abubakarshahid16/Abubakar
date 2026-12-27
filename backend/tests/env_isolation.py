@@ -606,6 +606,8 @@ EGRESS_SAFE: dict[str, object] = {
     "procedure_playbook_rows_enabled": False,
     # --- local only, no model or socket: draft exchanger kit cards join the heat exchanger checklist (#1481, off by default)
     "exchanger_kit_draft_enabled": False,
+    # 3D view on the Dashboard: a way-back switch, on by default; it shows one prepared file from the data folder, nothing leaves
+    "project_3d_view_enabled": True,
 }
 
 #: Path fields the suite WRITES through. They must point inside a temp dir,
