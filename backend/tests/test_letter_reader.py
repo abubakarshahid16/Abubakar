@@ -197,11 +197,6 @@ def test_all_letters_of_a_long_reference_block_are_answered():
     assert len(found.answers) == 9
 
 
-def test_the_own_number_is_the_one_of_the_file_name_when_the_letter_prints_it():
-    text = _in(own=f"{MINE}00009").replace("Attention to:", f"Letter No.: {MINE}00015\nAttention to:")
-    assert lr.read(text, f"{MINE}00015.pdf").number == 15
-
-
 @pytest.mark.parametrize("label", ["Ref:", "Ref.", "Ref. No.", "Reference"])
 def test_the_file_name_says_which_of_two_printed_numbers_is_the_own_one(label):
     text = f"Date: 4 November 2031\n{label} {MINE}00014\nLetter No: {MINE}00020\nAttention: Invented\nSubject: PUMP\nDear Sir,\nText."
@@ -211,3 +206,16 @@ def test_the_file_name_says_which_of_two_printed_numbers_is_the_own_one(label):
 def test_a_letter_number_below_a_bare_reference_is_the_reference():
     found = lr.read(_in(yours="").replace("Your Ref. No.:     \n", f"Reference:\nLetter No. {MINE}00012\n"), f"{MINE}00015.pdf")
     assert found.number == 15 and [x[-2:] for x in found.answers] == ["12"]
+
+
+@pytest.mark.parametrize("head", [
+    "Our Ref. No.: XYZ-AB-PKG9-L-0020-31\nYour Letter No.: {m}00015", "Ref: XYZ-AB-PKG9-L-0020-31\nYour letter No: {m}00015", "Letter No: XYZ-AB-PKG9-L-0020-31\nRef: {m}00015"])  # fmt: skip
+def test_a_file_named_after_the_letter_it_answers_keeps_its_own_number(head):
+    text = f"Date: 4 November 2031\n{head.format(m=MINE)}\nAttention: Invented\nSubject: PUMP\nDear Sir,\nText."
+    assert lr.read(text, f"Reply to {MINE}00015.pdf").number == 20
+
+
+@pytest.mark.parametrize("first", ["Reference: Letter No. ", "Reference:\nLetter No. "])
+def test_a_reference_list_of_letter_lines_is_read_whole(first):
+    listed = first + "\nLetter No. ".join(f"{MINE}000{n}" for n in (12, 13, 14)) + "\n"
+    assert len(lr.read(_in(yours="").replace("Your Ref. No.:     \n", listed), f"{MINE}00015.pdf").answers) == 3

@@ -94,7 +94,8 @@ _NEXT = re.compile(
     r"further\s+to|in\s+response|pursuant|project[ \t]*:|date[ \t]*:|[ \t]*$)",
     re.IGNORECASE | re.MULTILINE,
 )
-#: The letter's own number on a line of its own ends a block that has something in it; below a bare "Reference:" it is the reference.
+#: The letter's own number on a line of its own (the one in the file's name) ends a block that has something in it; below a bare
+#: "Reference:" or in a list of such lines it is a reference.
 _LETTER_LINE = re.compile(r"[ \t]*letter\s+(?:no|ref)", re.IGNORECASE)
 _END = re.compile(
     r"^[ \t]*(?:yours\s+(?:faithfully|sincerely|truly)|(?:best|kind)\s+regards|thank\s+you\s*,)",
@@ -302,12 +303,13 @@ def day(text: str | None) -> date | None:
     return None
 
 
-def _block(text: str, start: int, most: int = 6) -> str:
+def _block(text: str, start: int, most: int = 6, named: tuple[str, ...] = ()) -> str:
     """The field's lines from `start` to the next field, a blank line or `most` lines."""
     first, _, rest = text[start:].partition("\n")
     lines = [first]
     for line in rest.split("\n")[: most - 1]:
-        if _NEXT.match(line) or (_LETTER_LINE.match(line) and any(x.strip() for x in lines)):
+        if _NEXT.match(line) or (
+            _LETTER_LINE.match(line) and any(x.strip() for x in lines) and not any(re.search(r"letter\s+(?:no|ref)", x, re.IGNORECASE) for x in lines) and set(numbers(line)) & set(named)):
             break
         lines.append(line)
     return "\n".join(lines)
@@ -359,17 +361,19 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     subject_at = _SUBJECT.search(text)
     head = text[: subject_at.start()] if subject_at else text[:1500]
     reference_lines = [
-        text[m.start() : m.end()] + _block(text, m.end(), 25)
+        text[m.start() : m.end()] + _block(text, m.end(), 25, named)
         for m in _REFERENCE.finditer(text)
     ]
     own_line = numbers(_value(_OWN, head))
     if own_line:  # a reminder may print the older letter's number beside its own: the file's name then says which is which
-        own = next((n for n in own_line if n in named), None) or next((n for n in named if n in numbers(head) and n not in numbers("\n".join(reference_lines))), own_line[0])
+        own = next((n for n in own_line if n in named), own_line[0])
     else:
         bare = head
         for block in reference_lines:
             bare = bare.replace(block, " ")
-        own = next((n for n in named if n in numbers(bare)), None) or next(iter(numbers(bare) or named), None)
+        # "Ref" above "Letter No": the one on the letter's own line, when the file's name says the same
+        printed = numbers("\n".join(x for x in bare.split("\n") if _LETTER_LINE.match(x)))
+        own = next((n for n in named if n in printed), None) or next(iter(numbers(bare) or named), None)
     answers = tuple(n for n in numbers("\n".join(reference_lines)) if n != own)
     answers += tuple(n for n in own_line if n != own and n not in answers)
     mentions = tuple(n for n in numbers(text) if n != own and n not in answers)

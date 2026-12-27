@@ -71,6 +71,8 @@ def test_no_untrue_word_about_a_sentence(sentence):
     assert S.alone(sentence) == []
 
 
-def test_another_date_is_said():
-    went, came = S.weighty(*S.compared("CONTRACTOR sends the bond by 5 November 2031.", "CONTRACTOR sends the bond by 9 December 2031."))
-    assert "5 November" in went[0] and "9 December" in came[0]
+@pytest.mark.parametrize(("one", "other"), [
+    ("CONTRACTOR sends the bond by 5 November 2031.", "CONTRACTOR sends the bond by 9 December 2031."), ("CONTRACTOR sends it within 14 days.", "CONTRACTOR sends it within 28 days."),
+    ("COMPANY pays 10% of the test.", "COMPANY pays 90% of the test."), ("CONTRACTOR pays the cost of the test.", "COMPANY pays the cost of the test.")])  # fmt: skip
+def test_another_date_quantity_or_payer_is_said(one, other):
+    assert S.facts(one, other) == ([one], [other]) and S.facts(one, f"{one} [S1]") == ([], [])

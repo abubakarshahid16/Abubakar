@@ -1340,9 +1340,9 @@ def test_a_tick_stands_only_for_the_points_that_were_shown(ai):
 
 
 def test_a_note_that_asks_for_a_decision_holds(ai):
-    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy."])]
+    ai[1][:] = [_said(notes=["COMPANY must decide whether the visit goes on.", "Before signing, confirm that the vendor list is the newest.", "Approval of him must be decided by a person first.", "This needs COMPANY's decision.", "The valve is open.", "Drawings must be approved by COMPANY.", "The contract says that COMPANY must approve drawings in 14 days.", "Keep a copy."])]
     fault = [f for f in _write()["text"]["faults"] if f.startswith(letter_reply_checks.NOTE_DECIDES)]
-    assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "copy" not in fault[0]
+    assert len(fault) == 1 and "the visit goes on" in fault[0] and "vendor list" in fault[0] and "Approval of him" in fault[0] and "14 days" not in fault[0] and "needs COMPANY's" in fault[0] and "valve" not in fault[0] and "Drawings" not in fault[0] and "copy" not in fault[0]
 
 
 @pytest.mark.parametrize(("held", "wrong"), [
@@ -1398,3 +1398,8 @@ def test_a_check_of_our_own_letter_says_that_one_session_made_it(ai):
     letters.read_files()
     ai[1][:] = [_said(result="wrong", why="x", findings=["One."])]
     assert letter_reply.ONE_READING in _write(OURS)["text"]["notes"]
+
+
+def test_another_number_of_days_in_the_second_writing_is_said(ai, second):
+    ai[1][:] = [_said("CONTRACTOR sends it within 14 days. [S1]"), json.dumps([_point()]), _said("CONTRACTOR sends it within 28 days. [S1]")]
+    assert any("First: CONTRACTOR sends it within 14 days." in f and "Now: CONTRACTOR sends it within 28 days." in f for f in _write()["text"]["faults"])

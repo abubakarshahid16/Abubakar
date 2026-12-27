@@ -163,7 +163,10 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
     gone = _no_longer_asked(before["decide"], after["decide"])
     went, came = letter_sentences.weighty(*letter_sentences.compared(before["letter"], after["letter"]))
-    return [*([f"The second writing took this out, or says it otherwise: {' / '.join(went)}"] if went else []),
+    old, new = letter_sentences.facts(before["letter"], after["letter"])
+    old, new = [x for x in old if x not in went], [x for x in new if x not in came]
+    return [*([f"A date, a number or who pays differs between the two writings. First: {' / '.join(old) or 'not there'}. Now: {' / '.join(new) or 'not there'}"] if old or new else []),
+            *([f"The second writing took this out, or says it otherwise: {' / '.join(went)}"] if went else []),
             *([f"The second writing newly allows or promises this, or says it otherwise: {' / '.join(came)}"] if came else []),
             *([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
             *([f"The first writing left this to a person, the second no longer asks it, or in quite other words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip

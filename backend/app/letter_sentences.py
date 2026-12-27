@@ -3,7 +3,7 @@ second writing took out and added. No AI and no change to a word: each finding i
 
 `alone` : the sentences that settle cost, time, a permission or a refusal and carry no source mark. Not named are a sentence that only keeps COMPANY's
           rights or orders no change, a place still to fill in, and one that sums up what a marked sentence of the letter says.
-`compared` : the sentences of the first writing without a like in the second, and the other way round. `weighty` picks those that a person has to
+`compared` : the sentences of the first writing without a like in the second, and the other way round. `facts` says the same of dates, quantities and who pays. `weighty` picks those that a person has to
           see before the letter goes: a right or a condition that went, a permission or a promise that came."""
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ _GIVES = re.compile(r"\b(?:(?-i:may)|approves?|agrees?|accepts?|no objection|per
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
 #: "the Approved Vendors List", "the Price Breakdown": a name settles nothing.
 _NAME = re.compile(r"(?<=[A-Za-z,;] )(?:[A-Z][a-z]+[ -]){1,5}[A-Z][a-z]+")
-_DATE = re.compile(r"\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b")
+#: A date, a quantity with its unit, or who pays.
+_FACT = re.compile(r"\b\d{1,2} [A-Z][a-z]{2,8} \d{4}\b|\b\d+(?:[.,]\d+)*\s*(?:%|per ?cent\b|(?:working |calendar )?(?:days?|weeks?|months?|hours?)\b|(?:KWD|USD|SAR|KD|EUR)\b)|"
+                   r"\b(?:KWD|USD|SAR|KD|EUR)\s*\d+(?:[.,]\d+)*|\b(?:COMPANY|CONTRACTOR)\s+(?:pays|bears)\b")
 _SMALL = frozenset(["that", "this", "with", "from", "have", "been", "will", "shall", "company", "contractor", "letter", "under", "which", "their", "there", "these", "those"])
 #: Two sentences are alike when this share of the shorter one's words stands in the other; for "went" and "came" the words of the sentence itself count.
 LIKE = 0.5
@@ -109,19 +111,23 @@ def compared(first: str, second: str) -> tuple[list[str], list[str]]:
         return [_plain(x) for x in some if not any(_share(x, y) >= LIKE and _against(x) == _against(y) for y in others)
                 and not any(_share(x, f"{y} {z}") >= BOTH for y, z in pairwise(others))]
 
-    def dates(x: str) -> set[str]:
-        return {" ".join(d.casefold().split()) for d in _DATE.findall(x)}
+    return lone(was, now), lone(now, was)
 
-    went, came = lone(was, now), lone(now, was)
-    went += [y for x in was if dates(x) - dates(second) and (y := _plain(x)) not in went]  # alike, but with another date
-    came += [y for x in now if dates(x) - dates(first) and (y := _plain(x)) not in came]
-    return went, came
+
+def facts(first: str, second: str) -> tuple[list[str], list[str]]:
+    """The sentences with a date, a quantity or a payer that the other writing holds nowhere, also when the rest of the sentence is the same."""
+
+    def of(x: str) -> set[str]:
+        return {" ".join(m[0].casefold().split()) for m in _FACT.finditer(_SOURCE.sub("", x))}
+
+    was, now = split(first, parts=True), split(second, parts=True)
+    return [_plain(x) for x in was if of(x) - of(second)], [_plain(x) for x in now if of(x) - of(first)]
 
 
 def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
     """Of these the ones a person has to see: a right or a condition that went, a permission or a promise that came."""
-    return ([x for x in went if (_LIMITS.search(x) or _DATE.search(x)) and not x.endswith(":")],
-            [x for x in came if _DATE.search(x) or (_GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x))])  # fmt: skip
+    return ([x for x in went if _LIMITS.search(x) and not x.endswith(":")],
+            [x for x in came if _GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x)])  # fmt: skip
 
 
 def _plain(sentence: str) -> str:

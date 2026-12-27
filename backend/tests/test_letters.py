@@ -889,6 +889,6 @@ def test_reading_a_letter_again_keeps_its_place_and_what_was_read(monkeypatch):
     assert letters.read_files() == 2 and _row(A + "15")["subject"] == "REQUEST FOR PUMP DATA SHEETS" and letters.read_files() == 0
 
 
-@pytest.mark.parametrize(("status", "waits"), [("Under sign", True), ("Signed and sent", False), ("Signed, not sent", True), ("Signed, to be sent", True), ("Signed", True), ("Sent", False), ("Sent for signature", True), ("Signed, will be sent", True), ("Signed, has not been sent", True), ("Signed but never sent", True)])
+@pytest.mark.parametrize(("status", "waits"), [("Under sign", True), ("Signed and sent", False), ("Signed, not sent", True), ("Signed, to be sent", True), ("Signed", True), ("Sent", False), ("Signed and sent on 4 May 2031", False), ("Signed and sent by email", False), ("Signed and sent on hold", True), ("Sent for signature", True), ("Signed, will be sent", True), ("Signed, has not been sent", True), ("Signed but never sent", True)])
 def test_a_reply_signed_and_sent_waits_for_nothing(status, waits):
     assert (letters._step(status) == letters.WRITTEN) == waits
