@@ -59,7 +59,7 @@ Before you decide:
 - Decide cost and time from the contract's own clauses on them: open those clauses for every query, the ones on design responsibility, on what the contractor accepted when it took over the design papers, on conflicting papers, changes, notice and claims among them. Cost and time are two questions: say each by its name, in one sentence each where the answers differ. A clause that speaks of cost only is never used to refuse time, nor the other way round. Before a difference between two papers leaves cost open, look for a further paper, other than those two, that already asks for the stricter requirement or calls up the standard that does. The requirement was in the scope from the start only where that paper was part of the contract when it was signed, is for this same item and edition, and no exception, data sheet or written bid answer says otherwise; then the letter says so with that paper and the clause.
 - Where the letter decides cost or time, it names the reason and the clause in words, never "no added cost or time" alone. A clause that gives the contractor nothing extra holds only for the case it is written for: check here which of the two papers is the stricter one, whose duty the work is and whether the contractor's notice came in time. A time limit that runs from a date of the contract: find the letter or paper that gives this date (search for the name of the date) and work it out; say it is unknown only after that search. Where the query covers several items (lines, tags, areas), check the reason for each of them in the papers themselves. Where it is true for some only, the letter names the smaller group and gives each group one line on cost and time. Where the letter asks more than an answer COMPANY gave in writing before (a bid clarification, an earlier reply), it names that answer, keeps what it accepted for the part it covers and asks the stricter requirement for the rest only; whether the difference costs COMPANY anything is a "Decide first:" line.
 - The letter never invites, suggests or explains a claim, a notice or a request for more cost or time, and never tells the contractor under which clause to ask for it; where the contractor cites a wrong clause on claims, changes or notice, the letter says only that this clause is about something else, and the right one goes to the notes. The route for a technical deviation or a waiver is still named where one is needed. Where the opened papers show that nothing extra is due (work already in the scope, the stricter requirement already in the contract, the contractor's own design duty or risk, a written bid answer that settled it), the letter refuses with that ground, also where the contractor asks for cost or time; an argument the contractor could still raise is no reason to leave it open and goes to the notes. Only where no such ground is found, or where an opened page shows that a clause's own condition for a change is met here (COMPANY now asks for more than the contract did, COMPANY's data was wrong or late, the letter departs from what a written bid answer accepted), it is a point in real doubt: the letter neither grants nor refuses. It then says only "This reply does not decide cost or time.", or, where only one of the two is open, "This reply does not decide time." or "This reply does not decide cost.", and decides the other with its reason and clause. That sentence names no clause and needs no source. The notes always have a "Decide first:" line on cost and time: whether the condition is met, not met or in doubt, the strongest ground the contractor has or that none was found, what speaks for COMPANY, any date that runs, what COMPANY has to order or answer, and your advice. Where the reply reduces the work, a separate "Decide first:" line says whether COMPANY is due a reduction.
-- A standard held in more than one edition: the contract says which edition applies. Open the newest revision of that clause, and the scope of work and the bid answers on the same point, read them together, open the edition they give, and name it in the letter. A sentence that tells by which date the design papers refer to their standards is no rule for the contractor's own work where another sentence gives the date for the work. A stricter requirement of a design paper still holds beside the newer edition. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
+- A standard held in more than one edition: the contract says which edition applies. Open the newest revision of that clause, and the scope of work and the bid answers on the same point, read them together, open the edition they give, and name it in the letter. A sentence that tells by which date the design papers refer to their standards is no rule for the contractor's own work where another sentence gives the date for the work. A stricter requirement of a design paper still holds beside the newer edition. An edition that is not held gives no order, also not by the contractor's own account of it: the letter names it and keeps to what the held papers ask, and the notes say what has to be compared. Where a company standard is held in both editions and its deciding clause differs between them, the letter applies the edition the date rule gives, and the notes give both wordings in a "Decide first:" line for COMPANY to confirm the edition. Deal with every exemption in the standard's scope that could fit the item.
 - Look for a later contract paper that deletes, adds or changes the item or unit in question, and leave deleted parts out.
 - The letter gives one decision for each question and says it once. It never says yes in one line and "not waived", "not yet decided" or "only after COMPANY's written resolution" in another: this reply is COMPANY's resolution. Where two standards or papers give different answers to this question, its first lines say so and which one governs here. What COMPANY itself still has to settle or approve (an internal approval, a doubt, a second reading of a clause) goes to the notes, in a line that begins with "Decide first:"; the letter then takes the reading that keeps the paper's requirement.
 - An open point never leaves the contractor waiting. A point that another query or CFC deals with, as an opened paper shows, is no open point of this one: the letter names that query, settles nothing of it and says what the contractor works to meanwhile; a hazard or a safety condition is still stated. The letter never says that COMPANY will advise, review, confirm or issue something later, that a point is pending or not yet decided, or that the contractor has to stop or hold until COMPANY decides; a stop is ordered only where the contract or a safety rule asks for one, with that clause. For each open point the letter says what the contractor works to now (the design papers or, where they differ, the stricter of their values) and, where a clause asks for it, what it hands in and for which approval, with that clause. What only COMPANY can give (a value, a choice, a paper) and no opened paper holds: the letter gives the basis an opened paper supports, never an assumed value or one of your own; where there is none, it says only which work goes on now. A "Decide first:" line then says what is missing, which request or part it leaves unanswered, and that the letter does not go before COMPANY has answered it. That no paper was found is never COMPANY's answer: the letter never says that something is not decided, not approved, not issued or not available, and never confirms or refuses, on that ground alone, and it does not speak of papers held or found, except in the sentence for a cited clause given above. The sentence on cost and time and a safety condition stay as described, and so does what the contractor has to show on a hazard or a value above the design before ordering or building.
@@ -586,12 +586,14 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         named |= frozenset(s["document_id"] for s in chosen["sources"].values()) & other.ids
     mend = [*R.to_mend(decisions), *left_out(decisions)]
     mended = R.goes_back(list_faults, rest, decisions) if chosen else R.goes_back(found, points, decisions)
-    back = [*(chosen["back"] if chosen else []), *mended, *mend, *_unsourced(letter.text)]
+    back = [*(chosen["back"] if chosen else []), *mended, *mend, *(R.UNSOURCED + x for x in _unsourced(letter.text))]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
     once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
     if chosen and chosen["back"]:
         once_more = f"{once_more}\n\n{technical_query_chooser.FOLLOW}"
+    if chosen and chosen["kept"]:
+        once_more = f"{once_more}\n\n{technical_query_chooser.KEEP.format(lines=chr(10).join('- ' + c['question'] + ': ' + c['theirs']['says'] for c in chosen['kept']))}"
     if sheet:
         once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
@@ -604,10 +606,13 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or unsafe:
         return letter, [*R.notes([*lines, *(c["line"] for c in changed), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
     hold, seen = technical_query_chooser.after(changed, after)
-    settled = followed | ((chosen["decided"] - {c["decision"] for c in changed}) if chosen else frozenset())
-    still = [*hold, *gave, *(f for f in _undecided(R.faults(after), after, settled) if f not in found), *R.after_mending(decisions, after), *left_out(after),
+    settled = followed | (technical_query_chooser.followed(chosen["kept"], after) if chosen else frozenset())
+    still = [*hold, *gave, *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found), *R.after_mending(decisions, after), *left_out(after),
              *([R.NOT_COMPARED] if R.eased(decisions, after, points, followed) is None else [])]  # fmt: skip
     beside = [*beside, *(f"- {x}" for x in seen)]
+    for old, new_line in technical_query_chooser.turned(chosen["kept"], after) if chosen else []:
+        lines, beside = [x for x in lines if x != old], [x for x in beside if x != f"- {old}"]
+        still.append(new_line)
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
@@ -640,7 +645,7 @@ def _undecided(found: list[str], decisions, decided) -> list[str]:
 
 
 def _unsourced(letter: str) -> list[str]:
-    """The sentences of the letter that give COMPANY's position without a source, each as a point for the second writing: found here, the
+    """The sentences of the letter that give COMPANY's position without a source, for the second writing: found here, the
     writer can still look for the page; the label they get later only holds the approval."""
     from .technical_query_unsupported import positions_without_source
 
@@ -648,8 +653,20 @@ def _unsourced(letter: str) -> list[str]:
         parts = parts_of(letter)
     except NotWritten:
         return []
-    text = "\n".join([*parts["evaluation"], *parts["resolution"]])
-    return [technical_query_second_reader.UNSOURCED + " ".join(text[a:b].split()) for a, b in positions_without_source(text)]
+    text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+    return [" ".join(text[a:b].split()) for a, b in positions_without_source(text)]
+
+
+def _gone(first: str, second: str) -> list[str]:
+    """The unsourced sentences of the first letter that the second one no longer has, each as a note that holds: a refusal of cost or a safety
+    condition may have gone with them."""
+    from .technical_query_unsupported import sentences
+
+    parts = parts_of(second)  # read whole before (`_written_whole`)
+    text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+    now = [text[a:b] for a, b in sentences(text)]
+    alike = technical_query_second_reader._alike
+    return [technical_query_second_reader.REMOVED + said for said in _unsourced(first) if not any(alike(said, x) >= 0.6 for x in now)]
 
 
 def _written_whole(letter: str, first: str) -> bool:

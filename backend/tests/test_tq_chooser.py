@@ -198,3 +198,43 @@ def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety
 
 def test_t1_a_decision_nobody_asked_is_no_question():
     assert C.choices([choice(asked="no")], C.R.objections(json.dumps([point(decision="D1")]), lambda *a: True)[0]) == []
+
+
+def test_t5_an_answer_a_page_confirmed_is_kept_and_said_when_the_second_letter_turns_it(library, on):
+    pit = choice(id="D2", question="How many pits?", readings=[{"says": "one pit for the pumps", "asks": "less"}, {"says": "two pits for the pumps", "asks": "more"}])
+    before = [choice(readings=READINGS), pit]
+    raw = [LESS]
+    asked = C.choices(before, C.R.objections(json.dumps(raw), lambda *a: True)[0])
+
+    def run(system, task, reader, *, step, **kw):
+        reader.call("read_pages", {"document_id": "spec", "first_page": 1})
+        text = json.dumps(raw)
+        if step == "tq-direct":
+            tasks.append(task)
+            text = letters.pop(0)
+        elif step == C.STEP:
+            text = json.dumps([pick("Plan 11" if c["decision"] == "d1" else "one pit", c) for c in asked])
+        return claude_session.Answer(text=text, ended=claude_session.FINISHED, model="m", seconds=10.0)
+
+    for used, held in ((2, True), (1, False)):
+        tasks, letters = [], [full(*before), full(choice(readings=READINGS, used=2), {**pit, "used": used})]
+        made = draft(*library, run)
+        text = made["result"]["answer"]
+        assert "- How many pits?: one pit for the pumps" in tasks[1] and any("answers it otherwise" in x for x in notes_of(made)) is held
+        assert ("came to the same one. Question: How many pits" in text) is not held
+
+
+@pytest.mark.parametrize("one, two", [("a flame detector with an alarm", "a flame detector without an alarm"), ("a design of -20 C", "a design of 20 C"), ("a gap > 3 m", "a gap < 3 m"),
+                                      ("the valve upstream of the strainer", "the strainer upstream of the valve")])  # fmt: skip
+def test_t2_a_near_miss_is_not_the_picked_answer(one, two):
+    readings = [{"says": one, "asks": "less"}, {"says": "none at all", "asks": "more"}]
+    _points, _asked, out = rounds([choice(readings=readings, used=2)], [], [one])
+    second = [choice(readings=[*readings, {"says": two, "asks": "less"}], used=3)]
+    assert out["changed"] and not C.followed(out["changed"], second) and two in C.after(out["changed"], second)[0][0]
+    assert len(C.choices([choice(readings=[{"says": one, "asks": "more"}, {"says": two, "asks": "less"}])], [])) == 1
+
+
+def test_t2_a_hazard_that_cannot_be_compared_keeps_the_first_letter():
+    before = [choice(asked="hazard")]
+    assert C.R.given_way(before, [choice(asked="hazard", readings=[*before[0]["readings"], {"says": "no flush at all", "asks": "less"}], used=3)], [], frozenset())[1]
+    assert C.R.given_way([choice()], [choice(asked="hazard", used=2)], [], frozenset())[1]

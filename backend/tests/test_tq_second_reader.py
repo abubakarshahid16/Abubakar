@@ -534,4 +534,6 @@ def test_a_position_without_a_source_goes_back():
     from app import technical_query_direct as D
 
     letter = "Company evaluation\nCOMPANY accepts the single pit. COMPANY accepts the larger seal [S1].\n\nCompany resolution / instruction\nSubmit the data sheet.\n\nSources\n[]"
-    assert D._unsourced(letter) == [f"{R.UNSOURCED}COMPANY accepts the single pit."] and D._unsourced("no letter") == []
+    assert D._unsourced(letter) == ["COMPANY accepts the single pit."] and D._unsourced("no letter") == []
+    assert D._unsourced(letter.replace("seal [S1].", "seal. [S1]")) == ["COMPANY accepts the single pit."]
+    assert D._gone(letter, letter.replace("COMPANY accepts the single pit. ", "")) == [f"{R.REMOVED}COMPANY accepts the single pit."] and D._gone(letter, letter.replace("pit.", "pit [S1].")) == []
