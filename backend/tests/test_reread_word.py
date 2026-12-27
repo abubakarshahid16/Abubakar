@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app import chunker, db, live_guard, submittal_review, upload
+from app import db, live_guard, submittal_review, technical_queries, upload
 from app.config import settings
 from tests.test_tq_nothing_unread_unsaid import _docx, _p, _run
 
@@ -30,29 +30,35 @@ def tool(monkeypatch, tmp_path):
     db.reset_connection()
     db.init_db()
     submittal_review.ensure_schema()
+    technical_queries._ensure_schema()
     yield module
     db.reset_connection()
 
 
-def _paper(tmp_path, stored: str, name="form.docx", *more: str) -> str:
+def _sql(sql: str, *args) -> list:
+    with db.connect() as conn, conn:
+        return [tuple(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def _paper(tmp_path, stored: str, name="form.docx", *, of_a_query=True) -> str:
     import io
 
-    body = _p(_run("The invented lid is "), '<w:r><w:sym w:font="Symbol" w:char="F0B3"/></w:r>', _run(" 50 mm thick."), _box(1), _run("Cost"), _box(0), _run("Time"), *more)
+    body = _p(_run("The invented lid is "), '<w:r><w:sym w:font="Symbol" w:char="F0B3"/></w:r>', _run(" 50 mm thick."), _box(1), _run("Cost"), _box(0), _run("Time"))
     doc_id = upload.ingest(io.BytesIO(_docx(body)), name, split_merged=False)[0]["id"]
-    with db.connect() as conn, conn:
-        conn.execute("DELETE FROM pages WHERE document_id=?", (doc_id,))
-        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES(?,1,?,?,0,0)", (doc_id, stored, len(stored)))
-        conn.execute("UPDATE documents SET status='ready', page_count=1, pages_done=1 WHERE id=?", (doc_id,))
-    chunker.chunk_document(doc_id, force=True)
-    with db.connect() as conn, conn:
-        conn.execute("UPDATE documents SET status='ready' WHERE id=?", (doc_id,))
+    _sql("DELETE FROM pages WHERE document_id=?", doc_id)
+    _sql("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES(?,1,?,?,0,0)", doc_id, stored, len(stored))
+    _sql("UPDATE documents SET status='ready', page_count=1, pages_done=1 WHERE id=?", doc_id)
+    if of_a_query:
+        query = f"q-{name}"
+        _sql("INSERT INTO technical_queries(id,subject,status,received_at,created_at,updated_at) VALUES(?,'Lid','received','d','d','d')", query)
+        _sql("INSERT INTO query_messages(id,query_id,provider,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,received_at,created_at) "
+             "VALUES(?,?,'x',?,'a','[]','[]','Lid','See attached','d','d')", "m-" + name, query, name)  # fmt: skip
+        _sql("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,created_at,document_id) VALUES(?,?,?,'x',1,'d',?)", "a-" + name, "m-" + name, name, doc_id)
     return doc_id
 
 
-def _state(doc_id: str) -> tuple[str, str]:
-    with db.connect() as conn:
-        return (conn.execute("SELECT text FROM pages WHERE document_id=?", (doc_id,)).fetchone()[0],
-                " ".join(r[0] for r in conn.execute("SELECT text FROM chunks WHERE document_id=? ORDER BY rowid", (doc_id,))))  # fmt: skip
+def _state(doc_id: str) -> tuple:
+    return _sql("SELECT p.text, p.char_count, d.status FROM pages p JOIN documents d ON d.id = p.document_id WHERE d.id=?", doc_id)[0]
 
 
 def _go(tool, tmp_path, capsys, step: str, *more: str) -> dict:
@@ -61,43 +67,68 @@ def _go(tool, tmp_path, capsys, step: str, *more: str) -> dict:
     return next(iter(json.loads(capsys.readouterr().out).values()))
 
 
-def test_the_signs_come_in_with_their_passages_and_go_out_again(tool, tmp_path, capsys):
+def test_the_signs_come_in_and_go_out_again(tool, tmp_path, capsys):
     doc_id = _paper(tmp_path, OLD)
     assert _go(tool, tmp_path, capsys, "apply") == {"papers": 1, "pages": 1} and _state(doc_id)[0] == OLD
     assert _go(tool, tmp_path, capsys, "apply", "--write")["papers"] == 1
-    page, passages = _state(doc_id)
-    assert page == NEW and "\u2612 Cost" in passages
+    assert _state(doc_id) == (NEW, len(NEW), "ready")
+    assert (tmp_path / "work.sqlite").stat().st_mode & 0o777 == 0o600
     assert _go(tool, tmp_path, capsys, "apply", "--write") == {"papers that read the same": 1}
     assert _go(tool, tmp_path, capsys, "undo", "--write")["papers"] == 1
-    page, passages = _state(doc_id)
-    assert page == OLD and "\u2612" not in passages
+    assert _state(doc_id) == (OLD, len(OLD), "ready")
+    assert _go(tool, tmp_path, capsys, "undo", "--write") == {"papers that hold their old text": 1}
 
 
-def test_a_paper_that_would_lose_words_is_left_alone(tool, tmp_path, capsys):
-    doc_id = _paper(tmp_path, OLD + " A line read from its picture.")
-    assert _go(tool, tmp_path, capsys, "apply", "--write") == {"papers whose new reading takes something away: left alone": 1}
-    assert _state(doc_id)[0].endswith("from its picture.")
+def test_only_the_papers_of_a_query_are_read_again(tool, tmp_path, capsys):
+    doc_id = _paper(tmp_path, OLD, of_a_query=False)
+    assert _go(tool, tmp_path, capsys, "apply", "--write") == {} and _state(doc_id)[0] == OLD
 
 
-def test_a_paper_that_cannot_be_cut_keeps_its_text_and_a_run_cut_short_goes_on(tool, tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize(("change", "said"), [
+    ("UPDATE pages SET text = text || ' A line read from its picture.' WHERE document_id=?", "papers whose new reading takes something away: left alone"),
+    ("INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,batch_no) VALUES(?,2,'x',1,0,0)", "papers whose new reading takes something away: left alone"),
+    ("UPDATE documents SET status='stopped' WHERE id=?", "papers not ready: left alone"),
+    ("UPDATE documents SET sha256='another' WHERE id=?", "papers whose file is another one: left alone"),
+    ("INSERT INTO query_evidence(id,query_id,document_id,exact_quote,quote_hash,supersession_state,created_at) VALUES('e','q-form.docx',?,'lid is 50 mm','h','current','2026-12-01')",
+     "papers of which a quote is kept: left alone"),
+])  # fmt: skip
+def test_a_paper_that_must_not_change_is_left_alone(tool, tmp_path, capsys, change, said):
     doc_id = _paper(tmp_path, OLD)
-    whole = chunker.chunk_document
+    _sql(change, doc_id)
+    before = _state(doc_id)
+    assert _go(tool, tmp_path, capsys, "apply", "--write") == {said: 1} and _state(doc_id) == before
 
-    def fails(exc):
-        def cut(*_a, **_k):
-            raise exc
 
-        return cut
+def test_the_way_back_never_writes_over_what_came_later(tool, tmp_path, capsys):
+    doc_id = _paper(tmp_path, OLD)
+    _go(tool, tmp_path, capsys, "apply", "--write")
+    _sql("UPDATE pages SET text='Read again by the server since.' WHERE document_id=?", doc_id)
+    assert _go(tool, tmp_path, capsys, "undo", "--write") == {"papers changed since: left alone": 1}
+    assert _state(doc_id)[0].startswith("Read again")
 
-    monkeypatch.setattr(chunker, "chunk_document", fails(ValueError("no")))
-    assert _go(tool, tmp_path, capsys, "apply", "--write") == {"papers that could not be cut again: old text stays": 1}
-    assert _state(doc_id)[0] == OLD
-    monkeypatch.setattr(chunker, "chunk_document", fails(KeyboardInterrupt()))
-    with pytest.raises(KeyboardInterrupt):
-        _go(tool, tmp_path, capsys, "apply", "--write")
-    monkeypatch.setattr(chunker, "chunk_document", whole)
+
+def test_a_second_better_reader_keeps_the_first_text(tool, tmp_path, capsys, monkeypatch):
+    from app import extract
+
+    doc_id = _paper(tmp_path, OLD)
+    _go(tool, tmp_path, capsys, "apply", "--write")
+    monkeypatch.setattr(extract, "_non_pdf_rows", lambda _path: ([(1, NEW + " \u2713 seen")], None))
     assert _go(tool, tmp_path, capsys, "apply", "--write")["papers"] == 1
-    assert _state(doc_id)[0] == NEW and "\u2612 Cost" in _state(doc_id)[1]
+    _go(tool, tmp_path, capsys, "undo", "--write")
+    assert _state(doc_id)[0] == OLD
+
+
+def test_a_live_database_is_cleared_first(tool, tmp_path, capsys, monkeypatch):
+    doc_id = _paper(tmp_path, OLD)
+    monkeypatch.setattr(live_guard, "is_live_shaped", lambda path: True)
+
+    def refuses(*_a, **_k):
+        raise RuntimeError("no room for a backup")
+
+    monkeypatch.setattr(live_guard, "prepare_live_write", refuses)
+    with pytest.raises(RuntimeError):
+        _go(tool, tmp_path, capsys, "apply", "--write")
+    assert _state(doc_id)[0] == OLD
 
 
 def test_the_file_with_the_text_never_lies_in_the_repository(tool):

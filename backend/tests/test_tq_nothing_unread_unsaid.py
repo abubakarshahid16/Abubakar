@@ -276,7 +276,112 @@ def test_a_paper_that_came_after_the_reply_on_record_is_said_and_not_given(store
         _pages(document, "Please confirm the lid.")
     monkeypatch.setattr(REC, "for_email", lambda item: {"state": REC.REPLIED, "replied_on": "2026-12-10", "source": "register"})
     _received(q, "2026-12-01", "2026-12-20")
-    assert "1 paper came after the reply on record of 2026-12-10 and was not given to the AI" in _told(q)
+    assert "1 paper came with a later e-mail, on or after the day of the reply on record (2026-12-10). It was not given to the AI" in _told(q)
     assert "Please confirm the lid." not in _material(q, answered=True)
     _received(q, "2026-12-01", "2026-12-09")
     assert "after the reply on record" not in _told(q)
+
+
+# ------------------------------------------------------------------ COMPANY's answer never comes in with the new readings (reviews of 28 Dec 2026)
+
+GE = '<w:r><w:sym w:font="Symbol" w:char="F0B3"/></w:r>'
+UP = '<w:vertAlign w:val="superscript"/>'
+BOX = "<w:r><w:pict><v:shape><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
+
+
+@pytest.mark.parametrize("answer", [
+    (_run("The invented lid shall be "), GE, _run(" 50 mm thick")),
+    (_run("The invented lid holds 10"), _run("6", UP), _run(" cycles")),
+    (_run("The invented lid is 40 mm"), _run("50 mm", "<w:strike/>"), _run(".")),
+])
+def test_a_text_box_after_companys_answer_with_signs_in_it_stays_out(store, answer):  # noqa: F811
+    from app import technical_query_company_words as W
+    from tests.test_tq_files_split import EVAL
+
+    paper = _docx(_p(_run(f"Code: {PRE}CFC-00908")), _p(_run("Please confirm which lid is needed?")), _p(_run(EVAL)), _p(*answer),
+                  _p(BOX.format(_p(_run("Agreed, use the purple lid.")))), _p(_run("Query Closed: Yes / No")))  # fmt: skip
+    q = _mail(f"{PRE}CFC-00908", {f"{PRE}CFC-00908.docx": paper})
+    (doc,) = _papers(q)
+    with db.connect() as conn:
+        path = conn.execute("SELECT stored_path FROM documents WHERE id=?", (doc,)).fetchone()[0]
+    from app import stored_paths
+
+    pages = docx_reader.read_structure(stored_paths.local(path)).pages
+    _pages(doc, *pages)
+    assert W.closed_parts(doc, pages) == {("picture", 1)}
+    with db.connect() as conn:
+        U.read_by_code(conn, q)
+    given = _material(q)
+    assert "which lid is needed" in given and "purple" not in given
+
+
+def test_companys_answer_beside_its_title_in_a_table_is_not_given():
+    from app import technical_query_company_words as W
+
+    head = f"Code: {PRE}CFC-00908\nPlease confirm which lid is needed?\n"
+    for row in ("| COMPANY Response | Agreed, use the purple lid. |", "| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| 4 | COMPANY Response: | Purple. |"):
+        pages = [head + row]
+        assert W.separate("x.docx", pages, f"{PRE}CFC-908") is None
+        assert "urple" not in (cut := W.before_the_boxes(pages)[0]) and "Accepted" not in cut and "which lid" in cut
+    for row in ("| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |"):
+        assert W.separate("x.docx", [head + row], f"{PRE}CFC-908") == [head + row], row
+
+
+def test_companys_answer_in_a_mail_is_still_taken_out_when_the_html_version_crosses_a_word_out():
+    from app.technical_query_company_words import mail
+
+    plain = "Dear all\nCOMPANY Response:\nAgreed, use the purple lid.\n\nThe gap is 50 40 mm\nRegards"
+    rich = "<p>Dear all</p><p>COMPANY Response:</p><p>Agreed, use the purple lid.</p><p>The gap is <s>50</s> 40 mm</p><p>Regards</p>"
+    body = _read(_part("multipart/alternative", "", _part("text/plain", plain), _part("text/html", rich))).body
+    assert "purple" not in mail(body) and "40 mm" in mail(body)
+
+
+def test_text_boxes_and_notes_say_signs_powers_and_crossed_out_words(tmp_path):
+    from app import docx_unread
+
+    path = tmp_path / "invented.docx"
+    path.write_bytes(_docx(_p(BOX.format(_p(_run("gap "), GE, _run(" 10"), _run("6", UP), _run(" or "), _run("50", "<w:strike/>"), _run("40 mm"))))))
+    (part,) = docx_unread.parts(path)
+    assert part.text == "gap \u2265 10^6 or [crossed out: 50] 40 mm"
+
+
+def test_a_part_after_words_with_a_sign_is_still_placed_on_its_page(tmp_path):
+    from types import SimpleNamespace
+
+    from app import part_reading
+    from app.aim_review import unread
+
+    pages = {1: "The first invented page.", 2: "The invented lid is \u2265 50 mm and holds 10^6 cycles", 3: "End"}
+    assert part_reading.page_of("The invented lid is  50 mm and holds 106 cycles", pages) == 2
+    assert unread._page_of("The invented lid is  50 mm and holds 106 cycles", SimpleNamespace(pages=pages), 1) == 2
+
+
+def test_a_power_in_several_runs_and_a_sign_tracked_as_deleted(tmp_path):
+    from app import datasheet_inputs as D
+
+    assert "10^12 " in _text(tmp_path, _p(_run("10"), _run("1", UP), _run("2", UP), _run(" cycles")))
+    assert "10^-6 " in _text(tmp_path, _p(_run("10"), _run("-", UP), _run("6", UP), _run(" bar")))
+    para = D.ET.fromstring(f"<w:p {NS}>{_run('gap ')}<w:del>{GE}</w:del><w:ins>{GE.replace('B3', 'A3')}</w:ins>{_run(' 5')}{_run('0', '<w:dstrike/>')}</w:p>")
+    assert " ".join(D._run_text(para).split()) == "gap \u2264 5 [crossed out: 0]"
+
+
+def test_words_straight_in_a_row_of_an_html_table_stay_and_many_powers_are_read_fast():
+    import time
+
+    assert "Total 50 mm" in gmail_client.visible("<table><tr>Total 50 mm<td>a</td></tr></table>")
+    start = time.monotonic()
+    assert "1^2" in gmail_client.visible("1<sup>2</sup> " * 40_000)
+    assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize(("days", "reply", "said"), [
+    (("2026-12-01", "2026-12-05"), "2026-12-05", True), (("2026-12-01", "2026-12-05"), None, True),
+    (("2026-12-01", "2026-12-05"), "2026-12-06", False), (("2026-12-01", "2026-12-01"), "2026-12-01", True),
+])  # fmt: skip
+def test_a_paper_that_may_have_come_after_the_reply_is_counted(store, days, reply, said):  # noqa: F811
+    q = _mail(f"{PRE}CFC-00908", {"a.pdf": _form("CFC-00908", "Please confirm the lid?")}, mid="m1")
+    _mail(f"RE: {PRE}CFC-00908", {"b.pdf": _form("CFC-00908", "Please confirm the blue lid?")}, mid="m2")
+    with db.connect() as conn:
+        for (message,), day, hour in zip(conn.execute("SELECT id FROM query_messages WHERE query_id=? ORDER BY rowid", (q,)).fetchall(), days, ("08", "15"), strict=True):
+            conn.execute("UPDATE query_messages SET received_at=? WHERE id=?", (f"{day}T{hour}:00:00Z", message))
+        assert bool(U.after(conn, q, reply)) is said

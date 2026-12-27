@@ -1,8 +1,8 @@
-"""Read the held Word papers again with the present reader, and bring in only what adds signs and takes nothing away.
+"""Read the Word papers of the held queries again with the present reader, and bring in only what adds signs and takes nothing away.
 
 WHY (28 Dec 2026). The Word reader did not see ticked boxes, signs of a symbol font, crossed-out words, powers, or rows inside a fill-in field
 (`app.docx_signs`). It does now, for a paper that comes in from now on; the app never reads a held paper again by itself. Counted on the
-backup of 27 Dec: 64 of 88 held Word papers change, 63 of them query forms whose 35 to 44 tick boxes nobody saw.
+backup of 27 Dec: 63 query forms in Word change; nobody saw which of their 35 to 44 tick boxes are ticked.
 
     python scripts/reread_word.py apply --db DB --out WORK.sqlite [--write]
     python scripts/reread_word.py undo  --db DB --out WORK.sqlite [--write]
@@ -10,10 +10,11 @@ backup of 27 Dec: 64 of 88 held Word papers change, 63 of them query forms whose
 Without --write it only counts, and the server may run. With --write the server must be STOPPED; a live database is cleared by
 `live_guard` first (backup and restore drill). No AI, no network.
 
-NOTHING THAT WAS READ IS LOST. A page is brought in only when every letter and number of the stored text still stands in the new one, in
-the same order, and the paper keeps its pages; every other paper is counted and left alone, and so is one a person or a review relies on.
-The old text is kept in WORK. The paper is cut into passages again and left at `indexing_keyword`: the server's worker rebuilds the word
-index and the vectors when it starts. UNDO puts the old text back the same way. A run cut short goes on where it was.
+ONLY THE STORED PAGES of a query's own papers change: that is what the writer reads. The passages for the search stay as they are, so
+nothing that points to one is touched, and the paper keeps its state. A page is brought in only when every letter and number of the
+stored text still stands in the new one, in the same order, and the paper keeps its pages. A paper of which a person, a query or a review
+keeps a quote is left alone, for that quote is checked word for word. The old text is kept in WORK, once and for all; UNDO puts it back,
+unless the page has changed since. Each paper changes whole or not at all.
 
 WORK holds document text: it stays on this machine, outside the repository. The output holds counts only.
 """
@@ -33,10 +34,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 HELD_STATES = ("ready", "indexing_keyword", "partially_searchable")
+#: `old` is the text before this script ever touched the page; `new` what it put there.
 SCHEMA = """CREATE TABLE IF NOT EXISTS pages (document_id TEXT NOT NULL, page_no INTEGER NOT NULL, file_sha TEXT NOT NULL, old TEXT NOT NULL,
-new TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (document_id, page_no));"""
-#: The state of a paper's pages in WORK: being changed (or a run was cut short there), brought in, put back.
-STARTED, IN, BACK = "started", "in", "back"
+new TEXT NOT NULL, PRIMARY KEY (document_id, page_no));"""
+#: Where a quote of a paper is kept.
+QUOTES = ("query_evidence", "review_findings")
 
 
 def _look(db: Path, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -56,20 +58,26 @@ def adds_only(old: str, new: str) -> bool:
     return all(c in rest for c in _letters(old))
 
 
-def _relied_on(db: Path, doc_id: str) -> bool:
-    return bool(_look(db, "SELECT 1 FROM standard_requirements r WHERE r.chunk_id IN (SELECT id FROM chunks WHERE document_id = ?) AND "
-                          "(r.confirmed_by IS NOT NULL OR EXISTS (SELECT 1 FROM review_findings f WHERE f.requirement_id = r.id)) LIMIT 1", (doc_id,)))  # fmt: skip
+def _quoted(db: Path, doc_id: str) -> bool:
+    held = {r[0] for r in _look(db, "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return any(_look(db, f"SELECT 1 FROM {table} WHERE document_id = ? LIMIT 1", (doc_id,)) for table in QUOTES if table in held) or (
+        "standard_requirements" in held and bool(_look(db, "SELECT 1 FROM standard_requirements WHERE standard_document_id = ? LIMIT 1", (doc_id,))))
+
+
+def _stored(db: Path, doc_id: str) -> dict[int, str]:
+    return {int(r["page_no"]): str(r["text"] or "") for r in _look(db, "SELECT page_no, text FROM pages WHERE document_id = ?", (doc_id,))}
+
+
+def _papers(db: Path) -> list[sqlite3.Row]:
+    return _look(db, "SELECT id, stored_path, sha256, status FROM documents WHERE lower(filename) LIKE '%.docx' AND id IN "
+                     "(SELECT document_id FROM query_attachments) ORDER BY id")  # fmt: skip
 
 
 def _changes(db: Path, work: sqlite3.Connection, counts: Counter):
-    """(paper, file, [(page, old, new)]) of each paper whose new reading only adds."""
+    """(paper, file, {page: (the text that stands, the new one)}) of each paper whose new reading only adds."""
     from app import extract, stored_paths
 
-    for doc in _look(db, "SELECT id, stored_path, sha256, status FROM documents WHERE lower(filename) LIKE '%.docx' ORDER BY id"):
-        cut_short = work.execute("SELECT page_no, old, new FROM pages WHERE document_id = ? AND state = ?", (doc["id"], STARTED)).fetchall()
-        if cut_short:
-            yield doc["id"], doc["sha256"], [tuple(r) for r in cut_short]
-            continue
+    for doc in _papers(db):
         if doc["status"] not in HELD_STATES:
             counts["papers not ready: left alone"] += 1
             continue
@@ -82,56 +90,45 @@ def _changes(db: Path, work: sqlite3.Connection, counts: Counter):
         except Exception as exc:  # noqa: BLE001 - said by its class; the paper stays as it is
             counts[f"papers that could not be read ({type(exc).__name__}): left alone"] += 1
             continue
-        old = {int(r["page_no"]): str(r["text"] or "") for r in _look(db, "SELECT page_no, text FROM pages WHERE document_id = ?", (doc["id"],))}
+        old = _stored(db, doc["id"])
         if old == new:
             counts["papers that read the same"] += 1
         elif old.keys() != new.keys() or not all(adds_only(old[n], new[n]) for n in old):
             counts["papers whose new reading takes something away: left alone"] += 1
-        elif _relied_on(db, doc["id"]):
-            counts["papers whose requirements a person or a review relies on: left alone"] += 1
+        elif _quoted(db, doc["id"]):
+            counts["papers of which a quote is kept: left alone"] += 1
         else:
-            yield doc["id"], doc["sha256"], [(n, old[n], new[n]) for n in sorted(old) if old[n] != new[n]]
+            yield doc["id"], doc["sha256"], {n: (old[n], new[n]) for n in sorted(old) if old[n] != new[n]}
 
 
 def _held(db: Path, work: sqlite3.Connection, counts: Counter):
-    """(paper, file, [(page, the text that stands, the old one)]) of each paper that was brought in and has not changed since."""
+    """(paper, file, {page: (the text that stands, the old one)}) of each paper that was brought in and has not changed since."""
     papers: dict[str, list[sqlite3.Row]] = {}
-    for r in work.execute("SELECT * FROM pages WHERE state IN (?, ?) ORDER BY document_id, page_no", (IN, STARTED)):
+    for r in work.execute("SELECT * FROM pages ORDER BY document_id, page_no"):
         papers.setdefault(r["document_id"], []).append(r)
     for doc_id, rows in papers.items():
-        doc = _look(db, "SELECT sha256 FROM documents WHERE id = ?", (doc_id,))
-        now = {int(r["page_no"]): str(r["text"] or "") for r in _look(db, "SELECT page_no, text FROM pages WHERE document_id = ?", (doc_id,))}
-        if not doc or doc[0]["sha256"] != rows[0]["file_sha"] or any(now.get(r["page_no"]) not in (r["new"], r["old"]) for r in rows):
+        doc, now = _look(db, "SELECT sha256 FROM documents WHERE id = ?", (doc_id,)), _stored(db, doc_id)
+        if doc and all(now.get(r["page_no"]) == r["old"] for r in rows):
+            counts["papers that hold their old text"] += 1
+        elif not doc or doc[0]["sha256"] != rows[0]["file_sha"] or any(now.get(r["page_no"]) != r["new"] for r in rows):
             counts["papers changed since: left alone"] += 1
-            continue
-        yield doc_id, doc[0]["sha256"], [(r["page_no"], r["old"], r["new"]) for r in rows]
+        elif _quoted(db, doc_id):
+            counts["papers of which a quote is kept: left alone"] += 1
+        else:
+            yield doc_id, rows[0]["file_sha"], {r["page_no"]: (r["new"], r["old"]) for r in rows}
 
 
-def _one_paper(work: sqlite3.Connection, doc_id: str, sha: str, pages: list[tuple[int, str, str]], back: bool) -> bool:
-    from app import chunker
+def _one_paper(work: sqlite3.Connection, doc_id: str, sha: str, pages: dict[int, tuple[str, str]], back: bool) -> None:
     from app.db import connect
 
-    def put(which: int) -> None:
-        conn = connect()
-        with conn:
-            conn.executemany("UPDATE pages SET text = ?, char_count = ? WHERE document_id = ? AND page_no = ?", [(p[which], len(p[which].strip()), doc_id, p[0]) for p in pages])
-
-    def mark(state: str) -> None:
-        with work:
-            work.executemany("INSERT OR REPLACE INTO pages VALUES (?,?,?,?,?,?)", [(doc_id, n, sha, old, new, state) for n, old, new in pages])
-
-    wanted, before = (1, 2) if back else (2, 1)
-    mark(STARTED)  # the old text is safe before the first page is replaced
-    put(wanted)
-    try:
-        chunker.chunk_document(doc_id, force=True)
-    except Exception as exc:  # noqa: BLE001 - one paper never leaves the rest undone; its text goes back
-        put(before)
-        mark(IN if back else BACK)
-        print(f"one paper could not be cut again: {type(exc).__name__}", file=sys.stderr)
-        return False
-    mark(BACK if back else IN)
-    return True
+    if not back:
+        with work:  # safe before the first page is replaced; the first old text of a page is never written over
+            work.executemany("INSERT INTO pages VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET old = CASE WHEN excluded.old = new THEN old ELSE excluded.old END, "
+                             "new = excluded.new, file_sha = excluded.file_sha", [(doc_id, n, sha, was, now) for n, (was, now) in pages.items()])  # fmt: skip
+    conn = connect()
+    with conn:
+        conn.executemany("UPDATE pages SET text = ?, char_count = ? WHERE document_id = ? AND page_no = ? AND text = ?",
+                         [(now, len(now.strip()), doc_id, n, was) for n, (was, now) in pages.items()])  # fmt: skip
 
 
 def bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
@@ -148,9 +145,8 @@ def bring(db: Path, work: sqlite3.Connection, back: bool, write: bool) -> dict:
         store.init_db(db)
     counts: Counter[str] = Counter()
     for doc_id, sha, pages in (_held if back else _changes)(db, work, counts):
-        if write and not _one_paper(work, doc_id, sha, pages, back):
-            counts["papers that could not be cut again: old text stays"] += 1
-            continue
+        if write:
+            _one_paper(work, doc_id, sha, pages, back)
         counts["papers"] += 1
         counts["pages"] += len(pages)
     return {("put back" if back else "brought in") if write else "would change": dict(counts)}

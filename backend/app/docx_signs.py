@@ -36,7 +36,9 @@ _WINGDINGS = {
     0xE2: "\u2193", 0xE8: "\u2794", 0xF0: "\u21e8", 0xFB: "\u2717", 0xFC: "\u2713", 0xFD: TICKED, 0xFE: "\u2611",
 }  # fmt: skip
 _TABLES = {"symbol": _SYMBOL, "wingdings": _WINGDINGS}
-_POWER = re.compile(r"[-+\u2212\u2013]?\d+(?:[.,]\d+)?")
+_POWER = re.compile(r"[-+\u2212\u2013]?\d*(?:[.,]\d+)?")
+#: A power Word keeps in several runs goes on.
+_IN_POWER = re.compile(r"\^[-+\u2212\u2013]?[\d.,]*$")
 
 
 def _on(props: ET.Element | None, name: str) -> bool:
@@ -95,7 +97,8 @@ def raised(run: ET.Element, text: str, before: str) -> str:
 
 def power(text: str, before: str) -> str:
     """The raised `text` as it stands after `before`."""
-    if not _POWER.fullmatch(text.strip()) or not re.search(r"[\d)\]]$", before):
+    said = text.strip()
+    if not said or not _POWER.fullmatch(said) or _IN_POWER.search(before[-12:]) or not (before[-1:].isdigit() or before[-1:] in (")", "]")):
         return text
     return "^" + text.strip() + (" " if text[-1:].isspace() else "")
 
@@ -104,6 +107,21 @@ def crossed_out(text: str) -> str:
     """Crossed-out words, said to be so: they no longer count, and an engineer may still want to know them."""
     inner = " ".join(text.split())
     return f" {STRUCK}{inner}] " if inner else text
+
+
+def piece(run: ET.Element, node: ET.Element, before: str) -> str:
+    """What one node of a run says, as it stands after `before`; "" for a node that holds no letters or signs."""
+    if node.tag == _W + "t":
+        said = letters(run, node.text or "")
+        return crossed_out(said) if said and struck(run) else raised(run, said, before)
+    if node.tag == _W + "sym":
+        return sign(node)
+    return tick_box(node) if node.tag == _W + "fldChar" else ""
+
+
+def squash(text: str) -> str:
+    """The letters and numbers alone, without the notes above: the same place of a file, whichever reader read it."""
+    return "".join(c for c in text.replace(STRUCK, "").replace(UNKNOWN, "").casefold() if c.isalnum())
 
 
 def in_wrappers(parent: ET.Element, tag: str):

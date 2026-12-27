@@ -266,9 +266,17 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
-    if not plain.strip() or docx_signs.STRUCK in rich or not _holds(plain, rich):
-        return rich or plain
-    return plain
+    if plain.strip() and (_holds(plain, rich) and docx_signs.STRUCK not in rich or _hides(plain, rich)):
+        return plain
+    return rich or plain
+
+
+def _hides(plain: str, rich: str) -> bool:
+    """COMPANY's own answer, pasted into the mail, can be told from the rest in the plain version and not in the other one: then the plain
+    one is read, for that answer never reaches the AI that writes."""
+    from .technical_query_company_words import mail
+
+    return mail(plain) != plain and mail(rich) == rich
 
 
 _VOID = {"br", "hr", "img", "input", "meta", "link", "col", "area", "base", "wbr", "source", "embed", "param", "track"}
@@ -324,7 +332,7 @@ def _said(node: list[Any]) -> str:
     if tag in _UNSEEN:
         return ""
     if tag == "tr":
-        return "\n" + _row([_tidy(_said(c)) for c in children if isinstance(c, list)]) + "\n"
+        return "\n" + _row([_tidy(c if isinstance(c, str) else _said(c)) for c in children if not isinstance(c, str) or c.strip()]) + "\n"
     text = ""
     for child in children:
         if isinstance(child, str):

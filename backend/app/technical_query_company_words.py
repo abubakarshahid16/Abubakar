@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from itertools import pairwise
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -60,13 +61,23 @@ def names_box(line: str) -> bool:
     return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
 
 
+def _beside(line: str) -> bool:
+    """A row of a Word table with a COMPANY box's title in one cell and words in the next: "| COMPANY Response | Agreed |"."""
+    from . import correspondence as C
+    from . import tq_form_boxes as T
+
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    return any(names_box(title) and said and not (C._PLACEHOLDER.match(said) or T.is_prompt(said) or T.is_foot(said) or _SAID_EMPTY.match(said) or T.label_kind(said) or C._only_print([said]))
+               for title, said in pairwise(cells))
+
+
 def _titles(pages: list[str]) -> list[list[int]]:
     """The lines of each page that are the title of an answer box: COMPANY's evaluation and resolution where the form prints them, else any reply title."""
     from . import correspondence as C
     from . import tq_form_boxes as T
 
     lines = [[line.strip() for line in page.splitlines()] for page in pages]
-    kinds = [[T.label_kind(line) or T.label_kind(line.partition(":")[0]) or (T.REPLY if C._heading(line)[0] is not None else None) for line in page] for page in lines]
+    kinds = [[T.label_kind(line) or T.label_kind(line.partition(":")[0]) or (T.REPLY if C._heading(line)[0] is not None else T.RESOLUTION if _beside(line) else None) for line in page] for page in lines]
     own = any(k in (T.EVALUATION, T.RESOLUTION) for page in kinds for k in page)
     return [[n for n, k in enumerate(page) if k and (not own or k != T.REPLY or "company" in said[n].casefold())] for page, said in zip(kinds, lines, strict=True)]
 
@@ -154,7 +165,7 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
         bare = F.named_bare(filename)
         if not (printed or titled or bare) and not _open_titles(these):
             continue  # an enclosure with a numbered clause ("5.1 COMPANY Instructions")
-        clean = _once(these)
+        clean = None if any(_beside(line) for page in these for line in page.splitlines()) else _once(these)
         if clean is None or (clean != these and (other or not (printed or titled or bare))):
             return None  # named with this query's number, and printing another, or with only a bare "Response" to go by: its form, or an enclosure of it
         for n, page in zip(at, clean, strict=True):
@@ -346,9 +357,7 @@ def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | N
     from . import correspondence as C
     from . import docx_unread, stored_paths
     from .db import connect
-
-    def squash(text: str) -> str:  # without what only one of the two readings of the file shows: boxes, powers, the note on crossed-out words
-        return " ".join(re.sub(r"\[crossed out: |[\]^\u2610-\u2612]", " ", text).split()).casefold()
+    from .docx_signs import squash
 
     said = squash(C.own_reply(pages)[0])
     titles = {squash(page.splitlines()[n]) for page, found in zip(pages, _titles(pages), strict=True) for n in found}

@@ -386,16 +386,14 @@ def _run_text(elem: ET.Element) -> str:
     """A paragraph's text: w:t runs, w:tab as a cell break, w:br as a space."""
     parts: list[str] = []
     run = elem
+    gone = {id(node) for deleted in elem.iter(_W + "del") for node in deleted.iter()}  # a sign tracked as deleted is not on the paper
     for node in elem.iter():
+        if id(node) in gone:
+            continue
         if node.tag == _W + "r":
             run = node
-        elif node.tag == _W + "t" and node.text:
-            said = docx_signs.letters(run, node.text)
-            parts.append(docx_signs.crossed_out(said) if docx_signs.struck(run) else docx_signs.raised(run, said, "".join(parts[-2:])))
-        elif node.tag == _W + "sym":
-            parts.append(docx_signs.sign(node))
-        elif node.tag == _W + "fldChar":
-            parts.append(docx_signs.tick_box(node))
+        elif said := docx_signs.piece(run, node, "".join(parts[-3:])):
+            parts.append(said)
         elif node.tag == _W + "tab":
             parts.append("\t")
         elif node.tag in (_W + "br", _W + "cr") and node.get(_W + "type") != "page":

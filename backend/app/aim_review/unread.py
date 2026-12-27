@@ -20,6 +20,8 @@ import contextlib
 import logging
 import re
 
+from .. import docx_signs
+
 log = logging.getLogger(__name__)
 
 #: A page with fewer characters than this has no text for a reader to use (a bare page number is not a page read).
@@ -272,11 +274,10 @@ def _read_pictures(conn, path) -> dict[int, str]:
 
 def _page_of(before: str, paper, start: int) -> int | None:
     """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
-    key = " ".join(str(before or "").split())[:80]
-    if len(key) < 12 or paper is None:
+    if len(" ".join(str(before or "").split())) < 12 or paper is None or not (key := docx_signs.squash(str(before))[:80]):
         return None
     for n in sorted(paper.pages):
-        if n >= start and key in " ".join(str(paper.pages[n] or "").split()):
+        if n >= start and key in docx_signs.squash(str(paper.pages[n] or "")):
             return n
     return None
 

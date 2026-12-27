@@ -100,13 +100,13 @@ def sketch_line(n: int) -> str:
 
 
 def after(conn, query_id: str, day: str | None) -> int:
-    """How many of the query's papers came first with an e-mail of a later day than `day` (the reply on record)."""
-    if not day:
-        return 0
+    """How many of the query's papers came first with a later e-mail than the first one, on the day of the reply on record or after it (any
+    day when that reply has no date)."""
     return len(conn.execute(
         "SELECT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE m.query_id = ? AND m.is_inbound = 1 "
-        "AND a.document_id IS NOT NULL AND a.split_at IS NULL GROUP BY a.document_id HAVING MIN(SUBSTR(m.received_at, 1, 10)) > ?",
-        (query_id, day)).fetchall())  # fmt: skip
+        "AND a.document_id IS NOT NULL AND a.split_at IS NULL GROUP BY a.document_id HAVING MIN(SUBSTR(m.received_at, 1, 10)) >= ? "
+        "AND MIN(m.received_at) > (SELECT MIN(received_at) FROM query_messages WHERE query_id = ? AND is_inbound = 1)",
+        (query_id, day or "", query_id)).fetchall())  # fmt: skip
 
 
 def lines(conn, item: dict) -> list[str]:
@@ -131,7 +131,9 @@ def lines(conn, item: dict) -> list[str]:
     if left := M.mail_left_out(conn, query_id, M.SESSION_ROOM[1]):
         out.append(f"The e-mails are longer than the AI is given: the newest are given first, {left} characters of the others were left out.")
     known = technical_query_records.for_email(item) or {}
-    if known.get("state") == technical_query_records.REPLIED and (n := after(conn, query_id, known.get("replied_on"))):
-        out.append(f"{n} paper{'s' if n > 1 else ''} came after the reply on record of {known['replied_on']} and {'were' if n > 1 else 'was'} not given to the AI, "
+    day = known.get("replied_on")
+    if known.get("state") == technical_query_records.REPLIED and (n := after(conn, query_id, day)):
+        when = f", on or after the day of the reply on record ({day})" if day else ", and the reply on record has no date"
+        out.append(f"{n} paper{'s' if n > 1 else ''} came with a later e-mail{when}. {'They were' if n > 1 else 'It was'} not given to the AI, "
                    "because a later paper may hold that reply. Look whether the contractor sent a new or changed form.")  # fmt: skip
     return out

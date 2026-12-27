@@ -362,7 +362,7 @@ def _collect(el: ET.Element, para: _Para, parts: list[str], dels: list[str], in_
             if said and docx_signs.struck(child):
                 parts.append(docx_signs.crossed_out(said))
             elif said:
-                parts.append(docx_signs.raised(child, said, "".join(parts[-2:])))
+                parts.append(docx_signs.raised(child, said, "".join(parts[-3:])))
         elif tag in (_W + "hyperlink", _W + "smartTag", _W + "fldSimple", _W + "customXml",
                      _W + "sdt", _W + "sdtContent", _W + "bdo", _W + "dir"):
             _collect(child, para, parts, dels, in_del)
