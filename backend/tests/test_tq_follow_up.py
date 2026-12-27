@@ -354,8 +354,11 @@ def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypat
 
 
 IDLE = ["Thank you, noted.", "Kindly expedite your response.", "Dear Sir,\n\nGentle reminder, we are still awaiting your reply to TQ-0012.\n\nBest regards,\nA Person\nVendor Works Ltd",
-        "Can you please advise the status?", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?"]  # fmt: skip
+        "Can you please advise the status?", "Dear Mr Person,\nThanks and regards\n\nA Person\nLead Engineer\nTel: +00 123 456 789\na@vendor.example", "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which pipe?"]  # fmt: skip
 NEW = ["Correction: the lid is 80 mm, not 50 mm.", "We withdraw item 2.", "Thank you, noted. We use the 6 inch pipe.", "Please do not reply.", "Is it the same?", "\u0627\u0644\u063a\u0637\u0627\u0621 \u0664\u0660",
+       "Dear Sir,\n\nThank you.\nThe lid is 80 mm, not 50 mm.", "Thank you.\nWe withdraw item 2.", "Good morning, we do not accept the 6 inch pipe", "Which",
+       "Reminder.\n\nhttps://files.example/rev-b.pdf", "Noted.\n\nLid 80 mm; bolt M20; gasket graphite", "OK, we can do the same", "Which pipe?\n\nThank you.",
+       "Thank you.\n\nOn Mon, 1 Dec 2026 at 08:00, A Person wrote:\n> Which valve?", "Regards,\nThe lid is green", "Regards,\n80 mm", "From: us\nlid 80", "Thank you.\nDate: 5 January 2027",
        "Is this \u00fcber?", "Reminder.\n\nThe pump has changed.", ""]  # fmt: skip
 
 
@@ -411,3 +414,11 @@ def test_the_writer_is_told_that_the_newest_mail_counts(replied):
     with connect() as conn:
         given = M.material(conn, replied, set())[0]
     assert M.NEWEST_COUNTS in given and "80 mm, not 50 mm" in given
+
+
+def test_a_thank_you_during_the_writing_leaves_no_warning(replied):
+    read = tq.get(replied, *VISIBLE)
+    for n, body, warned in ((2, "Thank you, noted.", False), (3, "The lid is 80 mm.", True)):
+        _come(n, body)
+        with connect() as conn:
+            assert (F.KEPT in F.with_note(conn, read, [])) is warned

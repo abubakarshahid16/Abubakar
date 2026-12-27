@@ -38,14 +38,13 @@ def with_note(conn, read: dict[str, Any], unresolved: list[str]) -> list[str]:
     """`read`: the query as it was when the reply was begun."""
     known = {str(m.get("id")) for m in read.get("messages") or []}
     now = conn.execute("SELECT id FROM query_messages WHERE query_id=? AND is_inbound=1 AND provider<>'library'", (read["id"],)).fetchall()
-    return [KEPT, *unresolved] if any(str(r[0]) not in known for r in now) else unresolved
+    return [KEPT, *unresolved] if any(str(r[0]) not in known and not adds_nothing(conn, r[0]) for r in now) else unresolved
 
 
 def adds_nothing(conn, message_id: str) -> bool:
     """True for a thank-you or a reminder: no new words (`technical_query_mail.adds_nothing`), no file, no picture but an icon or a signature. Each
     of them had a whole new reply written (28 Dec 2026)."""
     from .technical_query_mail import adds_nothing as no_new_words
-    from .technical_query_mail import boilerplate
     from .technical_query_unread import ICON
 
     m = conn.execute("SELECT rowid AS at, * FROM query_messages WHERE id=?", (message_id,)).fetchone()
@@ -55,7 +54,7 @@ def adds_nothing(conn, message_id: str) -> bool:
             (message_id, ICON, m["query_id"])).fetchone():  # fmt: skip
         return False
     before = [(r[0], r[1]) for r in conn.execute("SELECT subject, body FROM query_messages WHERE query_id=? AND rowid<? ORDER BY rowid", (m["query_id"], m["at"]))]
-    return bool(before) and no_new_words(m["subject"], m["body"], before, boilerplate(m["mailbox_id"]))
+    return bool(before) and no_new_words(m["subject"], m["body"], before)
 
 
 def came_after(conn, query_id: str, at: str | None) -> bool:
