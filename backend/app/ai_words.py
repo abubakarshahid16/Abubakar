@@ -50,7 +50,7 @@ _THIS_COMPUTER = (
 _KIND = r"(?:large|AI|language|model|assistant|system)"
 _MADE = r"(?:made|built|developed|created|trained)"
 #: Here the thought is over: nothing after it depends on the words that go.
-_ENDS = r"(?=\s*(?:[.,;:!?)]|$)| and\b| or\b)"
+_ENDS = r"(?=\s*(?:\.(?!\d)|[,;:!?)]|$)| and\b| or\b)"
 
 #: In order: the long ways of naming it first.
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
@@ -60,13 +60,12 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         # Chat about itself: "I'm built on Claude, a model made by Anthropic" became "built on the AI, a model made by The AI service" (live,
         # 27 Dec 2026). The maker is left out only where the sentence stands without it; everywhere else the verb stays, with "an outside company".
         (
-            rf", (?:which is )?(?:(?:a|an|the)(?: {_KIND}){{1,4}} )?{_MADE} by Anthropic{_ENDS}",
+            rf", (?:which is )?(?:a|an|the)(?: {_KIND}){{1,4}} {_MADE} by Anthropic(?=\s*(?:\.(?!\d)|[,;:!?)]|$))",
             "",
         ),
-        (rf"(\b(?:a|an|the)(?: {_KIND}){{0,3}} (?:model|assistant|system)) {_MADE} by Anthropic{_ENDS}", r"\1"),
         (rf"\b({_MADE}) by Anthropic\b", r"\1 by an outside company"),
         (
-            rf"\b(I(?:['\u2019]m| am)) Claude(?: {_MODEL})?(?=\s*(?:[.!?]|$)|, (?:a|an|the|your)(?: \w+)? (?:AI|assistant)\b)",
+            rf"(?<!that )(?<!whether )(?<!if )\b(I(?:['\u2019]m| am)) Claude(?: {_MODEL})?(?=\s*(?:\.(?!\d)|[!?]|$)|, (?:a|an|the|your)(?: \w+)? (?:AI|assistant)\b)",
             rf"\1 {brand.APP_NAME}",
         ),
         (

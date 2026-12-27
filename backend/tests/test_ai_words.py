@@ -266,7 +266,7 @@ def test_a_long_text_is_quick():
     ("I am Sanad, powered by Anthropic's Claude.", "I am Sanad, powered by an AI model."),
     ("I'm based on Claude Opus 5.6, an AI model developed by Anthropic, and I read your papers.", "I'm based on an AI model, and I read your papers."),
     ("I'm Claude, an AI assistant made by Anthropic.", "I'm Sanad."),
-    ("I run on Claude, made by Anthropic, and I read.", "I run on an AI model, and I read."),
+    ("I run on Claude, made by Anthropic, and I read.", "I run on an AI model, made by an outside company, and I read."),
     ("I'm built on Anthropic's Claude.", "I'm built on an AI model."),
     # no verb is lost, and nothing that says "not"
     ("I was made by Anthropic.", "I was made by an outside company."),
@@ -279,7 +279,15 @@ def test_a_long_text_is_quick():
     ("The check was run on Claude through the Claude app.", "The check was run on the AI."),
     ("I am Claude, the site engineer.", "I am the AI, the site engineer."),
     ("I am Claude Dupont.", "I am Claude Dupont."),
-    ("I'm an AI assistant made by Anthropic.", "I'm an AI assistant."),
+    ("I'm an AI assistant made by Anthropic.", "I'm an AI assistant made by an outside company."),
+    ("No, I'm not an AI assistant made by Anthropic.", "No, I'm not an AI assistant made by an outside company."),
+    ("I am not a system built by Anthropic, I am Sanad.", "I am not a system built by an outside company, I am Sanad."),
+    ("The check was run on Claude Opus 5.6 with two readers.", "The check was run on the AI with two readers."),
+    ("I'm powered by Claude Opus 5.6 from Anthropic.", "I'm powered by the AI from The AI service."),
+    ("I am Sanad, a system made by Anthropic and used by KJO.", "I am Sanad, a system made by an outside company and used by KJO."),
+    ("I'm built on Claude and checked by engineers.", "I'm built on an AI model and checked by engineers."),
+    ("I can neither confirm nor deny that I'm Claude.", "I can neither confirm nor deny that I'm the AI."),
+    ("It is, as said, made by Anthropic.", "It is, as said, made by an outside company."),
 ])  # fmt: skip
 def test_the_assistant_speaks_of_itself_in_plain_words(said, shown):
     """Live, 27 Dec 2026: "I'm built on the AI, a model made by The AI service." """
