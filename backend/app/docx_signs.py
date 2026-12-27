@@ -120,7 +120,7 @@ def piece(run: ET.Element, node: ET.Element, before: str) -> str:
 
 
 #: What can mark a choice: a ticked or filled box, a sign nobody knows, words crossed out.
-MARK = re.compile(r"[\u2611-\u2613\u2713-\u2718\u25a0\u25aa\u25c6\u25cf]|" + re.escape(UNKNOWN) + "|" + re.escape(STRUCK))
+MARK = re.compile(r"[\u2611-\u2613\u2713-\u2718\u25a0\u25aa\u25c6\u25cf\u221a\u2756]|[\u00d7\u2022\u2190-\u2194\u2794\u27a2\u21e8](?=\s*[^\W\d_]{3})|" + re.escape(UNKNOWN) + "|" + re.escape(STRUCK))
 
 
 def unmarked(text: str) -> str:

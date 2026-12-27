@@ -232,9 +232,8 @@ def _unmarked(pages: list[str]) -> list[str]:
     def ours(text: str) -> bool:
         return 0 < len(text.split()) <= 8 and "?" not in text and bool(_MAY_BE_OURS.search(text))
 
-    out, inside = [], False
-    for page in pages:
-        lines = page.splitlines()
+    paged, inside, choices, told = [page.splitlines() for page in pages], False, [], False
+    for lines in paged:
         for n, line in enumerate(lines):
             parts = [bare(cell) for cell in line.split("|")]
             for part in (p for whole in parts for p in (whole, whole.partition(":")[0].strip()) if p):
@@ -244,10 +243,14 @@ def _unmarked(pages: list[str]) -> list[str]:
                     inside = True
                     break
             verdict = _VERDICT.search(line) and (STRUCK not in line or len(line.split()) <= 12)  # crossed-out words of a sentence are no choice
-            if MARK.search(line) and (inside or verdict):
-                lines[n] = " | ".join(parts).strip()
-        out.append("\n".join(lines) if lines != page.splitlines() else page)
-    return out
+            if (inside or verdict) and (MARK.search(line) or "\u2610" in line):
+                choices.append((lines, n, " | ".join(parts).strip()))
+                told = told or bool(MARK.search(line))
+    if not told:
+        return pages  # boxes nobody ticked tell nothing
+    for lines, n, plain in choices:  # the empty boxes go too: the one line without a box would be the choice
+        lines[n] = plain
+    return ["\n".join(lines) if lines != page.splitlines() else page for lines, page in zip(paged, pages, strict=True)]
 
 
 def separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
