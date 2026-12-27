@@ -4,7 +4,7 @@
  */
 import { lazy, Suspense } from "react";
 import { PageSwitch } from "../components/kit/KitManager";
-import { asksLate, asksLetters, LETTERS } from "../routing";
+import { asksLate, asksLetters, letterAsked, LETTERS } from "../routing";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 
 const LettersList = lazy(() => import("../components/letters/LettersList").then((m) => ({ default: m.LettersList })));
@@ -17,7 +17,7 @@ export function QuestionsAndLetters({ queryId, search, isAdmin, onShow, onSearch
     <>
       {queryId && queryId !== "gmail-return" ? null : <PageSwitch label="Questions or letters" choices={[
         { name: "TQs and CFCs", chosen: !letters, onChoose: () => { if (letters) onSearch(""); } }, { name: "Letters", chosen: letters, onChoose: () => { if (!letters) onSearch(LETTERS); } }]} />}
-      {letters ? <Suspense fallback={<p role="status">Reading the letters.</p>}><LettersList start={asksLate(search) ? "late" : "open"} /></Suspense>
+      {letters ? <Suspense fallback={<p role="status">Reading the letters.</p>}><LettersList key={letterAsked(search) ?? ""} start={asksLate(search) ? "late" : "open"} asked={letterAsked(search)} /></Suspense>
         : <TechnicalQueriesView queryId={queryId} isAdmin={isAdmin} onShow={onShow} />}
     </>
   );

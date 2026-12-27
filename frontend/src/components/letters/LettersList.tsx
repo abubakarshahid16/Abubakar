@@ -20,8 +20,15 @@ import { byUrgency, calmTitle, daysLate, dueDay, FILTERS, finds, initials, KINDS
 
 const STEP = 25;
 
+/** The list a letter stands in, and how long it must be to show it. */
+function homeOf(data: Letters, letter: string): { list: LetterFilter; shown: number } | null {
+  const x = data.rows.find((r) => r.letter === letter);
+  if (!x) return null;
+  const list = (["open", "confirm", "written", "done", "ours"] as const).find((f) => shows(f, x)) ?? "all";
+  return { list, shown: Math.max(STEP, data.rows.filter((r) => shows(list, r)).sort(byUrgency).findIndex((r) => r.letter === letter) + 1) };
+}
 /** `start`: the list that is chosen when the page opens; a press on the Dashboard's late letters opens those. */
-export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
+export function LettersList({ start = "open", asked = null }: { start?: LetterFilter; /** The letter a press elsewhere asked for: it opens in its own list. */ asked?: string | null } = {}) {
   const [data, setData] = useState<Letters | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<LetterFilter>(start);
@@ -35,6 +42,13 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const take = useCallback((r: Result<Letters>) => { if (r.ok) { setData(r.data); setError(null); } else setError(r.error.message); }, []);
   useEffect(() => { void lettersApi.list().then(take); }, [take]);
   const held = data !== null;
+  // "Open letter L-00012" on the Dashboard opens that letter, not the top of the list; one that is not here is looked for by its number
+  useEffect(() => {
+    if (!asked || !data) return;
+    const to = homeOf(data, asked);
+    setFilter(to?.list ?? "all"); if (to) { setShown(to.shown); setOpen(asked); } else setWords(asked);
+    listRef.current?.scrollIntoView?.({ block: "start" });
+  }, [held, asked]); // once, when the letters have come: a later reading leaves the reader where they are
   // who pressed "47 letters" on the Dashboard wants to see those, not the top of the page
   useEffect(() => { if (held && start === "late") listRef.current?.scrollIntoView?.({ block: "start" }); }, [held, start]);
 
@@ -46,8 +60,8 @@ export function LettersList({ start = "open" }: { start?: LetterFilter } = {}) {
   const go = (to: LetterFilter, of: LetterKind | null = null) => { setFilter(to); setKind(of); setWords(""); setShown(STEP); setOpen(null); };
   const goToList = (to: LetterFilter, of: LetterKind | null = null) => { go(to, of); listRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); };
   const openOne = (letter: string) => { // its own list, long enough to show it
-    const x = data.rows.find((r) => r.letter === letter), to = x ? (["open", "confirm", "written", "done", "ours"] as const).find((f) => shows(f, x)) ?? "all" : "open";
-    goToList(to); setShown(Math.max(STEP, data.rows.filter((r) => shows(to, r)).sort(byUrgency).findIndex((r) => r.letter === letter) + 1)); setOpen(letter);
+    const to = homeOf(data, letter);
+    goToList(to?.list ?? "open"); setShown(to?.shown ?? STEP); setOpen(letter);
   };
   const close = (letter: string) => { // the keyboard goes back to the row it came from
     flushSync(() => setOpen(null)); // a wide letter hides the list: only a row that is shown can take the keyboard

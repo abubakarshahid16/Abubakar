@@ -11,7 +11,7 @@ import { Button, Fold, Notice, Small } from "../kit/Kit";
 import { About, AboutOne, Decisions, Questions, type Decision, type Question } from "../kit/KitManager";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
-import { actOn, Why } from "./cardActs";
+import { actOn, matterOf, Why } from "./cardActs";
 import type { Target } from "./needsYou";
 import { longDay } from "./workTargets";
 
@@ -84,7 +84,7 @@ export function ReadingAsk({ reading: { today: t, lost, start }, again, againWor
     : <>{t?.trouble ? <Notice tone="problem" title="The newest reading did not work">{t.trouble}</Notice> : null}{ask(again ? againWords : question)}</>;
 }
 
-/** A point of a reading: the questions it rests on, the reading's own card, and what the page draws of it. */
+/** A point of a reading: the questions and the letters it is about, the reading's own card, and what the page draws of it. */
 export interface Point { ids: string[]; card: TodayCard; shown: Decision; /** Whose words it is and when it was read. */ by?: string }
 /** One order out of two readings: a later point that rests on a question of an earlier one is a part of that matter, whole, never a second decision beside it. What KJO has answered already stays in view. */
 export function oneOrder(points: Point[]): Decision[] {
@@ -106,16 +106,24 @@ export function kjoQuestions(day: Point[], { points: money, rights = [], late = 
   const paid = money.map((p) => ({ ...p, side: p.card.side ?? (p.card.tone === "risk" ? "lose" : null) })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
   const first = lead.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? lead.find((p) => p.card.proven !== false);
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
+  // a matter of both readings that stands under two questions says so, or its two steps read as two matters
+  for (const p of marked.slice(paid.length)) {
+    const same = marked.slice(0, paid.length).find((m) => m.side && m.side !== p.side && meet(m, p));
+    if (same) p.shown = { ...p.shown, known: [p.shown.known, `The same matter as \u201c${same.shown.title}\u201d above.`].filter(Boolean).join(" ") };
+  }
   const of = (side: string) => oneOrder([...marked].filter((p) => p.side === side).sort((a, b) => rank(a, first) - rank(b, first)));
-  const saved = marked.filter((p) => p.card.save && p.side !== "save").map((p) => ({ ...p, shown: { ...p.shown, key: `${p.shown.key}-save`, title: p.card.save!.replace(/\.$/, ""), stake: `Goes with: ${p.shown.title}.`, first: undefined, advice: undefined, sum: undefined, when: undefined, tone: undefined } }));
+  // the same sentence is no second saving; another sentence on the same matter is folded into that matter's own card
+  const saves = marked.filter((p) => p.card.save && p.side !== "save").filter((p, i, them) => !them.slice(0, i).some((m) => m.card.save === p.card.save));
+  const saved = saves.map((p) => ({ ...p, shown: { ...p.shown, key: `${p.shown.key}-save`, title: p.card.save!.replace(/\.$/, ""), stake: `Goes with: ${p.shown.title}.`, first: undefined, advice: undefined, sum: undefined, when: undefined, tone: undefined } }));
   const none = (words: string) => (sure ? `The AI found no point about this in the papers it read. ${words}` : "Not known now: the AI\u2019s reading for this is missing, old or not complete. Ask again below.");
   return { first: first ? marked[all.indexOf(first)]!.shown : undefined, by: first?.by, rest: oneOrder(marked.filter((p) => p.side === null)), questions: [
     { key: "lose", tone: "lose", ask: "Where can KJO lose money?", points: of("lose"), none: none("That does not prove that there is none.") },
-    { key: "save", tone: "save", ask: "Where can KJO save money or claim a credit?", points: [...of("save"), ...oneOrder(saved)], none: none("Ask the contract person when the contractor\u2019s work gets less.") },
+    { key: "save", tone: "save", ask: "Where can KJO save money or claim a credit?", points: oneOrder([...marked.filter((p) => p.side === "save").sort((a, b) => rank(a, first) - rank(b, first)), ...saved]), none: none("Ask the contract person when the contractor\u2019s work gets less.") },
     { key: "delay", tone: "delay", ask: "What can delay the project, or waits for KJO?", points: [...of("delay"), ...late], none: none("Nothing with a known date is late with KJO.") },
     { key: "right", tone: "right", ask: "Which rights and time limits run out?", points: [...rights, ...of("right")], none: "No contract day that the app can prove is shown now." },
   ] };
 }
+const meet = (a: { ids: string[] }, b: { ids: string[] }) => a.ids.some((id) => b.ids.includes(id));
 const rank = (p: { card: TodayCard }, first?: { card: TodayCard }) => (p.card === first?.card ? 0 : p.card.proven === false ? 2 : 1);
 
 interface PartProps { day: string; /** The points about money are still being read. */ waiting?: boolean; beside?: Beside; /** The reading for money: whose words it is and how to ask again, beside the day's own; `calm`: nothing of it must be seen at once. */ also?: ReactNode; calm?: boolean; /** What is quickest to clear, for the line over the counted things. */ quick?: string; /** The point about money, for who sees the counted things only. */ lead?: Decision; actions?: ReactNode; /** Draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */ counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }
@@ -129,11 +137,11 @@ export function dayOf(t: Today, day: string, beside: Beside, onOpen: (to: Target
   const of = t.made_at ? saudiDay(t.made_at) ?? "" : "", again = !!t.looked_at && saudiDay(t.looked_at) === day;
   const made = t.state === "ready" && !!t.made_at && (of === day || again || (!!t.trouble && of >= daysBefore(day, 3))), fresh = made && t.cards.length > 0;
   const at = made ? `${of === day ? "today" : `on ${longDay(of)}`} at ${time(t.made_at!)}${again && of !== day ? `, looked at again today at ${time(t.looked_at!)}: nothing new` : ""}` : "";
-  const points = (fresh ? t.cards : []).map((c, i): Point => { const { rest: all, ...act } = actOn(c, onOpen), rest = all.filter((r) => !c.questions.some((q) => q.id === r.key)), said = c.short ?? c.text ?? undefined; return { ids: c.questions.map((q) => q.id), card: c, by: `The AI\u2019s reading, ${at}. An engineer checks it before anyone acts.`, shown: {
+  const points = (fresh ? t.cards : []).map((c, i): Point => { const { rest: all, ...act } = actOn(c, onOpen), rest = all.filter((r) => !c.questions.some((q) => q.id === r.key)), said = c.short ?? c.text ?? undefined; return { ids: matterOf(c), card: c, by: `The AI\u2019s reading, ${at}. An engineer checks it before anyone acts.`, shown: {
     key: `${i}-${c.title}`, title: c.title, proven: c.proven, stake: said, sum: sumOf(c), advice: c.do ?? undefined, known: answeredWords(c), who: actor(c.tag), sign: <PaperSign type="correspondence" family={familyOf("correspondence")} />, when: i === 0 && c.do && t.decide?.by ? `By ${t.decide.by}` : c.tone === "risk" ? "Risk" : undefined, tone: c.tone === "risk" ? "late" : undefined,
     note: c.proven === false ? "No contract, standard or contractor text is quoted for this point." : undefined,
-    about: c.questions.map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
-    why: (c.text && c.text !== said) || rest.length > 0 ? <Why c={c.text === said ? { ...c, text: null } : c} rest={rest} /> : undefined, ...act } }; });
+    about: c.questions.filter((q) => !q.beside).map((q) => ({ key: q.id, name: q.about ? `${q.ref}: ${q.about}` : q.ref, onOpen: () => onOpen({ view: "technicalQueries", id: q.id }) })),
+    why: (c.text && c.text !== said) || rest.length > 0 || c.questions.some((q) => q.beside) ? <Why c={c.text === said ? { ...c, text: null } : c} rest={rest} /> : undefined, ...act } }; });
   const sure = made && t.dropped === 0 && !t.trouble && t.cards.every((c) => !!c.side) && beside.sure === true;
   return { made, fresh, at, sure, ...(fresh || beside.points.length > 0 ? kjoQuestions(points, beside, sure) : { first: undefined, by: undefined, questions: null, rest: [] }) };
 }

@@ -25,21 +25,32 @@ it("runs only while it is in sight, and one press stops it here and on the next 
   seen(true); fireEvent.playing(film(container)!);
   expect(film(container)).toHaveAttribute("data-seen");
   play.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Stop the film" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop film" }));
   seen(true); expect(play).not.toHaveBeenCalled();
   unmount();
-  render(<Film src="/film" className="x" />);
+  const next = render(<Film src="/film" className="x" />);
   seen(true); expect(play).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Play the film" }));
+  fireEvent.loadedMetadata(film(next.container)!);
+  fireEvent.click(screen.getByRole("button", { name: "Play film" }));
   seen(true); expect(play).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Stop the film" })).toBeInTheDocument(); // the press did not take it away
+  expect(screen.getByRole("button", { name: "Stop film" })).toBeInTheDocument(); // the press did not take it away
 });
 
-it("is not there without a film, or for a reader who asks for less movement", () => {
+it("waits for a press where the computer asks for less movement, and remembers that press", () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduced-motion") }));
   const { container, unmount } = render(<Film src="/film" className="x" />);
+  seen(true); expect(play).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button")).toBeNull(); // not known yet whether there is a film
+  fireEvent.loadedMetadata(film(container)!);
+  fireEvent.click(screen.getByRole("button", { name: "Play film" }));
+  seen(true); expect(play).toHaveBeenCalledTimes(1);
+  unmount();
+  render(<Film src="/film" className="x" />);
+  seen(true); expect(play).toHaveBeenCalledTimes(2);
+});
+
+it("is not there without a film", () => {
+  const { container } = render(<Film src="/film" className="x" />);
   fireEvent.error(film(container)!);
   expect(container).toBeEmptyDOMElement();
-  unmount();
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduced-motion") }));
-  expect(film(render(<Film src="/film" className="x" />).container)).toBeNull();
 });

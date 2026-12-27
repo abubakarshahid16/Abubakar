@@ -17,7 +17,7 @@ import { curveOf, daysTitle, dollars, heldName, heldNote, heldUse, lateNote, day
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
 import { openPage } from "../openPage";
-import { actOn, firstSentence, Why } from "./cardActs";
+import { actOn, firstSentence, matterOf, Why } from "./cardActs";
 import type { Target } from "./needsYou";
 import { answeredWords, ReadingAsk, Said, sumOf, useReading, type Point } from "./TodayPart";
 import { longDay } from "./workTargets";
@@ -53,7 +53,7 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const day = made ? saudiDay(made) ?? today : today, on = day === today || !day ? "today" : longDay(day);
   const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
   const age = day && today ? (Date.parse(today) - Date.parse(day)) / 86_400_000 : 0;
-  const points = (made ? t!.cards : []).map((c, i): Point => { const { rest, ...act } = actOn(c, onOpen); return { ids: c.questions.map((q) => q.id), card: c, by: `${by}. The contract person checks it before anyone acts.`, shown: {
+  const points = (made ? t!.cards : []).map((c, i): Point => { const { rest, ...act } = actOn(c, onOpen); return { ids: matterOf(c), card: c, by: `${by}. The contract person checks it before anyone acts.`, shown: {
     key: `money-${i}`, title: c.title, sign: <PaperSign type="contract" family={familyOf("contract")} />, proven: c.proven, sum: sumOf(c), stake: c.short ?? (c.text ? firstSentence(c.text) : undefined), advice: c.do ?? undefined, known: answeredWords(c), tone: c.tone === "risk" ? "late" as const : undefined, when: c.tone === "risk" ? "Risk" : "To check",
     note: c.proven === false ? "The app could not prove this point from a contract, a letter or a contractor\u2019s question." : undefined,
     who: c.tag || "nobody named yet", why: <Why c={c} by={by} rest={rest} />, ...act } }; });
