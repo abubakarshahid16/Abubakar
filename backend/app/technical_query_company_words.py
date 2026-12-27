@@ -246,8 +246,6 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
         if clean is None or (clean != these and (other or not (printed or titled or bare))):
             return None  # named with this query's number, and printing another, or with only a bare "Response" to go by: its form, or an enclosure of it
         clean = _table_boxes(clean)[0]
-        if _asks(these) and not _asks(clean):
-            return None  # the contractor's request would go
         for n, page in zip(at, clean, strict=True):
             out[n] = page
     return out if out != pages else pages
@@ -358,7 +356,7 @@ def mail(body: str | None) -> str:
 def shows_answer(body: str) -> bool:
     """An e-mail's text still holds words beside or under a COMPANY title after `mail`."""
     text = mail(body)
-    return any(names_box(line.strip(" >\t")) and (_says(line.partition(":")[2].strip()) or (text == body and not line.partition(":")[2].strip())) for line in text.splitlines())
+    return _table_boxes([text])[0] != [text] or any(names_box(line.strip(" >\t")) and (_says(line.partition(":")[2].strip()) or (text == body and not line.partition(":")[2].strip())) for line in text.splitlines())
 
 
 def said_of(entries: list[dict[str, Any]], bodies: list[str | None], own: str | None) -> list[str]:
@@ -408,7 +406,9 @@ def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, An
 
 
 def before_the_boxes(pages: list[str]) -> list[str]:
-    """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given."""
+    """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given.
+    COMPANY's cells of a table before it are left out too."""
+    pages = _table_boxes(pages)[0]
     out: list[str] = []
     for n, (page, titles) in enumerate(zip(pages, _titles(pages), strict=True)):
         if titles:

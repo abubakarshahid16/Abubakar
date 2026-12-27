@@ -351,6 +351,18 @@ def test_companys_answer_in_a_table_is_not_given_and_the_rest_is(rows, numbered)
     assert all(word in given for word in ("Blue lid", "Green lid") if word in rows)
 
 
+@pytest.mark.parametrize("rows", ["| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| COMPANY Response | Agreed, the purple lid applies. |",
+                                  "| CONTRACTOR Query | COMPANY Response |\n| Blue lid | \u2612 Accepted \u2610 Rejected |"])
+@pytest.mark.parametrize("more", ["", "\nCOMPANY Response:\nThe lid is green."])
+def test_companys_cells_stay_out_of_a_form_that_asks_nothing_in_words_and_of_one_that_is_not_certain(rows, more):
+    from app import technical_query_company_words as W
+
+    page = f"Code: {PRE}CFC-00908\nThe specification gives a 40 mm lid and the data sheet a 50 mm lid.\n{rows}{more}"
+    pages = [{"filename": "x.docx", "page": 1, "text": page}]
+    given = W.for_the_app(W.context(pages, f"{PRE}CFC-908"), f"{PRE}CFC-908")[0][0]["text"]
+    assert "\u2612" not in given and "purple" not in given and "50 mm lid" in given
+
+
 @pytest.mark.parametrize("rows", [
     "| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |",
     "| COMPANY Evaluation | \u2610 Accepted \u2610 Not accepted |", "| COMPANY Evaluation | \u2610 | Accepted | \u2610 | Rejected |",
@@ -364,7 +376,8 @@ def test_a_table_without_an_answer_stays_whole(rows):
     assert W.separate("x.docx", [HEAD + rows], f"{PRE}CFC-908") == [HEAD + rows]
 
 
-@pytest.mark.parametrize("answer", ["<table><tr><td>COMPANY Response</td><td>Agreed, use the purple lid.</td></tr></table>", "<p>COMPANY Response: Agreed, use the purple lid.</p>",
+@pytest.mark.parametrize("answer", ["<table><tr><td>COMPANY Response</td><td>Agreed, use the purple lid.</td></tr></table>",
+                                    "<table><tr><td>COMPANY Response</td><td>Please use the purple lid.</td></tr></table>", "<p>COMPANY Response: Agreed, use the purple lid.</p>",
                                     "<p>COMPANY Response:</p><p>Agreed, use the purple lid.</p>"])
 def test_companys_answer_in_the_html_version_alone_is_not_given(answer):
     from app.technical_query_company_words import mail
