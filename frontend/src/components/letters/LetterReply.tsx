@@ -137,7 +137,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
   const [proof, setProof] = useState(false);
   const ours = x.side === "out", open = t.decide.length + t.faults.length;
   const right = ours && t.result === "right";
-  const mail = draft.check_send, went = draft.check_mails.some((m) => m.version === t.version && m.state !== "failed");
+  const mail = !ours && x.replies.length > 0 ? null : draft.check_send, went = draft.check_mails.some((m) => m.version === t.version && m.state !== "failed");
   const toDo = t.approved_at ? 4 : t.blanks.length > 0 ? (t.choices.length > 0 ? 1 : 2) : open > 0 && !settled ? 1 : 3;
   const at = toDo < 3 && mail?.can && !went ? 0 : toDo; // the check by e-mail stops nobody: without it the other steps go on
   const fill = () => { onEdit(true); requestAnimationFrame(() => { const box = document.getElementById("draft-text") as HTMLTextAreaElement | null, from = t.letter.indexOf(t.blanks[0] ?? "["); box?.focus(); if (box && from >= 0) box.setSelectionRange(from, from + (t.blanks[0]?.length ?? 1)); }); };
@@ -157,6 +157,7 @@ function Written({ draft, letter: x, text: t, busy, press, onWrite, editing, onE
     <TextArea id="draft-references" disabled={busy} label="Reference, one line each" rows={3} value={refs} maxLength={4000} onChange={(e) => setRefs(e.target.value)} />
     <TextArea id="draft-text" disabled={busy} label="The letter" rows={18} value={words} maxLength={20000} onChange={(e) => setWords(e.target.value)} hint="[S1] marks a source. The marks are not in the Word file of the letter." />
     <Row><Button size="sm" variant="primary" disabled={busy || !words.trim() || !subject.trim()} onClick={() => void press(lettersApi.edit(x.letter, t.version, subject, refs.split("\n").map((r) => r.trim()).filter(Boolean), words)).then((saved) => { if (saved) onEdit(false); })}>Save the text</Button><Button size="sm" onClick={() => { onEdit(false); setWords(t.letter); setSubject(t.subject); setRefs(t.references.join("\n")); }}>Cancel</Button></Row>
+    <CheckMails draft={draft} />
   </Stack> : <Stack gap={3}>
     <Row><StatusChip word={t.approved_at ? "Approved" : "AI, to be checked"} /><Small>{ours && !right ? "The letter, corrected" : `Text ${t.version}`}{t.by_person ? ", changed by a person" : ""}</Small></Row>
     <Paper label={ours ? "The letter, corrected" : "The reply"}>
