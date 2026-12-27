@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import gc
 import os
+import sys
 import threading
 
 import pytest
@@ -173,6 +174,19 @@ def _the_suite_does_not_read_the_developers_env():
             "test settings are not isolated from this machine; unsafe fields: "
             + ", ".join(unsafe), returncode=3)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _import_path_is_put_back():
+    """A folder one test puts on `sys.path` is gone before the next test runs.
+
+    A test left a made-up `app` package first on the path. Every helper process a later test in the same worker
+    started inherits that path, found the made-up package and died with "No module named app.extract": 3 or 4 failures
+    that came and went with the order of the tests (27 Dec 2026).
+    """
+    before = list(sys.path)
+    yield
+    sys.path[:] = before
 
 
 @pytest.fixture(autouse=True)
