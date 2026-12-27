@@ -41,7 +41,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v11"
+PROMPT_VERSION = "tq-direct-v12"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -51,7 +51,7 @@ Before you decide:
 - For each kind of item the query is about, find which company standard governs it, by that standard's own scope, and read it.
 - When the answer needs facts or measured data that nobody holds yet, find the project's own route for getting them (find_documents for the interface, document or query procedure or plan, open it and follow it; other pages that only mention it are not enough) and say who gets them, from whom and by that route. Never confirm an assumed, typical or earlier design value in their place: say what it may be used for until then.
 - Two papers that seem to differ: say first whether both can be met, or whether the contract's own rule settles which one governs. If so there is no conflict: apply the rule, say so, and give both values with their pages in the notes. Where it asks for the stricter requirement, take that one, also between two of the contractor's own papers; never accept the easier value.
-- Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. COMPANY gives nothing away on its own reading: where the easier value is right only if a printed requirement is a mistake, or if a level, limit or word is read in the way that asks for less, the stricter one stands, and any such reading goes to the notes. Where working the value out is the design duty of the contractor or the licensor, the letter says that the strictest of the contract's own requirements (written bid answers included), the governing standard and that party's own validated result governs, and has that party validate it; it does not fix the value itself, and it does not make the value of an earlier study a least value unless the contract makes it a requirement. What an earlier study asked for and the later one asks less of is one note for the engineer. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
+- Two design papers that really give different values or requirements for the same thing: the letter names both, each with its paper, applies the stricter one, and tells the contractor which paper to correct. An easier value or reading is taken where a clause, a definition, a later contract paper or a written bid answer gives it, a stricter one where its clause covers this very case; only where no page settles it does the stricter one stand, and the doubt goes to the notes. Where working the value out is the design duty of the contractor or the licensor, the letter says that the strictest of the contract's own requirements (written bid answers included), the governing standard and that party's own validated result governs, and has that party validate it; it does not fix the value itself, and it does not make the value of an earlier study a least value unless the contract makes it a requirement. What an earlier study asked for and the later one asks less of is one note for the engineer. The first note for the engineer then begins with "Papers contradict:" and gives both values with their pages, what speaks for each, and what the engineer has to decide.
 - A standard binds as far as its own scope and the contract's applicability words say; ask for a waiver or deviation only where it really applies and is not met.
 - Read the values in the form and in its attachments' tables: pressure, temperature, flow, flash point, toxic or flammable content. Use what the contractor already gave; never ask for it again. Compare it with the design values on the data sheets of the equipment named, and with what the contractor gave for the same equipment in the other papers of this query. A value above the design, two values that do not fit together, or a hazard the request does not speak of is said in the letter in one short sentence, with what the contractor has to show before ordering or building; the figures compared go to the notes.
 - Answer every clause number, item and party the query names. A cited clause that is not found in the paper it is cited from, or that is about something else, is always corrected in the letter itself in one short sentence, with the clause that does govern (for a clause on claims, changes or notice see below). For one that is not found write exactly "Clause X of Schedule Y was not found in the contract documents held.", never that it does not exist. Where a licensor, vendor or another project holds the facts or the design duty, give them their part in settling it.
@@ -486,7 +486,8 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
-            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet)
+            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet,
+                                                           plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
     if second and technical_query_sheet.enabled() and not sheet:
@@ -530,23 +531,23 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
-    second reader's own look into the library. A fault in here never costs the letter: it is held as not read a second time."""
+    second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does). A fault in here never costs the letter: it is held as not read a second time."""
     from . import errors
 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "") -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
@@ -556,7 +557,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     def left_out(listed: list | None) -> list[str]:
         return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
 
-    plain = f"{matter}\n\n{technical_query_sheet.shown(sheet)}" if sheet else matter
+    plain = f"{plain}\n\n{technical_query_sheet.shown(sheet)}" if plain and sheet else plain
     if sheet:
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
@@ -573,12 +574,12 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     beside = [R.advice(line) for o, line in told if R.advice_only(o)]
     named = frozenset(o["document_id"] for o in points) & other.ids
     letter = replace(letter, seconds=answer.seconds + looked.seconds)
-    chosen, seconds = _chosen(plain, decisions, points, other, proven, run=run, stop=stop, heard=heard) if read is not None else (None, 0.0)
+    chosen, seconds = _chosen(plain, decisions, points, [t for _o, t in told], other, proven, run=run, stop=stop, heard=heard) if read is not None and plain else (None, 0.0)
     letter = replace(letter, seconds=round(letter.seconds + seconds, 1))
     if chosen:  # the clause decided; a rule of ours decides only what nobody chose on
         rest = [points[n] for n in chosen["left"]]
         told = [t for n, t in enumerate(told) if n in chosen["left"]]
-        list_faults = [f for f in found if f == R.NO_LIST]
+        list_faults = _undecided(found, decisions, chosen["decided"])
         lines = [*chosen["hold"], *(line for o, line in told if not R.advice_only(o)), *list_faults, *([R.CUT.format(n=cut)] if cut else [])]
         beside = [*(f"- {x}" for x in chosen["beside"]), *(R.advice(line) for o, line in told if R.advice_only(o))]
         sources |= chosen["sources"]
@@ -598,15 +599,15 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         raise NotWritten(claude_session.STOPPED)
     after, text = R.split(new.text)
     changed = chosen["changed"] if chosen else []
-    decided = frozenset(c["decision"] for c in changed if c["decision"])
+    decided = technical_query_chooser.may_ask_less(changed, after)
     if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after, points, decided)):
         return letter, [*R.notes([*lines, *(c["line"] for c in changed), *mend, R.DROPPED]), *beside], sources, named  # the first letter stands, with every point open
-    still = [*technical_query_chooser.after(changed, after), *(f for f in R.faults(after) if f not in found and not chosen), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
+    still = [*technical_query_chooser.after(changed, after), *(f for f in _undecided(R.faults(after), after, chosen["decided"] if chosen else frozenset()) if f not in found), *R.after_mending(decisions, after), *left_out(after), *([R.NOT_COMPARED] if eased is None else [])]
     new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
     return new, [*R.notes(still), *R.notes(lines, again=True), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
 
 
-def _chosen(matter: str, decisions, points, reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
+def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
     """(what a fresh reader decided on the questions with more than one answer, the seconds it took); None: switched off, no such question, or no
     answer of its own, and the second reader's points go the way before."""
     from . import errors
@@ -617,12 +618,20 @@ def _chosen(matter: str, decisions, points, reader, proven, *, run, stop, heard)
     try:
         got = run(C.BRIEF, C.task(matter, asked), reader, step=C.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=C.SECONDS, stop=stop, heard=heard)
         picks = C.picked(got.text, asked, proven) if got.ended == claude_session.FINISHED else None
-        out = C.settled(asked, picks, points) if picks else None
+        out = C.settled(asked, picks, points, told) if picks else None
+        seconds = got.seconds
     except Exception as exc:  # noqa: BLE001 - logged by type; the second reader's points go the way before
-        return errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, 0.0))
+        out, seconds = errors.fell_back("technical_query_direct: nobody chose between the readings; the second reader's points go the way before", exc, (None, 0.0))
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
-    return out, got.seconds
+    return out, seconds
+
+
+def _undecided(found: list[str], decisions, decided) -> list[str]:
+    """What code saw in a list of decisions, without the questions a page has decided."""
+    R = technical_query_second_reader
+    gone = {f for d in decisions or [] if R._key(d) in decided for f in R.faults([d])} - {R.NO_LIST}
+    return [f for f in found if f not in gone]
 
 
 def _unsourced(letter: str) -> list[str]:
