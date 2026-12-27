@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from app import db, live_guard, submittal_review, technical_queries, upload
+from app import (
+    db,
+    live_guard,
+    submittal_review,
+    technical_queries,
+    technical_query_material,
+    upload,
+)
 from app.config import settings
 from tests.test_tq_nothing_unread_unsaid import _docx, _p, _run
 
@@ -65,6 +72,25 @@ def _go(tool, tmp_path, capsys, step: str, *more: str) -> dict:
     capsys.readouterr()
     assert tool.main([step, "--db", str(settings.db_path), "--out", str(tmp_path / "work.sqlite"), *more]) == 0
     return next(iter(json.loads(capsys.readouterr().out).values()))
+
+
+def test_the_signs_reach_the_writer_and_the_start_of_the_app_does_not_undo_them(tool, tmp_path, capsys):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    doc_id = _paper(tmp_path, OLD)
+
+    def writer() -> str:
+        with db.connect() as conn:
+            return technical_query_material.material(conn, "q-form.docx", None, room=technical_query_material.SESSION_ROOM)[0]
+
+    assert "\u2612 Cost" not in writer()
+    _go(tool, tmp_path, capsys, "apply", "--write")
+    for _ in range(2):
+        with TestClient(main.app):
+            pass
+        assert _state(doc_id)[0] == NEW and "\u2612 Cost \u2610 Time" in writer()
 
 
 def test_the_signs_come_in_and_go_out_again(tool, tmp_path, capsys):

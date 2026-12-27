@@ -158,6 +158,13 @@ def test_a_table_that_only_lays_out_the_page_keeps_its_lines():
     assert _read(_part("text/html", html)).body.split("\n") == ["Dear all,", "Please confirm.", "A | 1"]
 
 
+def test_the_cells_and_powers_of_an_html_mail_reach_the_writer(store):  # noqa: F811
+    html = "<p>Please confirm <s>50</s> 40 mm at 5x10<sup>6</sup>?</p><table><tr><td>Lid A</td><td>10</td></tr></table>"
+    mail = _read(_part("multipart/alternative", "", _part("text/plain", "Please see the HTML version."), _part("text/html", html)))
+    written = _material(_mail(f"{PRE}CFC-00901 Lid", {}, body=mail.body))
+    assert "[crossed out: 50] 40 mm at 5x10^6" in written and "Lid A | 10" in written
+
+
 def test_very_deep_html_is_read():
     assert "lid 50 mm" in _read(_part("text/html", "<div>" * 5000 + "lid 50 mm" + "</div>" * 5000)).body
 
