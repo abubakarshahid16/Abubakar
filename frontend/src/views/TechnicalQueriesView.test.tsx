@@ -370,6 +370,10 @@ describe("Technical Queries screen", () => {
     expect(box.textContent).not.toContain("query.pdf");
     expect(attachmentsRead([{ attachments: [att("query.pdf", "application/pdf", true), { ...att("logo1.png", "image/png", false), inline_picture: 1 }, { ...att("logo2.gif", "image/gif", false), inline_picture: 1 }] }])?.line)
       .toBe("1 of 1 attachment read; 2 signature pictures, not attachments");
+    // a picture no other query's mail holds may be a sketch: it is named, not called a signature (28 Dec 2026)
+    const drawn = attachmentsRead([{ attachments: [att("query.pdf", "application/pdf", true), { ...att("image001.png", "image/png", false), inline_picture: 1, picture_not_read: true }, { ...att("logo2.gif", "image/gif", false), inline_picture: 1 }] }]);
+    expect(drawn?.line).toBe("1 of 1 attachment read; 1 picture in the e-mail itself, not read; 1 signature picture, not attachments");
+    expect(drawn?.notRead).toEqual([{ filename: "image001.png", why: "picture in the e-mail itself, not read" }]);
     expect(notReadWhy({ filename: "many.pdf", document_id: null, parse_status: "split", scan_status: "static_check_passed" })).toContain("each one now has its own entry");
     const opened = { filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_opened" };
     expect(notReadWhy(opened)).toBeNull();

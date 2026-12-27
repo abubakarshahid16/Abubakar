@@ -60,6 +60,98 @@ def names_box(line: str) -> bool:
     return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
 
 
+def _not_ticked(said: str) -> bool:
+    """Boxes nobody ticked with a form's own short choices beside them ("\u2610 Accepted \u2610 Accepted with comments")."""
+    from .docx_signs import UNKNOWN
+
+    if re.search(r"[\u2611-\u2613\u2713-\u2718]", said) or UNKNOWN in said:
+        return False
+    first, *choices = said.split("\u2610")
+    return bool(choices) and not first.strip() and all(len(choice.split()) <= 6 for choice in choices)
+
+
+#: What heads a column of a table, beside the contractor's own titles.
+_COLUMN = re.compile(r"\W*(?:(?:sr|s|no|nr|item|ref|reference|id|rev|revision|date|status|remarks?|description|subject|query|question|clarification|closed|action|by|name|signature|response|reply)\b\W*){1,3}", re.IGNORECASE)
+
+
+def _says(text: str) -> bool:
+    """Words somebody wrote: no placeholder, no print of the form, not taken out already."""
+    from . import correspondence as C
+    from . import tq_form_boxes as T
+
+    return bool(text) and LEFT_OUT not in text and C.REPLY_HIDDEN not in text and not (
+        C._PLACEHOLDER.match(text) or T.is_prompt(text) or T.is_foot(text) or _SAID_EMPTY.match(text) or T.label_kind(text) or _not_ticked(text) or C._only_print([text]))
+
+
+#: More titles of COMPANY's own words, in a table only: in running text they may head what the contractor quotes to answer it.
+_DECIDES = re.compile(r"\W*company(?:['\u2019]?s)?\s+(?:\w+\s+){0,2}(?:decision|disposition|approval|determination|review status)\W*(?::.*)?$", re.IGNORECASE)
+
+
+def _table_boxes(pages: list[str]) -> tuple[list[str], list[str]]:
+    """(the pages without what stands in COMPANY's cells of a table, those words and their titles). COMPANY's cells are the ones beside its title and the
+    column its title heads: the table itself says whose they are, so nothing else is taken. The rows under a title that stands alone are `_once`'s."""
+    from . import correspondence as C
+    from . import tq_form_boxes as T
+
+    out, taken = [], []
+    columns: set[int] = set()  # headed by a COMPANY title
+
+    def heads(cell: str) -> bool:
+        return bool(_CONTRACTOR_TITLE.match(cell) or _COLUMN.fullmatch(cell) or not re.search(r"\w", cell))
+
+    for page in pages:
+        lines = page.splitlines()
+        for n, line in enumerate(lines):
+            if "|" not in line:
+                if line.strip():
+                    columns = set()
+                continue
+            cells = [cell.strip() for cell in line.split("|")]
+            said = [k for k, cell in enumerate(cells) if cell]
+            if not said:
+                continue
+            hide: list[list[int]] = []  # cells that say one thing together
+            titles = [k for k in said if names_box(cells[k]) or _DECIDES.match(cells[k])]
+            if titles:
+                columns = set()
+                for t in titles:
+                    taken.append(cells[t])
+                    title, colon, rest = cells[t].partition(":")
+                    if colon and _says(rest.strip()):
+                        taken.append(rest)
+                        cells[t] = f"{title}: {LEFT_OUT}"
+                    beside = []
+                    for k in (k for k in said if k > t):
+                        if k in titles or _CONTRACTOR_TITLE.match(cells[k]):
+                            break
+                        beside.append(k)
+                    left = [k for k in said if k < t]
+                    if (left and heads(cells[left[-1]]) and not cells[left[-1]].isdigit()) or (beside and all(heads(cells[k]) for k in beside)):
+                        columns.add(t)
+                    elif beside:
+                        hide.append(beside)
+                    elif [k for k in left if re.search(r"[^\W\d_]{2}", cells[k])]:
+                        columns.add(t)
+            elif columns:
+                first, whole = cells[said[0]], " ".join(cells[k] for k in said)
+                if C._BOX_ENDS.match(first) or C._BOX_ENDS.match(whole) or _CONTRACTOR_TITLE.match(first) or T.is_foot(whole):
+                    columns = set()
+                else:
+                    hide += [[k] for k in said if k in columns]
+            for group in hide:
+                alone = [cells[k] for k in group if "\u2610" not in cells[k] and cells[k - 1] != "\u2610"]  # not the word of a tick box
+                if _says(words := " ".join(cells[k] for k in group)) or any(_says(cell) for cell in alone):
+                    taken.append(words)
+                    for k in group:
+                        cells[k] = ""
+                    cells[group[0]] = LEFT_OUT
+            if any(LEFT_OUT in cell for cell in cells):
+                lines[n] = " | ".join(cells).strip()
+        now = "\n".join(lines)
+        out.append(now if LEFT_OUT in now and now != page else page)
+    return out, taken
+
+
 def _titles(pages: list[str]) -> list[list[int]]:
     """The lines of each page that are the title of an answer box: COMPANY's evaluation and resolution where the form prints them, else any reply title."""
     from . import correspondence as C
@@ -122,7 +214,65 @@ def _once(pages: list[str]) -> list[str] | None:
     return out
 
 
+#: A short title that may be COMPANY's, whatever the form calls its decision ("COMPANY Approval", "Decision").
+_MAY_BE_OURS = re.compile(r"\b(?:company|decision|disposition|approval|response|reply|evaluation|resolution|review status)\b", re.IGNORECASE)
+
+
+#: A longer line that begins as such a title ("COMPANY Evaluation - to be completed by COMPANY Representative only").
+_OPENS_AS_OURS = re.compile(r"\W*(?:\w+\W+){0,2}company\W+(?:\w+\W+){0,3}(?:decision|disposition|approval|response|reply|evaluation|resolution|instruction|review|use|comments?|remarks?)\b", re.IGNORECASE)
+#: A line of any length that says who fills the part in, or who decides.
+_FOR_US = re.compile(r"\b(?:complete[ds]?|completion|fill(?:ed)?|sign(?:ed)?|tick(?:ed)?|use[ds]?|decision|decided|approval|evaluation)\b.{0,60}\b(?:by|for|of)\b.{0,40}\bcompany\b|\bcompany\b.{0,40}\bto (?:complete|fill|sign|tick|decide)\b",
+                     re.IGNORECASE)  # fmt: skip
+#: What only the one who decides ticks, whatever the box is called.
+_VERDICT = re.compile(r"\b(?:accept(?:ed|able)|reject(?:ed)?|(?:dis)?approved|(?:dis)?agreed|no objection|refused)\b", re.IGNORECASE)
+
+
+def _unmarked(pages: list[str]) -> list[str]:
+    """The pages of a Word file without its marks (ticked boxes, crossed-out choices) from the first short title that may be COMPANY's on, up to the contractor's own title, and of
+    every ticked verdict: the words stay, as they always did. A ticked "Accepted" is a decision, and neither a list of titles nor one of layouts covers every form's box."""
+
+    from .docx_signs import MARK, STRUCK
+    from .docx_signs import unmarked as bare
+
+    def ours(text: str) -> bool:
+        if "?" in text or not _MAY_BE_OURS.search(text):
+            return False
+        return len(text.split()) <= 8 or bool(_OPENS_AS_OURS.match(text) or _FOR_US.search(text)) or names_box(text)
+
+    paged, inside, near, choices, told = [page.splitlines() for page in pages], False, False, [], False
+    for lines in paged:
+        for n, line in enumerate(lines):
+            parts = [bare(cell) for cell in line.split("|")]
+            # the title may stand in one cell with its choices, and with a note in brackets
+            heads = [re.sub(r"\([^)]*\)", " ", re.split("\u2610", MARK.sub("\u2610", cell), maxsplit=1)[0]).strip() for cell in line.split("|")]
+            for part in (p for whole in heads for p in (whole, whole.partition(":")[0].strip()) if p):
+                if _CONTRACTOR_TITLE.match(part):
+                    inside = False
+                elif ours(part):
+                    inside = True
+                    break
+            boxed = bool(MARK.search(line) or "\u2610" in line)
+            # any line that names COMPANY, however long, speaks for the boxes in it and straight under it
+            near = any("?" not in head and re.search(r"\bcompany\b", head, re.IGNORECASE) for head in heads) or (near and boxed)
+            verdict = _VERDICT.search(line) and (STRUCK not in line or len(line.split()) <= 12)  # crossed-out words of a sentence are no choice
+            if boxed and (inside or near or verdict):
+                choices.append((lines, n, " | ".join(parts).strip()))
+                told = told or bool(MARK.search(line))
+    if not told:
+        return pages  # boxes nobody ticked tell nothing
+    for lines, n, plain in choices:  # the empty boxes go too: the one line without a box would be the choice
+        lines[n] = plain
+    return ["\n".join(lines) if lines != page.splitlines() else page for lines, page in zip(paged, pages, strict=True)]
+
+
 def separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
+    """`_separate`, and in a Word file no mark of a tick box where the box may be COMPANY's (`_unmarked`)."""
+    bare = _unmarked(pages) if filename.lower().endswith(".docx") else pages
+    out = _separate(filename, bare, own)
+    return pages if out == pages else out
+
+
+def _separate(filename: str, pages: list[str], own: str | None) -> list[str] | None:
     """One attachment's pages without COMPANY's words; the same pages when they hold none; None when it is not certain which words are whose."""
     from . import technical_query_bundle as B
     from . import technical_query_files as F
@@ -148,15 +298,16 @@ def separate(filename: str, pages: list[str], own: str | None) -> list[str] | No
             if at[0] and _open_titles(these) and not _asks(before_the_boxes(these)) and _once(these) != these:
                 return None  # COMPANY's answer on a further page with another number and no request of its own: whose it is, is not certain
             continue  # an earlier query's form is a ruling the contractor sent along
-        if not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines())):
+        if not (printed or is_own or any(names_box(line) for page in these for line in page.splitlines()) or _table_boxes(these)[0] != these):
             continue  # a paper of no number is a copy of the form only with COMPANY's own titles
-        titled = any(names_box(line) for page in these for line in page.splitlines())
+        titled = any(names_box(line) for page in these for line in page.splitlines()) or _table_boxes(these)[0] != these
         bare = F.named_bare(filename)
         if not (printed or titled or bare) and not _open_titles(these):
             continue  # an enclosure with a numbered clause ("5.1 COMPANY Instructions")
         clean = _once(these)
         if clean is None or (clean != these and (other or not (printed or titled or bare))):
             return None  # named with this query's number, and printing another, or with only a bare "Response" to go by: its form, or an enclosure of it
+        clean = _table_boxes(clean)[0]
         for n, page in zip(at, clean, strict=True):
             out[n] = page
     return out if out != pages else pages
@@ -180,7 +331,7 @@ def _read(text: str, own: str | None) -> str | None:
     if _empty_boxes(text):
         return text
     body = text.partition(_READER_ADDS)[0]
-    clean = separate("picture.pdf", [body], own)
+    clean = separate("picture.docx", [body], own)
     return None if clean is None else text if clean == [body] else clean[0]
 
 
@@ -234,12 +385,18 @@ def pictures_left_out(query_id: str) -> list[str]:
     return [f"{', '.join(sorted(set(names)))}: {PICTURES_OUT}"] if names else []
 
 
+def _choices_unmarked(text: str) -> str:
+    from .docx_signs import STRUCK
+
+    return _unmarked([text])[0] if STRUCK in text else text
+
+
 def mail(body: str | None) -> str:
     """An e-mail's own text without what stands under the title of a COMPANY box pasted into it, up to the next empty line, the end of the quoted lines or the
     contractor's own title. The text is left whole when nothing ends an answer under a loose title or when what would go asks something: a new question may stand under it."""
     from . import tq_form_boxes as T
 
-    text = str(body or "")
+    text = _choices_unmarked(str(body or ""))
     if "company" not in text.casefold():
         return text
     out: list[str] = []
@@ -258,7 +415,17 @@ def mail(body: str | None) -> str:
         else:
             (out if inside is None else taken).append(line)
     # under a loose title ("COMPANY Response:") that nothing ends the contractor may have written on; the form's own boxes hold COMPANY's words only
-    return text if not taken or (inside is not None and own_box == T.REPLY) or _REQUEST.search("\n".join(taken)) else "\n".join(out)
+    if not (not taken or (inside is not None and own_box == T.REPLY) or _REQUEST.search("\n".join(taken))):
+        text = "\n".join(out)
+    (tables,), words = _table_boxes([text])
+    return text if _REQUEST.search("\n".join(words)) else tables
+
+
+def shows_answer(body: str) -> bool:
+    """An e-mail's text still holds words beside or under a COMPANY title after `mail`."""
+    body = _choices_unmarked(body)
+    text = mail(body)
+    return _table_boxes([text])[0] != [text] or any(names_box(line.strip(" >\t")) and (_says(line.partition(":")[2].strip()) or (text == body and not line.partition(":")[2].strip())) for line in text.splitlines())
 
 
 def said_of(entries: list[dict[str, Any]], bodies: list[str | None], own: str | None) -> list[str]:
@@ -308,7 +475,9 @@ def context(entries: list[dict[str, Any]], own: str | None) -> list[dict[str, An
 
 
 def before_the_boxes(pages: list[str]) -> list[str]:
-    """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given."""
+    """What stands before the first title of an answer box, the contractor's part of a form; a line says that the rest is not given.
+    COMPANY's cells of a table before it are left out too."""
+    pages = _table_boxes(_unmarked(pages))[0]
     out: list[str] = []
     for n, (page, titles) in enumerate(zip(pages, _titles(pages), strict=True)):
         if titles:
@@ -346,11 +515,9 @@ def closed_parts(document_id: str, pages: list[str]) -> set[tuple[str, int]] | N
     from . import correspondence as C
     from . import docx_unread, stored_paths
     from .db import connect
+    from .docx_signs import squash
 
-    def squash(text: str) -> str:
-        return " ".join(text.split()).casefold()
-
-    said = squash(C.own_reply(pages)[0])
+    said = squash(" ".join([C.own_reply(pages)[0], *_table_boxes(pages)[1]]))
     titles = {squash(page.splitlines()[n]) for page, found in zip(pages, _titles(pages), strict=True) for n in found}
     try:
         with connect() as conn:

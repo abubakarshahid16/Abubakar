@@ -22,6 +22,7 @@ import zipfile
 from collections.abc import Callable
 
 from . import document_parts as DP
+from . import docx_signs
 
 log = logging.getLogger(__name__)
 
@@ -170,13 +171,7 @@ def read_file_parts(
 
 def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
     """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
-    key = " ".join(str(before or "").split())[:80]
-    if len(key) < 12:
-        return None
-    for n in sorted(pages or {}):
-        if n >= start and key in " ".join(str(pages[n] or "").split()):
-            return n
-    return None
+    return docx_signs.page_of(before, pages, start)
 
 
 def _format_reason(reason) -> bool:

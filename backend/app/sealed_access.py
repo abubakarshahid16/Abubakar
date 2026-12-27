@@ -526,6 +526,7 @@ READERS: dict[str, str] = {
     "scripts/ds_compare_replay": _SCRIPT,
     "scripts/mcp_review_server": "CALLS sealed_access: a sealed run's steps and documents are never handed to the Claude app",
     "scripts/nine_record_check": _SCRIPT,
+    "scripts/reread_word": _SCRIPT + " (counts only whether a paper is quoted)",
     "scripts/run_crs_editor_pass": _SCRIPT,
     "scripts/verdict_path": _SCRIPT,
     "sealed_delete": _WORK,
