@@ -51,9 +51,9 @@ NOT_COMPARED = "The letter was written a second time, and the app could not comp
 WRITTEN_AGAIN = "Written again after a second AI reader. Read these places once: {points}"
 NOW_FIRM = "First held open or refused, then answered after a second AI reader. Read the page before you approve: {points}"
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
-_YES_NO = re.compile(r"\W*(?:yes|conditional|no)\b", re.IGNORECASE)
+_NO = re.compile(r"\W*no\b", re.IGNORECASE)
 #: What can settle an answer, by the words the writer uses for it: a clause number, a part of the contract, a standard, a query, COMPANY's own letter.
-_GROUND = re.compile(r"\b\d+\.\d+|\b(?:clauses?|articles?|sections?|schedules?|append\w+|annex\w*|contract|agreement|scope of work|standards?|specifications?|procedures?|guidelines?|bid|law|"
+_GROUND = re.compile(r"\b\d+\.\d+|\b(?:clauses?|articles?|sections?|schedules?|append\w+|annex\w*|contract|agreement|scope of work|standards?|specifications?|procedures?|guidelines?|bid|law|SAMSS|SAES|SAEP|API|ASME|ASTM|ISO|IEC|NACE|NFPA|"
                      r"quer(?:y|ies)|TQ|CFC|COMPANY(?:'s)?(?: \w+)? letters?|letters? (?:of|from|by) COMPANY)\b", re.IGNORECASE)  # fmt: skip
 _APPROVAL = re.compile(r"approv|objection|appoint|nominat|accept|mobili[sz]|deploy|\breview", re.IGNORECASE)
 #: "Send the list of approved steel mills" asks for a paper. Only this plain wish, with these words alone, is left out: anything more in it is one for an approval.
@@ -94,7 +94,8 @@ def said(o: dict[str, Any]) -> str:
 def corrected(points: list[dict[str, Any]]) -> list[str]:
     """What the letter was written again for, each kind in one line: four lines of repaired points hid the one that mattered (27 Dec 2026)."""
     unproven = [o for o in points if _doubt(o)]
-    firm, rest = ([f"{o['question']}: {o['better']}" for o in points if o not in unproven and (o["effect"] == "left open") is kind] for kind in (True, False))
+    firm = [f"{o['question']}: {o['better']}" for o in points if o not in unproven and o["effect"] == "left open"]
+    rest = [o["question"] for o in points if o not in unproven and o["effect"] != "left open"]
     return [*([NOW_FIRM.format(points=" / ".join(firm))] if firm else []), *(f"A second AI reader, the letter was written again after it: {said(o)}" for o in unproven),
             *([WRITTEN_AGAIN.format(points=" / ".join(rest))] if rest else [])]  # fmt: skip
 
@@ -118,17 +119,24 @@ def _by_code(a: dict[str, str], better: str, why: str) -> dict[str, Any]:
 
 def by_code(answers: list[dict[str, str]], alone: bool, ours: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
     """The answers that code alone sees resting on nothing: an approval beside an attachment that is not held, for nobody read what is being
-    approved (the same letter was let through in three of eight runs), and a yes or no for which the writer itself names no clause, standard,
-    query or letter of COMPANY. `ours`: COMPANY's letters, for a letter of the contractor settles nothing for COMPANY."""
+    approved (the same letter was let through in three of eight runs), and a no for which the writer itself names no clause, standard, query or
+    letter of COMPANY. `ours`: COMPANY's letters, for a letter of the contractor settles nothing for COMPANY. In 110 stored answers (27 Dec 2026)
+    this caught six of "no", all rightly, and two of "yes", neither rightly: a yes is told to the person only (`loose_yes`)."""
     unread = [_by_code(a, "COMPANY decides it after reading the attachment, unless a clause settles it whatever the attachment says",
                        "the contractor's letter names an attachment and no file of it is held") for a in answers if alone and _GO.match(a["answer"]) and _wants_approval(a["asked"])]  # fmt: skip
     loose = [_by_code(a, "COMPANY decides it, unless a clause or a letter of COMPANY settles it", "the reply names no clause, standard, query or letter of COMPANY for this answer")
-             for a in answers if a["decided_by"] and _YES_NO.match(a["answer"]) and not _settled(a["decided_by"], ours) and not _KEPT_SHUT.search(a["asked"])]  # fmt: skip
+             for a in answers if _NO.match(a["answer"]) and _loose(a, ours) and not _KEPT_SHUT.search(a["asked"])]  # fmt: skip
     return [*unread, *(o for o in loose if o["question"] not in [u["question"] for u in unread])]
 
 
-def _settled(by: str, ours: frozenset[str]) -> bool:
-    return bool(_GROUND.search(by)) or any(letters.key(x) in ours for x in letter_reader.numbers(by))
+def _loose(a: dict[str, str], ours: frozenset[str]) -> bool:
+    by = a["decided_by"]
+    return bool(by) and not _GROUND.search(by) and not any(letters.key(x) in ours for x in letter_reader.numbers(by))
+
+
+def loose_yes(answers: list[dict[str, str]], ours: frozenset[str]) -> list[str]:
+    asked = [a["asked"] for a in answers if _GO.match(a["answer"]) and _loose(a, ours)]
+    return [f"The letter says yes, and names no clause or letter of COMPANY for it: {' / '.join(asked)}"] if asked else []
 
 
 def told(points: list[dict[str, Any]]) -> str:
@@ -139,12 +147,12 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def _same_question(one: str, other: str) -> bool:
-    """The same question in other words: every name and number of the first is in the other, and at least half of its longer words."""
-    words, there = re.findall(r"\w+", Q._plain(one)), set(_key(Q._plain(other)).split())
-    names = {w.casefold() for n, w in enumerate(words) if (n and w[0].isupper()) or any(c.isdigit() for c in w)}
+def _still_asked(one: str, now: list[str]) -> bool:
+    """The question stands among the new ones, perhaps in other words, joined or parted: they hold every name in it and half of its longer words."""
+    words, there = re.findall(r"\w+", Q._plain(one)), {w for x in now for w in _key(Q._plain(x)).split()}
+    names = {w.casefold() for w in words[1:] if w[0].isupper() and w not in ("COMPANY", "CONTRACTOR")}
     long = {w.casefold() for w in words if len(w) > 3}
-    return _key(one) == _key(other) or (bool(long) and names <= there and 2 * len(long & there) >= len(long))
+    return _key(one) in map(_key, now) or (bool(long) and names <= there and 2 * len(long & there) >= len(long))
 
 
 def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
@@ -156,12 +164,6 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     turns += [f"{a['asked']}: the first said that this was not held: {a['not_held']}" for k, a in was.items() if a["not_held"] and k in now and not now[k]["not_held"]]
     turns += [f"{a['asked']}: now {a['answer']}, not in the first list" for k, a in now.items() if k not in was]
     left = [x.partition("?")[0] for x in after["decide"]]
-    gone = []
-    for one in (x.partition("?")[0] for x in before["decide"] if "?" in x):
-        same = next((x for x in left if _same_question(one, x)), None)
-        if same is None:
-            gone.append(one + "?")
-        else:
-            left.remove(same)
+    gone = [one + "?" for one in (x.partition("?")[0] for x in before["decide"] if "?" in x) if not _still_asked(one, left)]
     return [*([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
             *([f"The first writing left this to a person, the second asks it no longer: {' / '.join(gone)}"] if gone else [])]  # fmt: skip

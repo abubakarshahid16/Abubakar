@@ -416,7 +416,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
         doubts = [*([R.NOT_READ] if read is None else []), *([technical_query_second_reader.CUT.format(n=cut)] if cut else [])]
         back = [*code, *R.back(points, alone)]
         doubts += [f"A second AI reader: {R.said(o)}" for o in points if o not in back]
-        kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
+        kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back), *R.loose_yes(made["answers"], ours)]}
         if not back or stop.is_set():
             return kept, seconds, 0
         new = ask(BRIEF[REPLY], f"{whole}\n\n{R.BACK.format(points=R.told(back), reply=first.text)}", reader, step=STEP, seconds=SECONDS)
@@ -428,6 +428,7 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
         except technical_query_direct.NotWritten:
             return kept, seconds, 0  # the first letter stands, with every point open
         doubts += [*R.changed(made, after), *R.corrected(back)]
+        doubts += R.loose_yes(after["answers"], ours)
         return {**after, "second": doubts, "first_letter": made["letter"]}, seconds, new.kept_back
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and a person is told
         return errors.fell_back("letter_reply: the second reading failed; the first letter is kept", exc, ({**made, "second": [R.NOT_READ]}, seconds, 0))
