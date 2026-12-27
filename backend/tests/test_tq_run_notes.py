@@ -114,3 +114,11 @@ def test_the_check_mail_names_the_number_and_not_how_it_was_made(monkeypatch):
 def test_words_of_a_table_stand_in_the_fold():
     draft = _draft("**Company evaluation**\nFine.\n\n**Basis**\n- Book, page 4", notes=(D.TABLE_NOTE.format(names="Book, page 4"),))
     assert N.made(draft) == ["Read from a table: Book, page 4."] and N.points(draft) == []
+
+
+def test_a_sentence_read_from_a_picture_says_so_beside_it_and_is_no_point(monkeypatch):
+    seen = D.PICTURE_SENTENCE.format(sentence="The invented vessel is 12.5 m high.")
+    item = _stored(monkeypatch, (WORK, PICTURE, seen))
+    pieces = [p for line in item["drafts"][-1]["letter"]["lines"] for p in line]
+    assert [p["t"].strip() for p in pieces if p.get("picture")] == ["The invented vessel is 12.5 m high."]
+    assert not any("rests on the picture" in m for m in auto.ready(item)["marks"])

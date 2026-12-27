@@ -831,13 +831,15 @@ def import_message(
                 (data.get("raw_storage_ref"), mid),
             )
             _insert_attachments(conn, mid, data.get("attachments", []))
-            from . import technical_query_approval
+            from . import technical_query_approval, technical_query_follow_up
 
+            # a thank-you or a reminder leaves a reply that is being made, waits for its engineer or is approved as it is; one that went out is looked at
+            idle = data["provider"] != "library" and technical_query_follow_up.adds_nothing(conn, mid)
             was_approved = technical_query_approval.approved_in_store(conn, threaded["query_id"])
             reopened = conn.execute(
                 "UPDATE technical_queries SET status='triage',resolved_at=NULL,resolution_reason=NULL,updated_at=? "
-                "WHERE id=? AND status NOT IN ('received','triage','cancelled')",
-                (now(), threaded["query_id"]),
+                "WHERE id=? AND status NOT IN ('received','triage','cancelled') AND NOT (? AND status IN ('drafting','awaiting_review','changes_requested','approved'))",
+                (now(), threaded["query_id"], int(idle)),
             ).rowcount
             if reopened and was_approved:  # a follow-up mail reopened an approved reply: the approval stops counting, said in the audit
                 technical_query_approval.withdrawn(conn, threaded["query_id"], actor_user_id, "follow_up_received")
@@ -846,7 +848,7 @@ def import_message(
                 threaded["query_id"],
                 "follow_up_received",
                 actor_user_id,
-                "provider thread matched",
+                "provider thread matched" if not idle else "it only thanks or asks for the answer: nothing was started again",
             )
             return get(
                 threaded["query_id"], actor_user_id, is_admin, unrestricted

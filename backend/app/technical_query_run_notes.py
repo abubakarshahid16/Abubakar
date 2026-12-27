@@ -120,13 +120,24 @@ def made(draft: dict[str, Any] | None) -> list[str]:
     return [f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (TABLE, TABLE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
 
 
+def _letters(sentence: str) -> str:
+    return " ".join(re.findall(r"\w+", re.sub(r"\[S\d{1,3}[^\[\]\n]{0,900}\]", " ", sentence).casefold()))
+
+
 def beside_numbers(letter: dict[str, Any] | None, draft: dict[str, Any] | None) -> None:
-    """Each sentence of the letter's layout that holds such a number gets it by name (`numbers`), so the page says it right there."""
-    numbers = _numbers(_stored(draft))
-    if not letter or not numbers:
+    """Each sentence of the letter's layout that holds such a number gets it by name (`numbers`), and one that rests on
+    a picture `picture`, so the page says it right there."""
+    from .technical_query_direct import PICTURE_SENTENCE
+
+    stored = _stored(draft)
+    numbers = _numbers(stored)
+    seen = {_letters(x) for x in _told(stored, PICTURE_SENTENCE)} - {""}
+    if not letter or not (numbers or seen):
         return
     lines = letter.get("lines") or []
     for pieces in lines[: _basis_at(["".join(p["t"] for p in pieces) for pieces in lines])]:
         for piece in pieces:
             if held := [n for n in numbers if _place(n).search(piece["t"])]:
                 piece["numbers"] = held
+            if _letters(piece["t"]) in seen:
+                piece["picture"] = True

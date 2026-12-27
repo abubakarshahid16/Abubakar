@@ -348,6 +348,7 @@ def test_d5_a_picture_and_a_number_nobody_can_find_are_said_beside_the_reply(lib
                                         opens=(("look_at_page", {"document_id": "std", "page": 1}), ("read_pages", {"document_id": "spec", "first_page": 1}))))  # fmt: skip
     beside = " ".join(made["unresolved"])
     assert "Two pumps are shown." in made["result"]["answer"]
+    assert [x for x in made["unresolved"] if x.startswith("This sentence rests on")] == [D.PICTURE_SENTENCE.format(sentence="Two pumps are shown.")]
     assert "Read from the picture of a page" in beside and "777" in beside and "53" not in D.lone_numbers("Plan 53 [S1]", "Plan 53")
 
 

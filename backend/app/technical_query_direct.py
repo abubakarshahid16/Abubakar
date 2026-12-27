@@ -130,6 +130,8 @@ _SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"
 
 NOT_WRITTEN = "The Claude app did not finish this reply ({why}). Nothing was saved: ask for it again."
 PICTURE_NOTE = "Read from the picture of a page, to be compared by the engineer: {names}."
+#: One line for each sentence of the letter that rests on it: its own mark leaves the letter, so nothing beside the sentence said so (28 Dec 2026).
+PICTURE_SENTENCE = "This sentence rests on the picture of a page: {sentence}"
 TABLE_NOTE = "Read from a table of a page, whose cells stand in another order in the page's own text; to be compared by the engineer: {names}."
 NUMBERS_NOTE = "Numbers in the letter that stand on no page Claude opened as text (they may be worked out or read from a picture): {numbers}. Check them."
 LOOSE_NOTES = "The letter has a line \"Notes\" of its own: check that nothing under it was meant for COMPANY's engineer only."
@@ -955,6 +957,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
+    from .technical_query_unsupported import sentences
     from .verified_passages import hits_from_evidence
 
     parts = parts_of(answer.text)
@@ -964,6 +967,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"], *first] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
     rows, basis, pictures, tables, context, unseen_clauses, lost = [], [], [], [], [], [], []
+    shown: set[int] = set()  # the sources that only a picture shows
     papers: set[str] = set()
     with connect() as conn:
         for n in used:
@@ -976,6 +980,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
             if s["seen"]:
                 numbers[n] = 0  # a picture shows it: no quote to find, said beside the reply
                 (tables if s["table"] else pictures).append(name)
+                shown |= set() if s["table"] else {n}
                 basis.append((n, f"- {name}"))
                 continue
             stored = s["words"] and s["document_id"] in scope.authority and scope.store(conn, {
@@ -1032,6 +1037,9 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(KEPT_BACK_NOTE.format(n=answer.kept_back))
     if pictures:
         beside.append(PICTURE_NOTE.format(names="; ".join(dict.fromkeys(pictures))))
+        whole = re.sub(r"([.!?])((?:[ \t]*\[S\d[^\[\]\n]{0,900}\])+)", r"\2\1", "\n".join(letter_lines))  # a mark behind the full stop is that sentence's
+        said = [whole[a:b] for a, b in sentences(whole)]
+        beside += [PICTURE_SENTENCE.format(sentence=_MARK.sub("", x).strip()) for x in said if shown & {int(n) for n in _MARK.findall(x)}]
     if tables:
         beside.append(TABLE_NOTE.format(names="; ".join(dict.fromkeys(tables))))
     if context:

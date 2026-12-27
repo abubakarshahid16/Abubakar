@@ -321,8 +321,45 @@ _REMINDER_WORDS = frozenset(
 _QUERY_NUMBER = re.compile(r"(?:[a-z0-9]+[-_])*(?:tq|cfc|iq)[-_]?\d+")
 
 
+#: What a thank-you holds beside those words.
+_THANKS_WORDS = frozenset("thank thanks many much very noted received receipt acknowledge acknowledged appreciate appreciated ok okay hello hi good morning afternoon evening day best".split())
+#: A line that asks something is only a reminder when it names the answer it waits for ("Is it the same?" asks about the matter).
+_WAITED_FOR = frozenset("expedite reply replies respond response responses answer answers feedback comments status update advise clarification clarifications".split())
+
+
+#: "Reminder 2", "2nd reminder" in a subject.
+_COUNTED = re.compile(r"\b(?:\d{1,2}(?:st|nd|rd|th)\s+)?reminder\b(?:\s*(?:no\.?\s*)?#?\d{1,2}\b)?", re.IGNORECASE)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_][\w-]*", text.casefold())  # of any language: words that are not known here are never "no words"
+
+
 def _reminds(line: str) -> bool:
-    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in re.findall(r"[a-z0-9][\w-]*", line.casefold()))
+    return all(w in _REMINDER_WORDS or _QUERY_NUMBER.fullmatch(w) for w in _words(line))
+
+
+def _plain(text: str | None) -> str:
+    return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
+
+
+def _own_words(text: str, said: str) -> str:
+    """A mail without what it quotes from the mails before it (`said`, their `_plain` texts)."""
+    own = [p for p in re.split(r"\n\s*\n", text.replace("\r", "")) if _plain(p) not in said]
+    return "\n\n".join("\n".join(x for x in p.splitlines() if _plain(x) not in said or (len(_plain(x)) < QUOTED_LINE and not x.lstrip().startswith(">"))) for p in own)
+
+
+def adds_nothing(subject: str | None, body: str | None, before: list[tuple[str | None, str | None]], common: frozenset[str] = frozenset()) -> bool:
+    """A thank-you or a reminder: beside what the mails `before` it (subject, body) say already, every word of it only thanks or asks for the
+    answer. Any other word, a number too, says that it may bring something."""
+    if not _words(body or ""):
+        return False  # nothing was read of it: that is not the same as nothing said
+    known = {w for was, _b in before for w in _words(was or "")} | _REMINDER_WORDS | _THANKS_WORDS | {"re", "fw", "fwd"}
+    own = message_itself(_own_words(body or "", " ".join(_plain(b) for _s, b in before)))
+    lines = [x for x in own.splitlines() if x.strip() and not _GREETING.match(x.strip()) and _norm(x) not in common]
+    return all(w in known or _QUERY_NUMBER.fullmatch(w) for w in _words(_COUNTED.sub(" ", subject or ""))) and all(
+        all(w in _REMINDER_WORDS or w in _THANKS_WORDS or _QUERY_NUMBER.fullmatch(w) for w in _words(x)) and ("?" not in x and "\u061f" not in x or _WAITED_FOR & set(_words(x)))
+        for x in lines)  # fmt: skip
 
 
 #: A line this long that stands in an earlier e-mail is quoted from it; a shorter one ("Yes.") may be new.
@@ -334,19 +371,15 @@ def _with_later(question: str, messages: list[dict], first: dict) -> str:
     only repeats what stands already adds nothing."""
     from .technical_query_company_words import mail
 
-    def plain(text: str | None) -> str:
-        return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
-
     parts, said = [question] if question else [], ""
     for m in messages:
         if m is not first and m.get("is_inbound", 1) and m.get("provider") != "library":
             # what it quotes is taken out first: a quoted "Question:" line, or its length, would hide the new question
-            own = [p for p in re.split(r"\n\s*\n", mail(m.get("body")).replace("\r", "")) if plain(p) not in said]
-            own = ["\n".join(x for x in p.splitlines() if len(plain(x)) < QUOTED_LINE or plain(x) not in said) for p in own]
-            more = email_question("\n\n".join(own), boilerplate(m.get("mailbox_id")))
+            own = _own_words(mail(m.get("body")), said)
+            more = email_question(own, boilerplate(m.get("mailbox_id")))
             if not all(_reminds(line) for line in more.splitlines()):
                 parts.append((f"{LATER}\n" if parts else "") + more)
-        said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
+        said += " " + _plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
     return "\n\n".join(parts)
 
 
