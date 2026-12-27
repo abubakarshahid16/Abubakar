@@ -245,10 +245,11 @@ it("a check by e-mail that never went is not called done, and a text beside a re
   expect(within(steps).getByText(/Check it by e-mail/).textContent).toBe("1. Check it by e-mail");
   expect(within(steps).getByText(/KJO decides/).textContent).toBe("2. KJO decides (done)");
   first.unmount();
-  api.draft.mockImplementation(() => ok(draft({}, { approved_at: "2031-12-09T08:00:00Z", blanks: [] })));
+  api.draft.mockImplementation(() => ok(draft({ check_send: { can: false, why: "It has a reply already." } }, { approved_at: "2031-12-09T08:00:00Z", blanks: [] })));
   render(<LetterReplyPart letter={letter({ replies: [{ letter: "XYZ-ABCDE-99001-L-0031", link: "confirmed" }] as unknown as Letter["replies"] })} />);
   expect(await screen.findByText(/Do not send this text as well/)).toBeTruthy();
   expect(screen.queryByText(/sign it and send it yourself/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send to me for checking" })).toBeNull();
 });
 
 it("our own letter that the contractor answered keeps its corrected text to use", async () => {

@@ -127,11 +127,37 @@ def _other_words(letter: str, held: str) -> bool:
     return bool(runs) and sum(r in known for r in runs) < 0.8 * len(runs)
 
 
+def answers(found: Any) -> list[dict[str, str]]:
+    """The AI's own list: each thing asked, the answer in one word, a paper it could not open that could change it."""
+    return [{k: " ".join(" ".join(_entries(x.get(k))).split()) for k in ("asked", "answer", "decided_by", "not_held")} for x in (found if isinstance(found, list) else []) if isinstance(x, dict)]
+
+
+def _whole(found: Any, listed: list[dict[str, str]]) -> bool:
+    """Each thing asked has one of the six words; else the checks that rest on this list see nothing."""
+    return isinstance(found, list) and bool(listed) and len(listed) == len(found) and all(x["asked"] and x["answer"].lower().strip(" .") in _WORDS for x in listed)
+
+
+_WORDS = ("yes", "conditional", "no", "given", "elsewhere", "open")
+_FIRM = re.compile(r"\W*(?:yes|conditional|no|given)\b", re.IGNORECASE)
+_ATTACHED = re.compile(r"\b(?:attach(?:ed|ments?)|enclos(?:ed|ures?)|encl\.|herewith)(?!\w)", re.IGNORECASE)
+_NOTHING = re.compile(r"\b(?:attachments?|enclosures?|encl\.)\s*(?:\(s\))?\s*[:\-]?\s*(?:nil|none|n/?a|no)\b", re.IGNORECASE)
+
+
+def names_attachment(text: str) -> bool:
+    """The letter says that something came with it ("Attachments: none" says nothing)."""
+    return bool(_ATTACHED.search(_NOTHING.sub(" ", text)))
+
+
+def _too_firm(listed: list[dict[str, str]]) -> list[str]:
+    """The requests answered firmly although the AI itself names a paper it could not open and that could change the answer."""
+    return [f"{x['asked'] or 'one request'} (not held: {x['not_held']})" for x in listed if x["not_held"] and _FIRM.match(x["answer"])]
+
+
 def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], sent: bool = False) -> dict[str, Any]:
     """The AI's answer as it is stored and shown. `held`: the words it was given beside the opened pages, without an earlier text of its own.
     Raises `NotWritten` when it is not the form asked for."""
     form, round_it = _form(text)
-    known = {*_FIELDS, *(("result", "why", "findings") if check else ())}
+    known = {*_FIELDS, "answers", *(("result", "why", "findings") if check else ())}
     round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
@@ -158,8 +184,9 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
         opened = " ".join(D._page_text(conn, d, p, p) for d, p in sorted(reader.opened))
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
+        "answers": (listed_answers := [] if check else answers(form.get("answers"))), "too_firm": _too_firm(listed_answers), "no_list": not check and not _whole(form.get("answers"), listed_answers),
         "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
-        "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks(letter)), f"{opened} {held}"),
+        "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks("\n".join([letter, *_lines(form["decide"])]))), f"{opened} {held}"),  # a text a person may put in from "decide" too: `again` says those that stand in the letter
     }  # fmt: skip
     return again(said, rows)
 
@@ -211,8 +238,15 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         faults.append(f"The clause number of {_which(unseen)} was not seen on its page. Check it.")
     if not in_letter and said.get("result") != RIGHT:  # a letter found right is given back as COMPANY wrote it, without marks
         faults.append("The letter names no source.")
-    if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?!\w)", _MARK.sub("", said["letter"]))]:
+    if lone := [x for x in said.get("numbers", []) if re.search(rf"(?<![\w.]){re.escape(x)}(?![.,]?\d|\w)", _MARK.sub("", said["letter"]))]:
         faults.append(f"Numbers in the letter that stand on no page the AI opened: {', '.join(lone[:12])}. Check them.")
+    if said.get("no_list"):
+        faults.append("The AI did not list its answers in the form asked for, so the app could not check them. Read each decision before you approve.")
+    if said.get("too_firm"):
+        faults.append(f"The letter gives a firm answer, but a paper that could change it was not held. Read that paper first: {'; '.join(said['too_firm'])}")
+    if said.get("alone") and (firm := [x["asked"] for x in said.get("answers", []) if _FIRM.match(x["answer"]) and x["asked"]]):
+        faults.append(f"The contractor's letter names an attachment that the app does not hold (its file has {said['alone']} page(s)). See whether this answer rests on it: {'; '.join(firm)}")
+    faults += said.get("second", [])
     if said.get("kept_back"):
         faults.append(f"{said['kept_back']} of the AI's readings were too long to reach it whole. Something may be missing.")
     ours = {r["letter"]: r for r in rows if r["side"] == letters.OUT}

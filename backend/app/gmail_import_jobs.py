@@ -21,7 +21,7 @@ import uuid
 
 import httpx
 
-from . import gmail_auth, technical_queries
+from . import gmail_auth, gmail_credentials, technical_queries
 from .db import connect
 from .technical_query_replies import ALREADY, NO_QUERY
 
@@ -42,6 +42,8 @@ MAX_AUTO_REQUEUES = 3
 GONE_SENTENCE = "This mailbox is no longer connected, so its import was stopped."
 ADMIN_SENTENCE = "The person who connected this mailbox no longer holds the administrator role, so Gmail is not read. An administrator can connect it again."
 REVOKED_SENTENCE = "Google no longer allows this app to read the mailbox. Connect it again."
+#: The app's data came here from another Mac: Google's permission stays in the Keychain of the Mac it was given on.
+NOT_CONNECTED_HERE = "The mailbox is not connected on this computer. Connect it again; its label and its queries stay."
 GIVEN_UP_SENTENCE = "Gmail could not be read after several tries, so the checking stopped. Use Check now when Gmail is back, or connect the mailbox again."
 WAITING_SENTENCE = "Gmail could not be read just now. It will try again by itself, or use Check now."
 FAILED_SENTENCE = "Gmail could not be read just now. Use Check now to try again."
@@ -340,6 +342,10 @@ def run_job(job_id: str, *, client=None) -> None:
         log.warning("gmail import job failed (PermissionError)")
         _set(job_id, state="failed", error=ADMIN_SENTENCE)
         stop_mailbox(box["id"], "error", ADMIN_SENTENCE)
+        return
+    except gmail_credentials.CredentialMissing:  # the data came here from another Mac: trying again never helps, connecting does
+        _set(job_id, state="failed", error=NOT_CONNECTED_HERE)
+        stop_mailbox(box["id"], "revoked", NOT_CONNECTED_HERE)
         return
     except gmail_auth.GrantWithdrawn:  # the mailbox's Google grant is gone (`gmail_auth.GRANT_GONE`): as a refused token
         log.warning("gmail import job failed: the Google grant is gone")
