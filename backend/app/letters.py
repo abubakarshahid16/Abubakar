@@ -432,7 +432,8 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
         x["newer"] = [
             {"letter": y["letter"], "reference": y["reference"]}
             for y in rows
-            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and y["dated"] > since
+            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and since < y["dated"] <= today.isoformat()
+            and not (_parts(y["letter"])[0] == _parts(x["letter"])[0] and _parts(y["letter"]) < _parts(x["letter"]))  # a lower number of the series is no later letter
             and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (subject and subject == _whole_subject(y["subject"])))
         ]  # fmt: skip
 
