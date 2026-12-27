@@ -47,7 +47,8 @@ def test_broken_characters_and_odd_ids_are_kept(folder):
     from app.claude_session import Answer
 
     class Reader:
-        opened: set = set()
+        def __init__(self):
+            self.opened = set()
 
     S.kept("../odd id", lambda *a, **k: Answer(text="a \ud800 b"))("s", "t", Reader(), step="x")
     (path,) = folder.iterdir()
