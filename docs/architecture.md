@@ -22,7 +22,7 @@ flowchart LR
   W --> S
   W --> E["Send gate<br/>claude_approved.py"]
   E --> C["Claude, through the connected app<br/>claude_host.py"]
-  W --> L["Local model and page reading<br/>Ollama, ocr.py"]
+  W --> L["Page reading on this Mac<br/>ocr.py, embedder.py"]
   A --> X["Word and Excel files<br/>for the engineer"]
 ```
 
@@ -87,13 +87,17 @@ is one pull request with the full tests. A step waits while another change is op
 
 | Step | What | Risk | When |
 |---|---|---|---|
-| 1 | Finished reports in `docs/` go to `docs/history/`; links in code and tests are corrected with them | very low | now possible |
-| 2 | `scripts/`: folders for daily use, checks, one-time tools | low; start files and the installer name some paths, these stay | after step 1 |
-| 3 | Switches: decide each from its own written recommendation (make permanent, test, remove) | medium, the owner's approval per list | after the reply repairs are live |
-| 4 | `main.py`: the remaining routes move to `api/`, one area at a time | low, no logic changes | after step 2 |
-| 5 | Folders for `mail/`, `chat/`, `dashboard/`, `documents/`, `standards/` | medium; many imports, patched paths in tests | one folder per release |
-| 6 | Review: folder, and one way for each job done twice | high; needs the scored review papers before and after | later |
-| 7 | `technical_queries/` and `letters/` | high while they are being repaired | last |
+| 1 | Dead old ways: the local writer that `claude_only.py` refuses anyway (`agent_local*.py`, `agent_review_local*.py`, `aim_review/local_model.py`, the start of Ollama in `scripts/start-system.sh`), the retired switch `LOCAL_REASONING_ENABLED`, the package `pyarrow` that nothing imports | medium: many modules ask these files something, and the tests use the local writer as a stand-in for Claude. In 3 or 4 small changes | first |
+| 2 | Finished reports in `docs/` go to `docs/history/`; links in code and tests are corrected with them | very low | any time |
+| 3 | `scripts/`: folders for daily use, checks, one-time tools | low; start files and CI name some paths, these stay | after step 2 |
+| 4 | Switches: decide each from its own written recommendation (make permanent, test, remove) | medium, the owner's approval per list | after the reply repairs are live |
+| 5 | `main.py`: the remaining routes move to `api/`, one area at a time | low, no logic changes | after step 3 |
+| 6 | Folders for `mail/`, `chat/`, `dashboard/`, `documents/`, `standards/` | medium; many imports, patched paths in tests | one folder per release |
+| 7 | Review: folder, and one way for each job done twice, the old engine behind `REVIEW_OLD_ENGINE_ENABLED` included | high; needs the scored review papers before and after | later |
+| 8 | `technical_queries/` and `letters/`, with what is left of the local writer in them | high while they are being repaired | last |
+
+**What step 1 leaves alone.** The letter files do not touch the local writer. Six files of the technical queries do (`technical_query_auto`, `_jobs`,
+`_questions`, `_app_draft`, `_redraft`, `api/technical_queries.py`): their dead branches wait for step 8.
 
 For each step: name the files, check that no open change touches them, move, run the full tests, one fresh reviewer, combined install. The
 target folders are at the end of `system-map.md`.

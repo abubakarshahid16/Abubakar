@@ -26,27 +26,40 @@ same on both, and so is the user name: stored e-mails carry their full path (`gm
 
 ## 1. Prepare NEW (any day; the live app is not touched)
 
-| Needed | Version on OLD, 25 Dec 2026 |
+Only what the present code uses (checked in the code on 27 Dec 2026). A program that is not in this table does not go on NEW.
+
+| Needed | What the app uses it for | Version on OLD, 25 Dec 2026 |
+|---|---|---|
+| macOS 14 or newer | `onnxruntime`; the microphone needs macOS 26 | 26.5.1 |
+| Free disk | 28 GB data + backups. The daily retention keeps up to 18 sets (7 days, 12 months): 600 GB free, on each of the two disks | |
+| Python 3.12 exactly | the server | 3.12.15 |
+| Node 24 with npm | the pages | 24.22.0 / 11.19.1 |
+| Apple's Command Line Tools | `git`, and `swiftc` for the microphone (`heard.py`) | |
+| LibreOffice | draws the pages of Word files and filled reply forms (`vector_convert.py`, `word_render.py`) | 26.8.3 |
+| Claude's command line program | writes replies, chat and reviews (`claude_session.py`). Signed in by the owner, not before the switch | 2.1.348 |
+| gitleaks | only where code is written: the check for secrets before a push | 8.30.1 |
+
+**Left out on purpose**
+
+| Not on NEW | Why |
 |---|---|
-| macOS | 26.5.1 (14 at least: `onnxruntime`) |
-| Free disk | 28 GB data + backups. The daily retention keeps up to 18 sets (7 days, 12 months): 600 GB free, on each of the two disks |
-| Python | 3.12.15 (3.12 exactly) |
-| Node / npm | 24.22.0 / 11.19.1 |
-| Git, gitleaks | 2.50.1, 8.30.1 |
-| Claude | 2.1.348 |
-| LibreOffice, Word, 7-Zip | 26.8.3, 16.118.1, 26.06 |
-| For the microphone only | macOS 26, Apple's Command Line Tools (`swiftc`), the English speech language |
-| Ollama | 0.40.6, with `qwen3.5:9b-q4_K_M` only; never the 35B model |
+| Ollama and every local writing model | Since 16 Dec 2026 all reasoning runs on the connected Claude app; `claude_only.py` refuses the local model and no setting brings it back. The small search and page-reading models of `scripts/fetch_models.py` are something else and stay |
+| Microsoft Word | The app never starts it: it makes Word files itself. Useful for a person who opens them, on any computer |
+| 7-Zip | No code calls it: ZIP files are opened by Python |
+| The proof folder of OLD (`mirror/proof`), with its start and update scripts | Grown over many orders, tied to OLD's folders. NEW gets one short start file and one short update file, tried in the trial |
+| Old backups, test copies, old databases, other clones | Not used by the app |
 
 1. Clone the repository, check out OLD's commit, `git config core.hooksPath .githooks`.
-2. `python3.12 -m venv .venv`, then install OLD's exact package list (`pip freeze` of OLD's venv), not only `requirements.txt`: most packages that come
-   in through others are not pinned there.
+2. `python3.12 -m venv .venv`, then `backend/requirements.txt`. Compare with `pip freeze` of OLD: packages that come in through others are not
+   pinned there, so take OLD's version where one differs and a test or a page shows it.
    Then the private files that sit beside the code and are in no clone. `git status --ignored --short` on OLD names them; needed are every
    `*.local.json` under `backend/app/reference` and `.githooks/client-identifiers.local` (without it the client-name check before a commit is
-   skipped). Not the rest of that list.
+   skipped), and `scripts/register_facilities.local.json` (the register import reads it). Not the rest of that list.
 3. `python scripts/fetch_models.py`, then `--verify-only`. In `frontend`: `npm ci`.
-4. Copy the start and update scripts of the proof folder as files, and compare their checksums. The update gate expects a running live app, so it
-   cannot do the first install; one update is tried on NEW before NEW is called ready.
+4. Folders on NEW, side by side in `~/project`: `Abubakar` (the running app, its one data folder is `backend/data`), `server` (start file, update file,
+   logs), `backups`, `dev` (a second clone for development and tests, never with client data), `trial-data`. Nothing else.
+5. The update file is new and short: checked backup, stop, `git` to the wanted commit, packages, start, health check, and back to the old commit if that
+   fails. One update is tried on NEW before NEW is called ready.
 
 ## 2. Trial (the live app keeps running on OLD)
 
@@ -92,15 +105,15 @@ Only when the owner's list is done (all papers in, TQ and CFC, letters and the a
   writes two launch agents and prints the lines that load them. The app is started at sign-in and whenever it is down (looked at every minute),
   never into an update; every night at 02:30 a proven backup is made and copied to the second disk.
   `scripts/server_keeper.py status --data-dir ... --backups ...` says in one look whether all is well.
-- **What the nightly backup does not hold:** `backend/.env`, the private files of section 1 step 2, and the start and update scripts. The owner keeps a protected copy of them. The second disk
+- **What the nightly backup does not hold:** `backend/.env`, the private files of section 1 step 2, and the start and update files. The owner keeps a protected copy of them. The second disk
   holds client papers: it is encrypted (Disk Utility, APFS Encrypted) and stays in the locked room.
 - macOS may refuse a background program an external disk until somebody allows it once. So the first backup is started by hand, as the agent:
   `launchctl kickstart gui/$(id -u)/com.rag-intelligence.backup`, and `status` is read afterwards.
 - The Claude connection has its own agent: `scripts/mcp_host_launch_agent.py install`, then the lines it prints.
 - To stop the app on purpose (also before `library_transfer.py --write`): `touch LIVE/backend/data/server_keeper/PAUSED` first, or the keeper starts
   it again within a minute. Remove the file afterwards.
-- The start script must also start the pages when only the pages are down. The script in use on 25 Dec 2026 stops early in that case: repair it in the
-  trial.
+- The start file must also start the pages when only the pages are down. OLD's own start script stops early in that case; `scripts/start-system.sh` does it
+  right, but still looks for Ollama (step 1 of the tidying plan in `architecture.md`).
 - No sleep, and on again after a power cut (asks for the Mac's password): `sudo pmset -a sleep 0 disksleep 0 autorestart 1 womp 1`.
 - **Sign-in after a restart.** Claude's sign-in and the Gmail token open only when the user is signed in. So the owner chooses:
   automatic sign-in (the app comes back by itself, the disk is then not encrypted by FileVault, the Mac must stand in a locked room), or FileVault on
