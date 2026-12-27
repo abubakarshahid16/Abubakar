@@ -849,8 +849,7 @@ def test_a_newer_letter_on_the_matter_is_named_beside_a_reply_that_is_not_sent()
     letters.read_files()
     line = (B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None)
     letters.load_log(letter_log.read(_log((*line, "Under sign")))[0], "u1")
-    row = next(r for r in api._list(ALL())["rows"] if r["letter"] == A + "15")
-    assert {x["letter"] for x in api.LetterOut.model_validate(row).model_dump()["newer"]} == {A + "16", A + "17"}
+    assert {x["letter"] for x in api.LetterOut.model_validate(_row(A + "15")).model_dump()["newer"]} == {A + "16", A + "17"}
     assert _row(A + "16")["newer"] == []  # no reply is written for it
     letters.load_log(letter_log.read(_log((*line, "Closed")))[0], "u1")
     assert _row(A + "15")["newer"] == []  # sent: nothing to hold back
