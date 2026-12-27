@@ -455,6 +455,10 @@ def _told(conn, log: dict[str, dict]) -> set[str]:
     return {x for x in told if _of_the_project(x)}
 
 
+#: A file of more pages holds more than the letter.
+BUNDLE = 10
+
+
 def _read_all(conn, scope: access.AccessScope):
     """Everything the project holds, whoever asks: where a letter stands is one truth for all. Beside it, which letters the caller may see
     (`seen`), and which files. Only `overview` turns this into what is shown."""
@@ -474,10 +478,10 @@ def _read_all(conn, scope: access.AccessScope):
     series = {_parts(x)[0] for x in told}
     # the caller's own files first; of two copies of a letter the one with a page of its own stands in front at the end. A paper that surely
     # is a letter stands before one that only has the number and a subject; of these the PDF, for the Word file is not the signed one; then
-    # the shortest: an invoice or another firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
+    # one that is not a thick bundle: an invoice or another firm's letter behind it stood in front for three of 76 letters (27 Dec 2026)
     def front(x) -> tuple:
         r, mine = x
-        return not mine, scope.may_read(r["document_id"]), bool(r["is_letter"]), (r["filename"] or "").lower().endswith(".pdf"), -(r["page_count"] or 0)
+        return not mine, scope.may_read(r["document_id"]), bool(r["is_letter"]), (r["filename"] or "").lower().endswith(".pdf"), 0 < (r["page_count"] or 0) <= BUNDLE
 
     for r, mine in sorted(rows, key=front):
         x = r["letter"]

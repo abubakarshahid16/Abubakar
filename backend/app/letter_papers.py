@@ -16,12 +16,16 @@ _STOP = re.compile(r"^[ \t]*(?:(?:reply|response)\s+(?:required|date|by)|require
 #: How an entry begins: a number, a name with a number ("Attachment 2", "ATT2"), or a dash.
 _NUMBER = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:](?!\d)[ \t]*")
 _NAMED = re.compile(r"[ \t]*(?:att(?:achment)?|annex|appendix|enclosure)\.?[ \t_-]*(?:no\.?[ \t]*)?(?:\d+|[ivx]+)(?![a-z0-9])", re.IGNORECASE)
-_DASH = re.compile(r"[ \t]*(?:[-\u2022\u25cf*]|\(?[a-z][.)])[ \t]+", re.IGNORECASE)
+_DASH = re.compile(r"[ \t]*(?:[\u2022\u25cf\u2013*]|-[ \t]|\(?(?:[a-z]|[ivx]{2,4})[.)][ \t])[ \t]*", re.IGNORECASE)
 _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
 _YES = re.compile(r"[ \t]*yes\b[ \t.,;:]*", re.IGNORECASE)
-_NONE = re.compile(r"\W*(?:no|none|nil|not\s+applicable|n\s*[/.]?\s*a)?\W*", re.IGNORECASE)
-_SENT = re.compile(r"\b(?:attach(?:ed|es|ing)?|enclos(?:ed|es|ing)|herewith)\b", re.IGNORECASE)
-_MOST = 60
+#: "No", "None attached", "Not applicable (N/A)", "No, see our last letter", "No Reply required: Yes"; never "No objection form".
+_NONE = re.compile(r"\W{0,5}(?:no|none|nil|not applicable|n ?[/.]? ?a)\b(?:\W*$|\.? ?[,;(].*|\.? (?:attach\w*|enclos\w*)\W*$|\.? (?:reply|response) (?:required|date|by)\b.*)", re.IGNORECASE)
+_BOTH = re.compile(r"\byes\b.*\bno\b|\bno\b.*\byes\b", re.IGNORECASE)
+_SENT = re.compile(r"\b(?:attach(?:ed|es|ing)?|enclos(?:ed|es|ing)|herewith)\b|\b(?:attachments?|enclosures?) (?:to|of|with) this letter\b", re.IGNORECASE)
+_CLOSE = re.compile(r"^ ?(?:yours|(?:with )?(?:best|kind) regards|sincerely)\b", re.IGNORECASE | re.MULTILINE)
+_MOST = 120
+_WIDE = 2_000  # characters of one line; no list has more
 #: The list says "Yes" and no more.
 UNNAMED = "a paper that the list does not name"
 
@@ -33,18 +37,25 @@ class Papers(NamedTuple):
     fault: str  # for the engineer, empty when nothing is missing
 
 
+def _plain(text: str) -> str:
+    return "\n".join(re.sub(r"[ \t\r]+", " ", line)[:_WIDE] for line in text.split("\n"))
+
+
 def _value(text: str) -> list[str] | None:
-    """The lines of the field, from the label to the next field; an empty line stands for a gap. None without such a field."""
-    text = text.replace("\r", "")
+    """The lines of the field, from the label to the next field; an empty line stands for a gap. None without such a field. The first field
+    below the closing words is the letter's own: another firm's paper behind it in the same file can have such a field too."""
+    text = _plain(text)
     fields = list(_LABEL.finditer(text))
     if not fields:
         return None
-    m = next((x for x in reversed(fields) if x["same"] is not None), fields[-1])
+    close = _CLOSE.search(text)
+    own = [x for x in fields if close and x.start() > close.start()] or fields
+    m = next((x for x in own if x["same"] is not None), own[0])
     lines: list[str] = []
     for line in [m["same"] or "", *text[m.end() :].removeprefix("\n").split("\n")[:_MOST]]:
         if lines and _STOP.match(line):
             break
-        lines.append(line.strip())
+        lines.append(line.strip() if any(c.isalnum() for c in line) else "")  # a colon, a dash or an empty box alone says nothing
     return lines
 
 
@@ -53,7 +64,9 @@ def _begins(line: str, style: re.Pattern[str] | None, last: int) -> bool:
     if style is None:
         return False
     m = style.match(line)
-    return bool(m) and (style is not _NUMBER or int(m[1]) > last)
+    if style is _NUMBER:  # "3.10850 Plan" below entry 2 is entry 3, although it looks like a decimal number
+        return int(m[1]) > last if m else bool(re.match(rf"\(?{last + 1}\.\d{{2}}", line))
+    return bool(m)
 
 
 def listed(text: str) -> list[str] | None:
@@ -65,7 +78,9 @@ def listed(text: str) -> list[str] | None:
     first = next((k for k, x in enumerate(lines) if x), None)
     if first is None:
         return None  # a label without an answer (some scans print all labels first): the letter's own words decide
-    if _NONE.fullmatch(lines[first]):
+    if _BOTH.search(lines[first]) and not _NONE.match(lines[first]):
+        return None  # two boxes, and which one is ticked cannot be read
+    if _NONE.match(lines[first]):
         return []
     if _YES.fullmatch(lines[first]) and not any(lines[first + 1 :]):
         return [UNNAMED]
@@ -87,10 +102,9 @@ def listed(text: str) -> list[str] | None:
             continue
         if not items or _begins(line, style, last) or (style is None and gap):
             items.append(line)
+            last = int(m[1]) if (m := re.match(r"\(?(\d{1,2}) ?[.)\-:]", line)) else last
         elif not gap:
             items[-1] += f" {line}"
-        if style is _NUMBER and (m := _NUMBER.match(line)):
-            last = max(last, int(m[1]))
         gap = False
     if len(items) > 1 and style and not style.match(items[0]) and items[0].endswith(":"):
         items = items[1:]  # "as listed below:"
@@ -110,24 +124,26 @@ def names_one(text: str) -> bool:
     """Something came with the letter, by its own list; without a list by its words. A list that says "none" is believed, unless the letter
     itself says that it sends something ("Attachment II" of the contract is no such word)."""
     said = listed(text)
-    return bool(said) or (letter_reply_checks.names_attachment(text) if said is None else bool(_SENT.search(text)))
+    return bool(said) or (letter_reply_checks.names_attachment(text) if said is None else bool(_SENT.search(_plain(text))))
 
 
-def papers(text: str, held: list[str], unread: list[str], copies: Sequence[str] = ()) -> Papers:
-    """`text`: the letter's own pages; `held`: one line for each file held with it; `unread`: the names of files held but not readable;
+def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = ()) -> Papers:
+    """`text`: the letter's own pages; `held`: one line for each file held with it; `shut`: how many more files of it are held that could not be read
+    or may not be given: counted, never named, for the warning is stored and others read it;
     `copies`: files that are this letter once more, which are no papers of its list."""
     said = listed(text)
     short = bool(said) and len(held) < len(said)
-    if not (said or held or unread or copies):
+    if not (said or held or shut or copies):
         return Papers(said, "", "")
-    parts = [f"{head}:\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("The letter lists", said or []), ("Held with it", held), ("Held, but nobody could read it", unread), ("The letter itself once more, or another letter with its number", copies)) if lines]
-    told = "THE PAPERS THAT CAME WITH THIS LETTER\n" + "\n".join(parts)
+    parts = [f"{head}:\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("The letter lists", said or []), ("Held with it", held), ("The letter itself once more, or another letter with its number", copies)) if lines]
+    more = f"{shut} more file{'' if shut == 1 else 's'} of this letter {'is' if shut == 1 else 'are'} held, but could not be read or may not be given to the AI."
+    told = "THE PAPERS THAT CAME WITH THIS LETTER\n" + "\n".join([*parts, *([more] if shut else [])])
     if said:
         told += ("\nCompare the two lists one by one. A listed paper that is not among those held may stand in the library under another name or another letter, or behind the letter in its own file: "
                  "look there first. When you do not find it, it is not held: name it under \"not_held\", and an answer that could turn on it is \"open\".")  # fmt: skip
     told += "\nOpen each held paper that an answer turns on."
     faults = [
         f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. Look what is missing before you approve. Listed: {' / '.join(said)}" if short else "",
-        f"The app holds {'a file' if len(unread) == 1 else 'files'} of this letter that nobody could read: {' / '.join(unread)}" if unread else "",
+        f"{more} Read before you approve." if shut else "",
     ]
     return Papers(said, told, " ".join(x for x in faults if x))

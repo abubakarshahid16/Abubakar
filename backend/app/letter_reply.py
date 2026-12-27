@@ -258,7 +258,7 @@ def _around(rows: list[dict[str, Any]], row: dict[str, Any], given: frozenset[st
     sent = [r for r in ours if letter_reply_checks.shown_as_sent(r)]
     kept = [r for r in ours if not letter_reply_checks.shown_as_sent(r)]
     same_side = [x for x in cited if letters.key(x) != row["letter"] and letters._parts(letters.key(x))[0] == letters._parts(row["letter"])[0]]
-    earlier = [line(names[letters.key(x)]) if letters.key(x) in names else f"{x} | not held" for x in same_side]
+    earlier = [line(names[letters.key(x)]) if letters.key(x) in names else f"{x} | not among the letters given here" for x in same_side]
     later = [r for r in names.values() if r["letter"] in _naming(rows, row["letter"], read) and letters.key(r["letter"]) not in {letters.key(x) for x in same_side}]
     return "\n\n".join(part for part in (
         "OTHER LETTERS OF THE SAME SENDER THAT THIS ONE NAMES (open them: this letter may repeat, change or remind of them):\n" + "\n".join(earlier) if earlier else "",
@@ -301,7 +301,6 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
         open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE))])
-        doubts = doubts if x in nearest else []  # of one that is only named: its words and what is open
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -358,7 +357,8 @@ def _write(job: Job) -> dict[str, Any]:
         copies = {d for (d,) in conn.execute("SELECT document_id FROM letter_files WHERE letter=? AND is_letter=1", (row["letter"],))}
         given = gate(frozenset(r["document_id"] for r in rows if r["document_id"] in readable))
         read = {d: json.loads(facts) for d, facts in conn.execute("SELECT document_id, facts FROM letter_files WHERE facts IS NOT NULL") if d in given}
-        unread = [r[0] for r in conn.execute("SELECT COALESCE(f.name, d.filename) FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=? AND d.status IN ('no_searchable_content','failed','stopped') ORDER BY 1", (row["letter"],))]
+        own_files = {d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (row["letter"],))}
+        shut = len(own_files - {row["document_id"], *beside})
         before = _newest(conn, job.letter)
     own, refused = reader.call("read_pages", {"document_id": job.document_id, "first_page": 1, "last_page": library_reader.PAGES_AT_ONCE})
     if refused:
@@ -368,7 +368,7 @@ def _write(job: Job) -> dict[str, Any]:
     near = [x for x in map(letters.key, cited) if x != row["letter"] and letters._parts(x)[0] == letters._parts(row["letter"])[0]]
     with connect() as conn:
         same = _same_matter(conn, rows, row, readable, gate, [*near, *_naming(rows, row["letter"], read)])
-    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], unread, [reader.line(d) for d in beside if d in copies])
+    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies])
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""
@@ -377,7 +377,7 @@ def _write(job: Job) -> dict[str, Any]:
     asked = f"{row['subject'] or ''}\n{own[0]['text']}"
     earlier, examples = company_way_of_deciding.examples(asked, None, admin=scope.is_admin, leave_out=company_way_of_deciding.numbers_in(asked))
     pages = _pages_of(job.document_id)
-    names_one = not beside and job.kind == REPLY and letter_papers.names_one(own[0]["text"])
+    names_one = not set(beside) - copies and job.kind == REPLY and letter_papers.names_one(own[0]["text"])
     alone = names_one and pages <= SHORT  # in a longer file it can stand behind the letter: then only the session is told to look
     whose = f"COMPANY'S LETTER TO CHECK, {'SHOWN AS SENT' if letter_reply_checks.shown_as_sent(row) else 'NOT SHOWN AS SENT'}" if job.kind == CHECK else "THE CONTRACTOR'S LETTER TO ANSWER"
     told = [p for p in (
@@ -444,9 +444,9 @@ def _second_read(made: dict[str, Any], first: claude_session.Answer, whole: str,
         kept = {**made, "second": [*doubts, *(f"A second AI reader: {R.said(o)}" for o in back)]}
         if not back or stop.is_set():
             return kept, seconds, 0
+        kept["second"] = [R.NOT_AGAIN, *kept["second"]]  # until the second writing is whole
         new = ask(BRIEF[REPLY], f"{whole}\n\n{R.BACK.format(points=R.told(back), reply=first.text)}", reader, step=STEP, seconds=SECONDS)
         seconds += new.seconds
-        kept["second"] = [R.NOT_AGAIN, *kept["second"]]  # until the second writing is whole
         if new.ended != claude_session.FINISHED:
             return kept, seconds, 0
         try:

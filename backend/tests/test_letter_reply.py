@@ -301,7 +301,7 @@ def test_a_blocked_letter_and_a_text_resting_on_a_blocked_paper_stay_here(ai, mo
     real = claude_approved.refusal
     monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if blocked & set(claude_approved.carried() or ()) else real())
     _write(remark="Shorter.")
-    assert "SECRET" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
+    assert "PAYROLL" not in ai[0][1][1] and "00016" not in ai[0][1][1] and "ONLY IN THE LOG" not in ai[0][1][1]
     blocked.add("contract")
     _write(remark="Shorter still.")
     assert "Shorter still." in ai[0][2][1] and "COMPANY does not send the data sheets." not in ai[0][2][1]
@@ -316,7 +316,7 @@ def test_of_two_copies_only_the_words_of_the_one_that_may_go_out_are_named(ai, m
     real = claude_approved.refusal
     monkeypatch.setattr(claude_approved, "refusal", lambda: ("BLOCKED", "no") if "a16" in (claude_approved.carried() or ()) else real())
     _write()
-    assert "SECRET" not in ai[0][0][1]
+    assert "PAYROLL" not in ai[0][0][1]
 
 
 def test_an_attachment_already_sent_is_named(ai):
@@ -1021,7 +1021,7 @@ def test_some_attachments_missing_is_told_to_the_writer_the_second_reader_and_th
     ai[1][:] = [_said(), "[]"]
     faults = _write(f"{MINE}16")["text"]["faults"]
     (fault,) = [f for f in faults if "lists 3 attachments" in f]
-    assert "holds 1 file with it" in fault and "CV of the second person, with its certificates" in fault and "nobody could read: " in fault and "Chart.pdf" in fault
+    assert "holds 1 file with it" in fault and "CV of the second person, with its certificates" in fault and "1 more file of this letter is held" in fault and "Chart.pdf" not in fault
     for session in ai[0]:
         assert "THE PAPERS THAT CAME WITH THIS LETTER" in session[1] and "- 2. CV of the second person" in session[1] and "- a16 | " in session[1]
 
@@ -1049,6 +1049,11 @@ def test_all_attachments_held_or_none_listed_raises_nothing(ai):
     ("Attachments:\n(1) One\n(2) Two\nReply required: No", ["(1) One", "(2) Two"]),
     ("Attachments:\nATT1 Plan\nATT2_List\nReply required: No", ["ATT1 Plan", "ATT2_List"]),
     ("Attachments:\n1\n01-One\n2\n01-Two\nReply required: No", ["1. 01-One", "2. 01-Two"]), ("Attachments: 1. 7-One 2. 7-Two", ["1. 7-One", "2. 7-Two"]),
+    ("Attachment(s)\n:\n1. One\n2. Two", ["1. One", "2. Two"]), ("Attachments: None attached", []), ("Attachments: Not applicable (N/A)", []), ("Attachments: No, see letter 5", []),
+    ("Attachments: No    Reply required: Yes", []), ("Attachments: Yes [ ] No [x]", None), ("Attachments:\ni. One\nii. Two\niii. Three", ["i. One", "ii. Two", "iii. Three"]),
+    ("Attachments:\n\u2022One\n\u2022Two", ["\u2022One", "\u2022Two"]),
+    ("Attachments: 1. One\n===== page 2\nQUOTATION\nAttachments: None", ["1. One"]), ("Attachments: No\n===== page 2\nQUOTATION\nAttachments: 1. Price 2. Terms", []),
+    ("Attachments:\n1. One\n2. Two\nsize 1.25 m\n3.10850-Plan\n4. Four", ["1. One", "2. Two size 1.25 m", "3.10850-Plan", "4. Four"]), ("Attachments: as listed:\n1. One\n2. Two", ["1. One", "2. Two"]),
     ("Attachments: 1. One 2. Two of 5\nReply required: No", ["1. One", "2. Two of 5"]),
     ("Attachments: as listed below:\n1. One\n2. Two", ["1. One", "2. Two"]),
 ])  # fmt: skip
@@ -1066,6 +1071,37 @@ def test_a_second_copy_of_the_letter_is_no_paper_of_its_list(ai):
     assert "holds no files with it" in fault and "The letter itself once more" in ai[0][0][1]
 
 
+def test_a_file_that_the_caller_may_not_open_is_counted_and_never_named(ai, second):
+    _paper("d16", f"{MINE}00016.pdf", _lists("1. CV of the first person"))
+    _paper("s16", f"{MINE}00016 PAYROLL.pdf", "", status="no_searchable_content")
+    _paper("r16", f"{MINE}00016 DIVORCE.pdf", "Invented words.")
+    letters.read_files()
+    ai[1][:] = [_said(), "[]"]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(letter_reply, "Gate", type("G", (letter_reply.Gate,), {"__call__": lambda self, ids: super(type(self), self).__call__(frozenset(ids) - {"r16", "s16"})}))
+        text = _write(f"{MINE}16")["text"]
+    everything = json.dumps(text) + "".join(x[1] for x in ai[0])
+    assert "2 more files of this letter are held" in " ".join(text["faults"]) and "PAYROLL" not in everything and "DIVORCE" not in everything
+
+
+def test_a_second_writing_that_breaks_is_said(ai, second, monkeypatch):
+    run = letter_reply._second_read
+
+    def broken(*a, ask, **k):
+        return run(*a, ask=lambda brief, *b, **c: 1 / 0 if c["step"] == letter_reply.STEP else ask(brief, *b, **c), **k)
+
+    monkeypatch.setattr(letter_reply, "_second_read", broken)
+    ai[1][:] = [_said(), json.dumps([_point()])]
+    faults = _write()["text"]["faults"]
+    assert any("nobody asked about" in f for f in faults) and any("none of these points is repaired" in f for f in faults)
+
+
+def test_a_list_of_one_very_long_line_is_read_at_once():
+    start = time.perf_counter()
+    letter_reply.letter_papers.listed("Attachments: " + "." * 50_000 + "a\nattachment" + " " * 50_000 + "x")
+    assert time.perf_counter() - start < 1
+
+
 @pytest.mark.parametrize(("body", "names"), [("As in Attachment II of the contract.", False), ("The CV is attached.", True)])
 def test_a_list_that_says_none_is_believed_unless_the_letter_sends_something(body, names):
     assert letter_reply.letter_papers.names_one(_in(body=body)) is names
@@ -1080,7 +1116,7 @@ def test_an_earlier_and_a_later_letter_of_the_same_sender_are_named(ai):
     _write(f"{MINE}16")
     task = ai[0][1][1]
     names, later = task.index("THAT THIS ONE NAMES"), task.index("THAT NAME THIS ONE")
-    assert names < task.index("| document d15", names) < later and f"{MINE}00009 | not held" in task and "document d17" in task[later:]
+    assert names < task.index("| document d15", names) < later and f"{MINE}00009 | not among the letters" in task and "document d17" in task[later:]
     assert "The reply to" in task and "The first reply." in task  # so that two letters never say two things
 
 
