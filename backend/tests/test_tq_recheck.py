@@ -160,3 +160,20 @@ def test_s1_the_second_look_goes_on_where_it_stopped(library):
 
 def test_s8_two_ways_to_write_a_noise_level():
     assert D.lone_numbers("The level is 85 dBA.", "Noise: 85 dB(A)") == D.lone_numbers("The level is 85 dB(A).", "Noise: 85 dBA") == []
+
+
+@pytest.mark.parametrize(("page", "wrong"), [("48 mm", "48 m"), ("48 mm", "48 cm"), ("12 bar", "12 kPa"), ("12 bar", "12 MPa"), ("20 kg", "20 t")])
+def test_s8_a_wrong_unit_of_the_same_family_is_named(page, wrong):
+    assert D.lone_numbers(f"It is {wrong}.", f"The value is {page}.") == [wrong] and D.lone_numbers(f"It is {page}.", f"The value is {page}.") == []
+
+
+@pytest.mark.parametrize(("page", "same"), [("48 mm", "0.048 m"), ("12 bar", "1.2 MPa"), ("12 bar", "1200 kPa")])
+def test_s8_the_same_value_in_another_unit_is_quiet(page, same):
+    assert D.lone_numbers(f"It is {same}.", f"The value is {page}.") == []
+
+
+def test_t10_leaving_one_thing_open_does_not_answer_a_yes_of_the_list(library, on):
+    made = draft(*library, sessions(with_line("CONTRACTOR meets the outlay itself. This reply does not decide the schedule.", {**COST, "cost_or_time": "yes"}), "[]"))
+    assert any(D.COST_UNSEEN in x for x in notes_of(made)) and held(made)
+    asked = {**COST, "question": "Who bears the cost?"}
+    assert D._cost_unseen([asked], with_line("This reply does not decide cost or time.", asked)) == []

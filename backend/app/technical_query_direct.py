@@ -371,8 +371,8 @@ def lone_numbers(letter: str, texts: str) -> list[str]:
     same = {re.match(r"[\d.,]*", raw).group(0) for key, raw in mine.items() if key in there}  # 4.8 cm where the page has 48 mm
     lone = [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held and raw not in same]
     bare = set(figures(technical_query_second_reader._VALUE.sub(" ", texts)))  # a table keeps the unit in its heading
-    seen = {figure for figure, _unit in there}
-    lone += [raw for (figure, unit), raw in mine.items() if len(re.sub(r"\D", "", raw)) > 1 and figure in seen and (figure, unit) not in there and figure not in bare]
+    seen = {f for m in technical_query_second_reader._VALUE.finditer(texts) for f in figures(m.group(1))}  # as written: 48 mm on the page, 48 m in the letter
+    lone += [raw for (figure, unit), raw in mine.items() if len(re.sub(r"\D", "", raw)) > 1 and (figure, unit) not in there and not bare & (written := set(figures(re.match(r"[\d.,]*", raw).group(0)))) and seen & written]
     return [*lone, *(raw for key, raw in mine.items() if len(re.sub(r"\D", "", raw)) == 1 and key not in there)]
 
 
@@ -486,13 +486,14 @@ def _letter_part(answer: str, *more: str) -> str:
 
 
 def _cost_unseen(decisions: list | None, letter: str) -> list[str]:
-    """`COST_UNSEEN` when the list settles cost or time and no sentence of the letter is held for it or leaves it open."""
+    """`COST_UNSEEN` when the list settles cost or time and no sentence of the letter is held for it (or, where only the question asks for it, leaves it open)."""
     from .technical_query_unsupported import sentences
 
     if not technical_query_second_reader.settles_cost(decisions):
         return []
     text = _letter_part(letter)
-    seen = any(technical_query_cost.states(text[a:b]) or technical_query_cost.leaves_open(text[a:b]) for a, b in sentences(text))
+    marked = technical_query_second_reader.settles_cost(decisions, asked=False)  # a list that says so outright is not answered by "this reply does not decide the schedule"
+    seen = any(technical_query_cost.states(text[a:b]) or (not marked and technical_query_cost.leaves_open(text[a:b])) for a, b in sentences(text))
     return [] if seen else [COST_UNSEEN]
 
 
