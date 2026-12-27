@@ -1112,12 +1112,13 @@ def test_a_longer_file_of_the_letter_may_hold_its_papers(ai):
         conn.execute("UPDATE documents SET page_count = CASE id WHEN 'z16' THEN 12 ELSE 2 END")
     letters.read_files()
     (fault,) = [f for f in _write(f"{MINE}16")["text"]["faults"] if "attachment" in f]
-    assert "may stand in a longer file of this letter" in fault and "See whether" not in fault and "NO FILE OF IT IS HELD" not in ai[0][0][1]
+    assert "or in a longer file of this letter" in fault and "See whether" not in fault and "NO FILE OF IT IS HELD" not in ai[0][0][1]
 
 
 @pytest.mark.parametrize("foot", [
     "Attachment(s):\n\u2610 No\n\u2612 Yes, 2 files", "Attachment(s):\n[ ] No\n[x] Yes: CV of A", "Attachment(s):\n\u2610 None\n\u2612 CV of A", "Attachment(s):\n\u2610 N/A\n\u2612 Yes",
-    "Attachments:\nNo.\n1\nCV of A\n2\nChart", "Attachments: No.\nAttachment 1 CV\nAttachment 2 chart", "Enclosures: nil, Attachments: CV of A",
+    "Attachments:\nNo.\n1\nCV of A\n2\nChart", "Attachments: No.\nAttachment 1 CV\nAttachment 2 chart", "Attachments: No.\nAttachment I CV of A\nAttachment II CV of B", "Attachments\nNo.\nTitle\n1\nCV of Attachment I", "Enclosures: nil, Attachment I: CV of A",
+    "Enclosures: nil, Attachments: CV of A",
     "as per attachment.\nRegards,\nA. Person\nDear Sir,\nOur offer.\nYours faithfully,\nAttachments: None", "Attachment 1: CV of A\nRegards,\nDear Sir,\nYours faithfully,\nAttachments: None",
     "Encl. CV of A\nThanking you,\n===== page 2 =====\nYours faithfully,\nAttachments: None",
 ])  # fmt: skip
@@ -1145,6 +1146,8 @@ def test_a_list_of_one_very_long_line_is_read_at_once():
 @pytest.mark.parametrize(("body", "names"), [
     ("As in Attachment II of the contract.", False), ("See Schedule B Attachment IA and Attachment 3 to the Contract.", False), ("We attach great importance to it.", False),
     ("The CV is attached.", True), ("See the attachment and approve.", True), ("Refer to Enclosures.", True), ("Attachment 1 shows the chart.", True), ("As per attachment II of the contract and the attachment.", True),
+    *((x, True) for x in ("The attachment is the CV of A.", "We send the attachments via e-mail.", "See the attachment in PDF.", "Refer to Attachment I for the CVs.", "Approve the recovery schedule in attachment.",
+                          "The recovery schedule as Attachment 1.", "The schedule and attachments.", "Attachment 1 of the contract claim.", "x" * 2400 + " the CV is attached.")),
 ])
 def test_a_list_that_says_none_is_believed_unless_the_letter_sends_something(body, names):
     assert letter_reply.letter_papers.names_one(_in(body=body)) is names

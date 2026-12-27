@@ -21,8 +21,10 @@ _ALONE = re.compile(r"[ \t]*\(?(\d{1,2})[ \t]*[.)\-:]?[ \t]*")
 _YES = re.compile(r"[ \t]*yes\b[ \t.,;:]*", re.IGNORECASE)
 #: "No", "None attached", "Not applicable (N/A)", "No, see our last letter", "No Reply required: Yes"; never "No objection form".
 _NONE = re.compile(r"\W{0,5}(?:no|none|nil|not applicable|n ?[/.]? ?a)\b(?:\W*$|\.? ?[,;(].*|\.? (?:attach\w*|enclos\w*)\W*$|\.? (?:reply|response) (?:required|date|by)\b.*)", re.IGNORECASE)
-#: "Attachment II of the contract", "Schedule B Attachment IA": a part of the contract, no paper that came with the letter.
-_CONTRACT = re.compile(r"\b(?:schedule \w+,? (?:rev\.? ?\d+,? )?attachments?(?: \w+)?|attachments? (?:no\.? ?)?(?:[ivx]+[a-z]?|\w+ (?:of|to|in) (?:the |our |this )?(?:contract|agreement|schedule|scope|exhibit))\b)", re.IGNORECASE)
+#: "Attachment II of the contract", "Schedule B Attachment IA": a part of the contract, no paper that came with the letter. Only with the contract or
+#: its schedule named beside it, and with its number in capitals: "the attachment is" and the contractor's own "Attachment I" are something else.
+_CONTRACT = re.compile(r"\b(?:S(?:chedule|CHEDULE) [A-Z],? (?:[Rr]ev\.? ?\d+,? )?A(?:ttachment|TTACHMENT) (?:[IVX]+[A-Z]?|\d+)"
+                       r"|(?:[Aa]ttachment|ATTACHMENT) (?:No\.? ?)?(?:[IVX]+[A-Z]?|\d+) (?:of|to|in) (?:the |our )?(?:[Cc]ontract|CONTRACT|[Aa]greement|S(?:chedule|CHEDULE) [A-Z]|[Ss]cope of [Ww]ork)(?! (?:claim|amend|variation|change)))\b")  # fmt: skip
 _CLOSE = re.compile(r"^ ?(?:yours|(?:with )?(?:best|kind) regards|sincerely)\b", re.IGNORECASE | re.MULTILINE)
 _PAGE = re.compile(r"^ ?===== page\b", re.MULTILINE | re.IGNORECASE)
 _MOST = 120
@@ -139,14 +141,14 @@ def names_one(text: str) -> bool:
     """Something came with the letter: by its own list, or by the words the app always looked for. The list only adds to those words. One
     that says "none" takes away no more than the parts of the contract that the letter names, so a list read wrongly never silences them."""
     said = listed(text)
-    return bool(said) or letter_reply_checks.names_attachment(text if said is None else _CONTRACT.sub(" ", _plain(text)))
+    return bool(said) or letter_reply_checks.names_attachment(text if said is None else _CONTRACT.sub(" ", " ".join(text.split())))
 
 
 def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = (), bundle: bool = False) -> Papers:
     """`text`: the letter's own pages; `held`: one line for each file held with it; `shut`: how many more files of it are held that could not be read
     or may not be given: counted, never named, for the warning is stored and others read it;
     `copies`: files that are this letter once more, which are no papers of its list; `bundle`: one of
-    these has more pages than the letter's own file, so that the papers may stand in it."""
+    these is longer than the letter's own file, or that file is thick itself, so that the papers may stand in it."""
     said = listed(text)
     short = bool(said) and len(held) < len(said)
     if not (said or held or shut or copies):
@@ -159,7 +161,7 @@ def papers(text: str, held: list[str], shut: int = 0, copies: Sequence[str] = ()
                  "look there first. When you do not find it, it is not held: name it under \"not_held\", and an answer that could turn on it is \"open\".")  # fmt: skip
     told += "\nOpen each held paper that an answer turns on."
     faults = [
-        f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. {'They may stand in a longer file of this letter that is held too.' if bundle else 'Look what is missing before you approve.'} Listed: {' / '.join(said)}" if short else "",
+        f"The letter lists {len(said)} attachment{'' if len(said) == 1 else 's'}, and the app holds {len(held) or 'no'} file{'' if len(held) == 1 else 's'} with it. {'They may stand behind the letter in its own file, or in a longer file of this letter.' if bundle else 'Look what is missing before you approve.'} Listed: {' / '.join(said)}" if short else "",
         f"{more} Read before you approve." if shut else "",
     ]
     return Papers(said, told, " ".join(x for x in faults if x))

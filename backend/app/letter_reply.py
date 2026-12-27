@@ -369,7 +369,7 @@ def _write(job: Job) -> dict[str, Any]:
     with connect() as conn:
         same = _same_matter(conn, rows, row, readable, gate, [*near, *_naming(rows, row["letter"], read)])
     bundle = any(_pages_of(d) > _pages_of(job.document_id) for d in beside if d in copies)  # the letter once more, with its papers behind it
-    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies], bundle)
+    papers = letter_papers.papers(own[0]["text"], [reader.line(d) for d in beside if d not in copies], shut, [reader.line(d) for d in beside if d in copies], bundle or _pages_of(job.document_id) > letters.BUNDLE)
     facts = technical_query_direct.writer_facts()
     remark = f"WHAT COMPANY'S PERSON WANTS CHANGED (follow it; where a page says otherwise, say so under decide):\n{job.remark}" if job.remark else ""
     old = _old_text(before, job, readable, gate) if job.remark else ""
