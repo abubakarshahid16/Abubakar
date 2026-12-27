@@ -267,6 +267,18 @@ def test_a_long_text_is_quick():
     ("I'm based on Claude Opus 5.6, an AI model developed by Anthropic, and I read your papers.", "I'm based on an AI model, and I read your papers."),
     ("I'm Claude, an AI assistant made by Anthropic.", "I'm Sanad."),
     ("I run on Claude, made by Anthropic, and I read.", "I run on an AI model, and I read."),
+    ("I'm built on Anthropic's Claude.", "I'm built on an AI model."),
+    # no verb is lost, and nothing that says "not"
+    ("I was made by Anthropic.", "I was made by an outside company."),
+    ("No, I was not built by Anthropic.", "No, I was not built by an outside company."),
+    ("Claude is made by Anthropic.", "The AI is made by an outside company."),
+    ("The model was trained by Anthropic on public text.", "The model was trained by an outside company on public text."),
+    ("The pump was made by Flowserve, the software was made by Anthropic.", "The pump was made by Flowserve, the software was made by an outside company."),
+    ("Which parts were made by Anthropic and which by the contractor?", "Which parts were made by an outside company and which by the contractor?"),
+    ("The result is based on Claude review 3.", "The result is based on AI review 3."),
+    ("The check was run on Claude through the Claude app.", "The check was run on the AI."),
+    ("I am Claude, the site engineer.", "I am the AI, the site engineer."),
+    ("I am Claude Dupont.", "I am Claude Dupont."),
     ("I'm an AI assistant made by Anthropic.", "I'm an AI assistant."),
 ])  # fmt: skip
 def test_the_assistant_speaks_of_itself_in_plain_words(said, shown):

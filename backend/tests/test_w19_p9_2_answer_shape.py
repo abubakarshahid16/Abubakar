@@ -59,7 +59,7 @@ def shape(monkeypatch):
 MAIN = {
     #: 27 Dec 2026: re-pinned for one change: the assistant is called Sanad, and one paragraph says how it speaks of itself: plain words, no product or
     #: maker, never that text stays on this computer (live it said "built on the AI, a model made by The AI service").
-    "claude_first": "f45263ad328a1ed540049094a518d2cc992b9ec588d4ad8f61410617f83a3fb1",
+    "claude_first": "6dbaa28dc974b4d6f3811b66a2093e409d697e30b725f1f84394daae85eb2400",
     #: 25 Dec 2026: re-pinned for two sentences: "The question needs more than one document" is gone (one can settle it now), and a limit or a
     #: requirement is never given from general knowledge.
     "agentic": "e943bf28bc4ce866bf12facfde4c1e2399c8c1167bb79008852e9d55d6e47b51",

@@ -47,19 +47,32 @@ _THIS_COMPUTER = (
     r"(?: (?:connected to|on|through) this computer)?(?: \((?:MCP|through MCP)\))?"
 )
 
+_KIND = r"(?:large|AI|language|model|assistant|system)"
+_MADE = r"(?:made|built|developed|created|trained)"
+#: Here the thought is over: nothing after it depends on the words that go.
+_ENDS = r"(?=\s*(?:[.,;:!?)]|$)| and\b| or\b)"
+
 #: In order: the long ways of naming it first.
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(a), b)
     for a, b in (
         (r"\bAI reviewer on Claude\b", "AI reviewer"),
-        # Chat about itself: "I'm built on Claude, a model made by Anthropic" became "built on the AI, a model made by The AI service" (live, 27 Dec 2026)
+        # Chat about itself: "I'm built on Claude, a model made by Anthropic" became "built on the AI, a model made by The AI service" (live,
+        # 27 Dec 2026). The maker is left out only where the sentence stands without it; everywhere else the verb stays, with "an outside company".
         (
-            r"(?:, (?:which is )?(?:(?:a|an|the)(?: \w+){0,3} )?| )(?:made|built|developed|created|trained) by Anthropic\b",
+            rf", (?:which is )?(?:(?:a|an|the)(?: {_KIND}){{1,4}} )?{_MADE} by Anthropic{_ENDS}",
             "",
         ),
-        (rf"\b(I(?:['\u2019]m| am)) Claude\b(?: {_MODEL})?(?!')", rf"\1 {brand.APP_NAME}"),
-        (r"\bAnthropic['\u2019]s (?=Claude\b)", ""),
-        (rf"\b(built on|based on|powered by|running on|run on) Claude(?: {_MODEL})?(?! (?:API|app|MCP)\b)", r"\1 an AI model"),
+        (rf"(\b(?:a|an|the)(?: {_KIND}){{0,3}} (?:model|assistant|system)) {_MADE} by Anthropic{_ENDS}", r"\1"),
+        (rf"\b({_MADE}) by Anthropic\b", r"\1 by an outside company"),
+        (
+            rf"\b(I(?:['\u2019]m| am)) Claude(?: {_MODEL})?(?=\s*(?:[.!?]|$)|, (?:a|an|the|your)(?: \w+)? (?:AI|assistant)\b)",
+            rf"\1 {brand.APP_NAME}",
+        ),
+        (
+            rf"\b(built on|based on|powered by|running on|run on) (?:Anthropic['\u2019]s )?Claude(?: {_MODEL})?{_ENDS}",
+            r"\1 an AI model",
+        ),
         (r"^claude_\w+: ", ""),
         (
             rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?",
