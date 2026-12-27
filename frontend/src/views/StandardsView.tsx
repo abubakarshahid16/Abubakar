@@ -26,6 +26,7 @@ import { NEW_LOOK } from "../look";
 import { Button, Fold, LinkButton, ShowMore, Small, Stack, StatusChip, Tag } from "../components/kit/Kit";
 import { Band, BandSearch, ListBar } from "../components/kit/KitInsight";
 import { Doors } from "../components/kit/KitManager";
+import { Waiting } from "../components/kit/KitWaiting";
 import { PaperSign } from "../components/kit/PaperSign";
 import { familyOf as signFamily } from "../components/register/typeFamily";
 import { formatWhen } from "../format/when";
@@ -104,7 +105,7 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [query, load]);
 
-  if (load.state === "loading") return <Spinner />;
+  if (load.state === "loading") return <Waiting label="Loading the standards" shape="page" />;
   if (load.state === "error") {
     return <ErrorState error={load.error} onRetry={() => void refresh()} />;
   }

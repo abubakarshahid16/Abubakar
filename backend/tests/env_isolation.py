@@ -421,6 +421,7 @@ EGRESS_SAFE: dict[str, object] = {
     "ai_division_scope_enabled": False,
     # Owner, 25 Nov 2026 (#1584): Chat's database tools send titles and review results to Claude: off in the suite.
     "chat_database_tools_enabled": False,
+    "request_times_enabled": True,  # 27 Dec: one line per request (route pattern, status, time) in the server's own log folder; no egress
     # Order 210 FIX 2: a code-only rule (skips a model call), draft, off.
     "scope_type_words_rule_enabled": False,
     # Order 205: a cache that only SKIPS a local model call; on is the code

@@ -448,15 +448,31 @@ function sharedKey(path: string, init?: RequestInit): string | null {
   return `${tokenGeneration}\u0000${path}`;
 }
 
+/** How long a page waits for a list or a record (owner, 27 Dec 2026: an API time limit). It was without end, so a server that never
+ *  answered left the page waiting for ever. Long enough for a busy server: under it nothing changes. Only what READS is limited, and
+ *  only when the caller brings no signal of its own: a change that is cut off may or may not have been saved. */
+export const READ_LIMIT_MS = 120_000;
+
+/** The server is there but busy: never "the app's server cannot be reached". */
+const tooLong = (): Result<never> => ({
+  ok: false,
+  disconnected: false,
+  error: { code: "internal", message: "The app is busy and did not answer in two minutes. Nothing is lost. Try again in a moment." },
+});
+
+const reads = (init?: RequestInit) => (init?.method ?? "GET").toUpperCase() === "GET" && init?.signal == null;
+
 async function fetchAndParse(path: string, init?: RequestInit): Promise<Fetched> {
+  const limit = reads(init) ? AbortSignal.timeout(READ_LIMIT_MS) : undefined;
   let response: Response;
   try {
     // The single fetch in the module, which is why the token can be attached
     // in exactly one place - the module's own principle, stated at the top.
     const headers = new Headers(init?.headers);
     markSession(headers);
-    response = await fetch(`${BASE}${path}`, { ...init, headers });
+    response = await fetch(`${BASE}${path}`, { ...init, headers, ...(limit && { signal: limit }) });
   } catch (e) {
+    if (limit?.aborted) return { ok: false, result: tooLong() };
     // fetch only rejects on a network-level failure - the server is down
     return {
       ok: false,
@@ -472,6 +488,7 @@ async function fetchAndParse(path: string, init?: RequestInit): Promise<Fetched>
   try {
     return { ok: true, body: response.status === 204 ? null : await response.json(), response };
   } catch {
+    if (limit?.aborted) return { ok: false, result: tooLong() };
     return {
       ok: false,
       result: {
