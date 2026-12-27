@@ -253,6 +253,7 @@ def _holds(plain: str, rich: str) -> bool:
 
 
 ONLY_THERE = "[Only in the formatted version of this e-mail:]"
+CROSSED_THERE = "[Words are crossed out in the formatted version of this e-mail and stand here as if they were not. Open the e-mail itself.]"
 MORE_THERE = "[More stands in the formatted version of this e-mail and is not given here. Open the e-mail itself.]"
 
 
@@ -264,7 +265,7 @@ def _with_the_rest(plain: str, rich: str) -> str:
     said, more, title, near = _words(plain), [], False, False
     for line in rich.split("\n"):
         words = _words(line)
-        title = title or (may_be_company(line) and not re.match(r"\W*(?:dear|to|attn)\b", line, re.IGNORECASE))
+        title = title or (may_be_company(line) and not re.match(r"\W*(?:dear\b|(?:to|attn)\s*:)", line, re.IGNORECASE))
         if any(said[w] < n for w, n in words.items()):
             more.append(line)
             near = title
@@ -295,9 +296,13 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
-    if plain.strip() and (_holds(plain, rich) or _hides(plain, rich)):
-        whole = _with_the_rest(plain, rich)
-        return rich if docx_signs.STRUCK in rich and not whole.endswith(MORE_THERE) else whole
+    if plain.strip():
+        from .technical_query_company_words import mail
+
+        struck = docx_signs.STRUCK in rich
+        # a box of COMPANY's ends at an empty line, which only the plain version keeps
+        if _hides(plain, rich) or (_holds(plain, rich) and (not struck or mail(plain) != plain)):
+            return _with_the_rest(plain, rich) + ("\n" + CROSSED_THERE if struck else "")
     return rich or plain
 
 
