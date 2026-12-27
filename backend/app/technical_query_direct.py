@@ -757,7 +757,7 @@ def _unsourced(letter: str) -> list[str]:
 
 
 #: A sentence of the evaluation that speaks of a danger: it does not leave without a word.
-_DANGER = re.compile(r"\b(?:hazard\w*|unsafe|danger\w*|explo\w+|flammable|toxic|h2s|ignit\w+|fire|blast|overpressure\w*|surge|gas[ -]test\w*|asphyxia\w*)\b", re.IGNORECASE)
+_DANGER = re.compile(r"\b(?:hazard\w*|unsafe|danger\w*|explo\w+|flammable|toxic|h[2\u2082]s|confined space|electric(?:al)? shock|leak\w*|ignit\w+|fire|blast|overpressure\w*|surge|gas[ -]test\w*|asphyxia\w*)\b", re.IGNORECASE)
 
 
 def _gone(first: str, second: str) -> list[str]:
