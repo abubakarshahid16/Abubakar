@@ -242,3 +242,14 @@ def test_a_search_that_failed_is_said_and_never_taken_for_none_found(library, mo
 
     answer = draft(*library, listen)["result"]["answer"]
     assert D.BID_NOT_SEARCHED in seen[0] and "could not search COMPANY's written bid answers" in answer.split("Notes")[-1]
+
+
+def test_only_the_passages_of_papers_with_bid_answers_are_read(library):  # noqa: F811
+    _record()
+    asked: list[str] = []
+    with db.connect() as conn:
+        conn.set_trace_callback(asked.append)
+        found = B.entries(conn, ["spec", "std"])
+        conn.set_trace_callback(None)
+    chunks = [q for q in asked if "FROM chunks" in q]
+    assert found and len(chunks) == 1 and "'spec'" in chunks[0] and "'std'" not in chunks[0]
