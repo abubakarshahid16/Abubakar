@@ -165,8 +165,10 @@ def changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     went, came = letter_sentences.weighty(*letter_sentences.compared(before["letter"], after["letter"]))
     old, new = letter_sentences.facts(before["letter"], after["letter"])
     old, new = [x for x in old if x not in went], [x for x in new if x not in came]
+    other = [(x, y) for x, y in letter_sentences.turned(before["letter"], after["letter"]) if x not in [*went, *old] and y not in [*came, *new]]
     return [*([f"A date, a number or who pays differs between the two writings. First: {' / '.join(old) or 'not there'}. Now: {' / '.join(new) or 'not there'}"] if old or new else []),
             *([f"The second writing took this out, or says it otherwise: {' / '.join(went)}"] if went else []),
             *([f"The second writing newly allows or promises this, or says it otherwise: {' / '.join(came)}"] if came else []),
+            *([f"The second writing sets another condition, permission or party here: {' / '.join(f'First: {x} Now: {y}' for x, y in other)}"] if other else []),
             *([f"The second writing answers otherwise than the first: {'; '.join(turns)}. Read the page before you approve."] if turns else []),
             *([f"The first writing left this to a person, the second no longer asks it, or in quite other words: {' / '.join(gone)}"] if gone else [])]  # fmt: skip
