@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- a frame inside the app shows only what the app gives it: it can never go to another address, and take something along -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' blob: data:" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sanad</title>

@@ -298,8 +298,10 @@ def _tiny_rulebook(path: Path) -> None:
 
 
 def test_the_runner_makes_a_marked_copy_and_refuses_every_protected_or_stranger_database(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
+    # a throw-away signing key: without it the run makes ~/project/mirror on the machine it is on
+    monkeypatch.setenv("RULE_FINISH_MARKER_KEY_FILE", str(tmp_path / "marker.key"))
     sys.path.insert(0, str(ROOT / "scripts"))
     import rule_finish_run as run
 

@@ -179,6 +179,8 @@ instead of substituting a generic citation message. Regression coverage is in
 
 ## Architecture
 
+*(The document described here was replaced on 27 Dec 2026 by a shorter one; the September text is in its git history.)*
+
 There was no architecture document. One was written from the code — not from the
 README — and is at [`../architecture.md`](../architecture.md). It records the
 seven lanes, the data model, the three request flows with their enforcement

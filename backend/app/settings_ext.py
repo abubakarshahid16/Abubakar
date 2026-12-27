@@ -837,6 +837,13 @@ class SettingsExt(BaseModel):
     #: The decisions of such a reply are listed, compared by code and attacked by a second reader before it is stored
     #: (`technical_query_second_reader`, 26 Dec 2026). The way-back switch. Env: TECHNICAL_QUERY_SECOND_READER_ENABLED.
     technical_query_second_reader_enabled: bool = True
+    #: Before the letter, what is asked is listed and two sessions side by side collect the whole rule and what changes it on a sheet that code checks;
+    #: the writer decides from it (`technical_query_sheet`, 27 Dec 2026). Needs the second reader. Off until it is measured better than the way
+    #: above on the same queries. Env: TECHNICAL_QUERY_SHEET_ENABLED.
+    technical_query_sheet_enabled: bool = False
+    #: Where a TQ / CFC reply could decide otherwise, a fresh session that is not told which answer the letter uses picks by the clause, and that
+    #: pick goes back whether it asks more or less (owner, 27 Dec 2026). Needs the second reader. Off until measured on stored replies.
+    technical_query_chooser_enabled: bool = False
     #: THE ASSISTANT AS AN ANALYST (owner, 25 Dec 2026): a question in the side panel that code cannot count is answered by one Claude session that reads
     #: every contractor question the person may see and opens the papers itself (`chat_analyst`). Same send gate, USD 0. The way-back switch: off, such a
     #: question goes to Chat's own ways as before. Env: ASSISTANT_ANALYST_ENABLED.
@@ -854,6 +861,9 @@ class SettingsExt(BaseModel):
     #: PUBLIC NEWS OF THE PROJECT (owner, 25 Dec 2026; `project_news`): words an administrator typed are searched on the public web by the Claude
     #: program on the subscription (USD 0), with no paper given. Without words nothing is searched. Way-back switch. Env: PROJECT_NEWS_ENABLED.
     project_news_enabled: bool = True
+    #: THE PROJECT IN 3D ON THE DASHBOARD (owner, 27 Dec 2026; `project_view`): a concept picture from the data folder, for administrators and whom
+    #: they tick. Without the file there is no card. The way-back switch. Env: PROJECT_3D_VIEW_ENABLED.
+    project_3d_view_enabled: bool = True
     #: WHO ASKS WHOM (IQ benchmark diagnosis, 16 Dec 2026; `technical_query_direction`): when a query's number does not say whether
     #: it is a contractor's TQ / CFC to COMPANY or another party's interface query, the connected Claude app reads it (its own step,
     #: inside the reply's lane and send gate) before the reply is drafted, and the reply frame follows. Off: the number decides, else

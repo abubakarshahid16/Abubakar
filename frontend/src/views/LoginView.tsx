@@ -23,6 +23,7 @@ import type { LoginRequest, Me } from "../types/api";
 import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 import "../components/kit/kitInsight.css"; // the band's colours
+import { SIGN_IN_PICTURE } from "../api/projectView";
 import "./login.css";
 
 export type LoginOutcome =
@@ -70,6 +71,7 @@ export function LoginView({
   /** Why this form is showing when a sign-in ran out (order 4b); null otherwise. */
   expired?: SessionExpired | null;
 }) {
+  const [photo, setPhoto] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -123,7 +125,10 @@ export function LoginView({
        the Dashboard's dark band, the form beside them, or under them where the window is narrow. No client name, no figure and nothing
        of a project stands here: nobody has signed in yet. */
     <main className="sign-in">
-      <div className="sign-in__band">
+      <div className="sign-in__band" data-photo={photo || undefined}>
+        {/* a still picture of the project where this computer holds one (owner, 27 Dec 2026): no names or figures in it. It lies behind
+            the words and comes in when it is loaded, so nothing moves; without it the page stays as it is */}
+        <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
         <div className="sign-in__words">
           <h1>{APP_NAME}</h1>
           <p className="sign-in__line">{APP_LINE}</p>

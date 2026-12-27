@@ -1,0 +1,13 @@
+/* What stands on a page until its content is here (KitWaiting.tsx): grey shapes in the size of what comes, so nothing below them jumps.
+   The room is kept at once; the shapes show after a blink, so a quick answer never flickers. */
+.kit-waiting { display: flex; flex-direction: column; gap: 14px; }
+.kit-waiting__shapes { display: flex; flex-direction: column; gap: 10px; visibility: visible; animation: kit-waiting-shows 0.01s 0.3s backwards; }
+.kit-waiting__shape { height: 58px; border-radius: 12px; background: color-mix(in oklab, var(--color-slateish-400) 14%, transparent); }
+.kit-waiting__shape--title { height: 34px; width: min(320px, 60%); }
+.kit-waiting__shape--band { height: 128px; }
+.kit-waiting__words { margin: 0; font-size: var(--size-text, 15px); color: var(--color-slateish-300); }
+@keyframes kit-waiting-shows { from { visibility: hidden; } }
+@media (prefers-reduced-motion: no-preference) {
+  .kit-waiting__shape { animation: kit-waiting-breathes 1.6s ease-in-out infinite alternate; }
+  @keyframes kit-waiting-breathes { to { opacity: 0.45; } }
+}

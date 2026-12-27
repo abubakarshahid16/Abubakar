@@ -128,6 +128,8 @@ TEST_PINS: dict[str, object] = {
     # 24 Dec 2026: a reply written by one Claude session (ON in production) would start the Claude program; `test_tq_direct.py` turns it on.
     "technical_query_direct_enabled": False,
     "technical_query_second_reader_enabled": False,
+    "technical_query_sheet_enabled": False,
+    "technical_query_chooser_enabled": False,
     # 16 Dec 2026: the AI reading of who asks whom (ON in production, behind the query lane) would be one app request before every
     # app draft a test plays; its own tests (`test_tq_query_direction.py`) turn it on.
     "technical_query_direction_ai_enabled": False,
@@ -263,6 +265,8 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_agent_enabled": False,
     "technical_query_direct_enabled": False,
     "technical_query_second_reader_enabled": False,
+    "technical_query_sheet_enabled": False,
+    "technical_query_chooser_enabled": False,
     "assistant_voice_enabled": True,  # a tool of this Mac in a process without network; its tests play the tool
     "assistant_learning_enabled": True,  # it calls nothing itself: a correction goes only with a question of the analyst, which is off here
     "assistant_morning_enabled": False,  # it starts such sessions by itself; its own tests turn it on
@@ -417,6 +421,7 @@ EGRESS_SAFE: dict[str, object] = {
     "ai_division_scope_enabled": False,
     # Owner, 25 Nov 2026 (#1584): Chat's database tools send titles and review results to Claude: off in the suite.
     "chat_database_tools_enabled": False,
+    "request_times_enabled": True,  # 27 Dec: one line per request (route pattern, status, time) in the server's own log folder; no egress
     # Order 210 FIX 2: a code-only rule (skips a model call), draft, off.
     "scope_type_words_rule_enabled": False,
     # Order 205: a cache that only SKIPS a local model call; on is the code
@@ -601,6 +606,8 @@ EGRESS_SAFE: dict[str, object] = {
     "procedure_playbook_rows_enabled": False,
     # --- local only, no model or socket: draft exchanger kit cards join the heat exchanger checklist (#1481, off by default)
     "exchanger_kit_draft_enabled": False,
+    # 3D view on the Dashboard: a way-back switch, on by default; it shows one prepared file from the data folder, nothing leaves
+    "project_3d_view_enabled": True,
 }
 
 #: Path fields the suite WRITES through. They must point inside a temp dir,

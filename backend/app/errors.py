@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from typing import Any
 
+from . import request_times
 from .config import settings
 
 # --------------------------------------------------------------- error codes
@@ -180,8 +181,8 @@ def record_failure(
     The returned dict is the ONLY thing that may reach an API response.
     """
     logger().error(
-        "failure code=%s document=%s stage=%s\n%s",
-        code, document_id, stage, traceback.format_exc(),
+        "failure code=%s document=%s stage=%s request=%s\n%s",
+        code, document_id, stage, request_times.current.get(), traceback.format_exc(),
     )
     return safe_error(code, str(exc), document_id=document_id, stage=stage)
 
