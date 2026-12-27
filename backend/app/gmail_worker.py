@@ -262,15 +262,16 @@ def _process_message(
 
 def auto_prepare(query_id: str | None, actor_user_id: str | None) -> None:
     """A NEW query's evidence is prepared at once, in the background, one query at a time (the evidence job's one thread), with the mailbox
-    owner's read scope, so an engineer opens a query that is already prepared (lead-4 and the planner, 26 Nov 2026). Only a query with no
-    evidence job yet; a fault here never stops the import (the engineer can still press "Prepare evidence")."""
-    from . import technical_query_jobs
+    owner's read scope, so an engineer opens a query that is already prepared (lead-4 and the planner, 26 Nov 2026). A query prepared
+    already is prepared again only for an e-mail that came since (`technical_query_follow_up`); a fault here never stops the import (the engineer can still press "Prepare evidence")."""
+    from . import technical_query_follow_up, technical_query_jobs
 
     if not query_id:
         return
     try:
         with connect() as conn:
-            if technical_query_jobs.latest(conn, query_id) is not None:
+            job = technical_query_jobs.latest(conn, query_id)
+            if job is not None and not technical_query_follow_up.came_after(conn, query_id, job["created_at"]):
                 return
         scope = access.scope_for_user(actor_user_id)
         technical_query_jobs.enqueue(
@@ -280,6 +281,7 @@ def auto_prepare(query_id: str | None, actor_user_id: str | None) -> None:
             scope.is_admin,
             scope.unrestricted,
             start_thread=False,
+            follow_up=job is not None,
         )
     except Exception as exc:  # noqa: BLE001 - logged by its class; the import goes on, and the query's history says so (D2)
         log.info(

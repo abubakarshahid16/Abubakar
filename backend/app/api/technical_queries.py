@@ -44,6 +44,7 @@ from .. import (
     technical_query_docx,
     technical_query_eml,
     technical_query_files,
+    technical_query_follow_up,
     technical_query_inbox,
     technical_query_jobs,
     technical_query_position,
@@ -1681,6 +1682,7 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    began = current  # the e-mails this reply knows
     # the wording is settled from the form's own pages first: never a reply to a cut, doubled or older wording (23 Dec 2026)
     if via_app and technical_query_agent.enabled() and technical_query_wording.renew(query_id):
         current = technical_queries.get(query_id, *_visible(scope)) or current
@@ -1947,6 +1949,8 @@ def _generated(query_id: str, scope: access.AccessScope, body: GenerateDraftIn |
         # the query may have moved while the reply was written (a minute or an hour): a MODEL's draft written meanwhile, with no
         # engineer's decision, is replaced by this newer one; an engineer's own reply or a decided query is never touched
         technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))
+        with connect() as conn:
+            unresolved = technical_query_follow_up.with_note(conn, began, unresolved)
         item = technical_queries.add_draft(
             query_id,
             result["answer"],
@@ -2006,6 +2010,8 @@ def _direct_draft(query_id: str, current: dict, question: str, readable, attachm
         unresolved.append(named)
     try:
         technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))  # a model's draft is replaced, an engineer's own never
+        with connect() as conn:
+            unresolved = technical_query_follow_up.with_note(conn, current, unresolved)
         item = technical_queries.add_draft(query_id, result["answer"], [], unresolved, scope.user_id, *_visible(scope), citations=citations,
                                            model=result["model"], question=question, earlier_rulings=made["earlier"], direction=direction)  # fmt: skip
     except ValueError as exc:

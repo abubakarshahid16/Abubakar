@@ -1388,10 +1388,10 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         cited = set()
     found_marks = marks(item, cited if latest else None)
-    from . import technical_query_run_notes
+    from . import technical_query_follow_up, technical_query_run_notes
 
-    # the exact finds first: a number on no page (audit of 28 Dec 2026: stored, and shown on no screen)
-    found_marks = [*technical_query_run_notes.points(latest), *found_marks]
+    # the exact finds first: a newer e-mail, a number on no page (audit of 28 Dec 2026: stored, and shown on no screen)
+    found_marks = [*technical_query_follow_up.points(item, latest), *technical_query_run_notes.points(latest), *found_marks]
     # each reason a draft is held for its labels, in the same words as the approval refusal (a false quote: FALSE_QUOTE_MARK)
     found_marks += approval_reasons(latest, item)
     if RC.stored_first_person(

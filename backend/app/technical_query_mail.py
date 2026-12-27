@@ -306,6 +306,29 @@ def email_question(text: str | None, common: frozenset[str] = frozenset()) -> st
     return question if len(question) <= QUESTION_CAP else ""
 
 
+#: Stands above what a later e-mail of the contractor asks.
+LATER = "A later e-mail asks (where the two differ, the later one counts):"
+
+
+def _with_later(question: str, messages: list[dict], first: dict) -> str:
+    """The question with what later e-mails of the contractor ask (audit of 28 Dec 2026: only the first was read). A forward or an answer that
+    only repeats what stands already adds nothing."""
+    from .technical_query_company_words import mail
+
+    def plain(text: str | None) -> str:
+        return _norm(re.sub(r"(?m)^[\s>|]+", "", text or ""))
+
+    parts, said = [question] if question else [], ""
+    for m in messages:
+        if m is not first and m.get("is_inbound", 1) and m.get("provider") != "library":
+            more = email_question(mail(m.get("body")), boilerplate(m.get("mailbox_id")))
+            new = [p for p in re.split(r"\n\s*\n", more) if plain(p) and plain(p) not in said]
+            if any(_asks(line) for p in new for line in p.splitlines()):
+                parts.append((f"{LATER}\n" if parts else "") + "\n\n".join(new))
+        said += " " + plain(m.get("body"))  # COMPANY's own mails too: what is quoted from them is no new question
+    return "\n\n".join(parts)
+
+
 def shown_question(query: dict) -> dict[str, str]:
     """What the query page shows as "Question in the email": recomputed from the first received mail's body (a question typed in by hand,
     `saved`, for a query entered by hand), the signatures and notices folded, and when the mail asks nothing, a note naming the attachment
@@ -331,6 +354,8 @@ def shown_question(query: dict) -> dict[str, str]:
         if typed
         else email_question(source, boilerplate(first.get("mailbox_id")))
     )
+    if not typed:
+        question = _with_later(question, messages, first)
     note = ""
     if not question:
         files = [p.get("filename") for p in proposals or [] if p.get("filename")] + [

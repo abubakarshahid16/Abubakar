@@ -565,7 +565,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
 
     drafts = {
         d["query_id"]: dict(d)
-        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
+        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, citations_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
     }
     for s in conn.execute(f"SELECT query_id, draft_id, state, is_test, created_at FROM query_sends WHERE query_id IN {among}", (ids,)):
         sends[s["query_id"]].append(dict(s))
@@ -573,6 +573,12 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
     if read:
         _read_later(sorted(unread))
     now = today()
+    replaced = defaultdict(list)  # as the opened page works it out: a passage, or its paper, marked as replaced
+    approved = json.dumps([r["id"] for r in rows if r["status"] == "approved"])
+    for e in () if approved == "[]" else conn.execute(
+        "SELECT e.id, e.query_id FROM query_evidence e LEFT JOIN document_classification c ON c.document_id=e.document_id "
+        "WHERE e.query_id IN (SELECT value FROM json_each(?)) AND (e.supersession_state='superseded' OR c.superseded_by IS NOT NULL)", (approved,)):  # fmt: skip
+        replaced[e["query_id"]].append({"id": e["id"], "supersession_state": "superseded"})
     looked = defaultdict(list)
     for e in conn.execute(f"SELECT query_id, event, detail FROM query_events WHERE event IN (?,?,?) AND query_id IN {among} ORDER BY id", (technical_query_records.LOOKED_EVENT, technical_query_hold.HELD_EVENT, technical_query_hold.SETTLED_EVENT, ids)):
         looked[e["query_id"]].append(dict(e))
@@ -589,7 +595,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
         # approved, but COMPANY's own text stands in the form and nobody has said yet which of the two goes out: not ready to send
-        beside = {**row, "drafts": [drafts.get(key) or {}], "events": looked[key]}
+        beside = {**row, "drafts": [drafts.get(key) or {}], "events": looked[key], "evidence": replaced[key]}
         recorded = status == APPROVED and technical_query_records.email_hold(beside) is not None
         compare = recorded and (technical_query_records.for_email(row) or {}).get("state") == technical_query_records.COMPANY_TEXT
         held = status == APPROVED and not compare and (recorded or technical_query_hold.why(beside) is not None)  # the same holds as the opened page's e-mail

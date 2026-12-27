@@ -1,0 +1,182 @@
+"""A mail or a paper that comes later (audit of 28 Dec 2026, faults 3 to 6). Invented; no model, no network."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app import technical_queries as tq
+from app import technical_query_app_draft as D
+from app import technical_query_auto as A
+from app import technical_query_follow_up as F
+from app import technical_query_hold as H
+from app import technical_query_jobs as J
+from app.db import connect
+from app.technical_query_mail import LATER, shown_question
+from tests.test_tq_bundle_split import PRE, store  # noqa: F401 - `store` is the fixture
+
+VISIBLE = ("u1", True, True)
+
+
+def _mail(n: int, body: str = "Which pipe?", sender: str = "sender@vendor.example") -> dict:
+    return {"provider": "synthetic", "mailbox_id": "box", "provider_message_id": f"m{n}", "provider_thread_id": "t1", "from_address": sender,
+            "subject": f"{PRE}CFC-00911 Pipe", "body": body, "received_at": f"2026-12-0{n}T08:00:00Z"}  # fmt: skip
+
+
+def _come(n: int, body: str = "Which pipe?") -> str:
+    return tq.import_message(_mail(n, body), "u1", False, True)[0]["id"]
+
+
+def _at(table: str, query_id: str, at: str) -> None:
+    with connect() as conn:
+        conn.execute(f"UPDATE {table} SET created_at=? WHERE query_id=?", (at, query_id))
+
+
+@pytest.fixture
+def replied(store, monkeypatch):  # noqa: F811
+    """A query prepared and answered by the app this morning; its second e-mail comes now."""
+    query = _come(1)
+    job = J.enqueue(query, set(), *VISIBLE, start_thread=False)
+    J._set(job, state="done")
+    tq.add_draft(query, "Use the pipe of the drawing.", [], [], None, *VISIBLE, model="claude-invented")
+    for table in ("query_messages", "query_drafts", J.TABLE):
+        _at(table, query, "2026-12-01T08:00:00Z")
+    monkeypatch.setattr(D, "claude_only", lambda: True)
+    monkeypatch.setattr("app.technical_query_company_words.certain", lambda _q: True)
+    return query
+
+
+def _jobs(query: str) -> list[dict]:
+    with connect() as conn:
+        return [{**dict(r), "caller": json.loads(r["caller_json"])} for r in conn.execute(f"SELECT * FROM {J.TABLE} WHERE query_id=? ORDER BY rowid", (query,))]
+
+
+def _auto_prepare(query: str, monkeypatch) -> None:
+    from app import gmail_worker
+
+    class Scope:
+        readable_with_attachments, user_id, is_admin, unrestricted = frozenset(), "u1", True, True
+
+    monkeypatch.setattr(gmail_worker.access, "scope_for_user", lambda _u: Scope)
+    gmail_worker.auto_prepare(query, "u1")
+
+
+def test_a_second_mail_prepares_the_query_again_and_the_apps_reply_is_written_again(replied, monkeypatch):
+    _auto_prepare(replied, monkeypatch)
+    assert len(_jobs(replied)) == 1  # nothing new came: nothing is done twice
+    assert _come(2, "Which valve?") == replied
+    _auto_prepare(replied, monkeypatch)
+    last = _jobs(replied)[-1]
+    assert last["state"] == "queued" and last["caller"]["follow_up"] is True
+    asked = []
+    monkeypatch.setattr(D, "enqueue", lambda q, caller: asked.append(q))
+    monkeypatch.setattr(tq, "prepare_evidence", lambda *_a, **_k: None)
+    monkeypatch.setattr("app.technical_query_pictures.enqueue", lambda *_a, **_k: None)
+    J.run_job(last["id"], wait_for_review=False)
+    assert asked == [replied]
+
+
+def test_a_preparation_that_runs_already_is_followed_by_another(replied, monkeypatch):
+    J._set(_jobs(replied)[0]["id"], state="running")
+    _come(2)
+    _auto_prepare(replied, monkeypatch)
+    first, second = _jobs(replied)
+    assert second["state"] == "queued"
+    monkeypatch.setattr(J, "_attachments_reading", lambda _q: False)
+    with connect() as conn:
+        assert J.next_ready(conn) is None  # never two of one query together
+    J._set(first["id"], state="done")
+    with connect() as conn:
+        assert J.next_ready(conn) == second["id"]
+
+
+@pytest.mark.parametrize("work", ["wording", "own reply", "decision", "nothing"])
+def test_a_persons_work_is_never_written_over(replied, monkeypatch, work):
+    _come(2)
+    with connect() as conn:
+        if work == "wording":
+            conn.execute("UPDATE technical_queries SET edited_question='Mine?' WHERE id=?", (replied,))
+        elif work == "decision":
+            draft = conn.execute("SELECT id FROM query_drafts WHERE query_id=?", (replied,)).fetchone()[0]
+            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) VALUES ('d1',?,?,'approve','2026-12-01T09:00:00Z')", (replied, draft))
+    if work == "own reply":
+        tq.add_draft(replied, "My own words.", [], [], "u1", *VISIBLE)
+        _at("query_drafts", replied, "2026-12-01T08:00:00Z")
+    assert F.to_write(replied) is (work == "nothing")
+    asked = []
+    monkeypatch.setattr(D, "enqueue", lambda q, caller: asked.append(q))
+    D.after_preparation(replied, {"user_id": "u1", "follow_up": True})
+    assert asked == ([replied] if work == "nothing" else [])
+    item = tq.get(replied, *VISIBLE)
+    assert A.ready(item)["marks"][0] == F.BEFORE  # said in every case
+
+
+def test_the_new_mails_turn_waits_for_the_reply_being_written(replied, monkeypatch):
+    _come(2)
+    caller = {"user_id": "u1", "follow_up": True}
+    monkeypatch.setattr(J, "is_drafting", lambda _q: True)
+    assert D.write(replied, caller) == "wait"
+    monkeypatch.setattr(D, "_pending", {replied: caller})
+    D.written(replied)  # the reply begun before the e-mail is saved: the turn stays
+    assert D.waiting() == [replied]
+    monkeypatch.setattr(J, "is_drafting", lambda _q: False)
+    tq.add_draft(replied, "Knows both.", [], [], None, *VISIBLE, model="claude-invented")
+    _at("query_drafts", replied, "2026-12-31T08:00:00Z")
+    assert D.write(replied, caller) == "skipped"  # that one knew it
+
+
+def test_a_reply_begun_before_the_mail_says_so_first(replied):
+    read = tq.get(replied, *VISIBLE)
+    with connect() as conn:
+        assert F.with_note(conn, read, ["x"]) == ["x"]
+    _come(2)
+    with connect() as conn:
+        told = F.with_note(conn, read, ["x"])
+    assert told == [F.KEPT, "x"]
+    tq.add_draft(replied, "Knows the first only.", [], told, None, *VISIBLE, model="claude-invented")
+    _at("query_drafts", replied, "2026-12-31T08:00:00Z")
+    assert A.ready(tq.get(replied, *VISIBLE))["marks"][0] == F.KEPT and F.to_write(replied)
+    assert F.take_up(replied)
+    with connect() as conn:
+        assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (replied,)).fetchone()[0] == "drafting"
+
+
+def test_a_paper_of_the_library_is_no_new_mail(replied):
+    with connect() as conn:
+        conn.execute("UPDATE query_messages SET provider='library', created_at='2026-12-31T08:00:00Z' WHERE query_id=?", (replied,))
+        assert not F.came_after(conn, replied, "2026-12-01T08:00:00Z")
+    assert F.points(tq.get(replied, *VISIBLE), {"created_at": "2026-12-01T08:00:00Z"}) == []
+
+
+def _shown(*bodies: str, inbound=None) -> str:
+    rows = [{"id": str(n), "provider": "gmail", "mailbox_id": "none", "body": b, "is_inbound": (inbound or [1] * len(bodies))[n]} for n, b in enumerate(bodies)]
+    return shown_question({"messages": rows})["extracted_question_main"]
+
+
+def test_the_question_of_a_later_mail_is_asked_too():
+    first = "Please confirm the pipe size."
+    asked = _shown(first, "Please confirm the valve type instead.\n\nFrom: A Person\nSent: Monday\n\n> " + first)
+    assert asked == f"{first}\n\n{LATER}\nPlease confirm the valve type instead."
+    assert _shown(first, "Dear all,\n\nThank you, noted.") == first
+    assert _shown(first, first) == first
+    assert _shown(first, "Please send the drawing.", inbound=[1, 0]) == first
+    assert _shown("See the attached form.", first) == first
+
+
+def _row(state: str, events=()) -> dict:
+    return {"id": "q1", "drafts": [{"id": "d1", "citations_json": json.dumps([{"evidence_id": "e1", "label": "S1"}])}],
+            "evidence": [{"id": "e1", "supersession_state": state}, {"id": "e2", "supersession_state": "superseded"}], "events": list(events)}  # fmt: skip
+
+
+def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypatch):
+    assert H.why(_row("current")) is None  # a replaced paper the reply does not cite holds nothing
+    assert "replaced by a newer one" in H.email_hold(_row("superseded"))
+    kept = []
+    monkeypatch.setattr(tq, "_event", lambda _c, _q, event, _u, detail: kept.append({"event": event, "detail": detail}))
+    H.put(None, _row("superseded"), None, "u1")
+    event = kept[0]
+    assert H.why(_row("superseded", [event])) is None
+    assert H.why({**_row("superseded", [event]), "drafts": [{"id": "d2", "citations_json": '[{"evidence_id": "e1"}]'}]}) is not None
+    put = {"event": H.HELD_EVENT, "detail": "draft=d1; look at the size"}
+    assert H.why(_row("superseded", [put])) == "look at the size"  # a person's own words first

@@ -83,19 +83,23 @@ def enqueue(
     automatic: bool = False,
     no_local_draft: bool = False,
     rulings_viewer: dict | None = None,
+    follow_up: bool = False,
 ) -> str:
     """Queue the preparation; one active job per query (the same one is returned while it is queued or running). `start_thread=False`
-    (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn."""
+    (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn.
+    `follow_up`: for a new e-mail, which a preparation that runs already does not know; this one waits until that one has ended."""
     with connect() as conn:
         create_table(conn)
         active = conn.execute(
-            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
-            (query_id,),
+            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND (state='queued' OR (state='running' AND ?=0)) ORDER BY created_at LIMIT 1",
+            (query_id, int(follow_up)),
         ).fetchone()
         if active:
             waiting = json.loads(active["caller_json"]) if active["state"] == "queued" else {}
             if waiting and waiting.get("user_id") == user_id and not (rulings_viewer or waiting.get("rulings_viewer")):  # the same person may read files that came in since (a zip just opened)
                 waiting["allowed"] = sorted(allowed_document_ids)
+                if follow_up:
+                    waiting["follow_up"] = True
                 conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"]))
             return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()
@@ -109,6 +113,8 @@ def enqueue(
             caller["auto"] = True
         if no_local_draft:  # the redraft on the Claude app (`technical_query_redraft`): the AI on this computer never writes its reply
             caller["no_local_draft"] = True
+        if follow_up:
+            caller["follow_up"] = True
         if rulings_viewer:  # earlier rulings looked up only among the queries this person may see too (`technical_queries.rulings_as`)
             caller["rulings_viewer"] = {"user_id": rulings_viewer.get("user_id"), "is_admin": bool(rulings_viewer.get("is_admin"))}
         conn.execute(
@@ -279,6 +285,12 @@ def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
 def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bool:
     """The job's two steps; False when the preparation failed (the job says why)."""
     row = {"query_id": query_id}
+    if caller.get("follow_up"):
+        from . import technical_query_follow_up
+
+        if not technical_query_follow_up.take_up(query_id):  # a person has taken the query up since the e-mail came
+            _set(job_id, state="done", label="done")
+            return False
     try:
         with technical_queries.rulings_as(caller.get("rulings_viewer")):
             technical_queries.prepare_evidence(
@@ -336,6 +348,7 @@ def next_ready(conn, taken: Collection[str] = ()) -> str | None:
     cutoff, today = ((datetime.now(UTC) - ago).strftime("%Y-%m-%dT%H:%M:%S") for ago in (timedelta(seconds=READING_WAIT), timedelta(days=1)))
     for row in conn.execute(
         f"SELECT j.id, j.query_id, j.created_at FROM {TABLE} j LEFT JOIN technical_queries q ON q.id = j.query_id WHERE j.state='queued' "
+        f"AND NOT EXISTS (SELECT 1 FROM {TABLE} r WHERE r.query_id=j.query_id AND r.state='running') "
         "ORDER BY COALESCE(q.received_at, '') > ? DESC, j.created_at", (today,)  # fmt: skip
     ).fetchall():
         if row["id"] in taken:  # a line of this server has it already, also while it waits for a review to end

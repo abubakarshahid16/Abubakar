@@ -1811,7 +1811,7 @@ def prepare_evidence(
             if not any(seen.get("document_id") and seen.get("document_id") == attachment.get("document_id") for seen in attachments_in):
                 attachments_in.append(attachment)
     # the email's question by the CURRENT rules: never its headers, people lists, signatures, notices or an older stored copy
-    email_question = shown_question(current)["extracted_question_main"]
+    email_question = shown_question({**current, "messages": [m for m in current.get("messages") or [] if str(m.get("id")) not in held_messages]})["extracted_question_main"]
     attachment_ids = {
         attachment["document_id"]
         for message_row in current.get("messages", [])
