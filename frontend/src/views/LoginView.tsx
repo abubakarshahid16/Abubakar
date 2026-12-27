@@ -15,7 +15,7 @@
  * Data flow is by props; this component calls no api.* function itself.
  */
 import { APP_LINE, APP_NAME } from "../brand";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type CSSProperties, type FormEvent } from "react";
 
 import { SIGN_IN_ENDED_LINE, clearSignInEnded, useSignInEndedOnStart } from "../components/review/workspace/startFailures";
 import type { SessionExpired } from "../hooks/useSessionExpiry";
@@ -24,6 +24,7 @@ import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 import "../components/kit/kitInsight.css"; // the band's colours
 import { SIGN_IN_PICTURE } from "../api/projectView";
+import { useProjectName } from "../hooks/useProjectName";
 import "./login.css";
 
 export type LoginOutcome =
@@ -71,6 +72,7 @@ export function LoginView({
   /** Why this form is showing when a sign-in ran out (order 4b); null otherwise. */
   expired?: SessionExpired | null;
 }) {
+  const project = useProjectName();
   const [photo, setPhoto] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -122,10 +124,10 @@ export function LoginView({
 
   return (
     /* THE FIRST SCREEN A MANAGER SEES (owner, 25 Dec 2026: a small box in an empty grey page). The app's name and what it is for stand on
-       the Dashboard's dark band, the form beside them, or under them where the window is narrow. No client name, no figure and nothing
-       of a project stands here: nobody has signed in yet. */
+       the Dashboard's dark band, the form beside them, or under them where the window is narrow. Nobody has signed in yet, so no
+       client name and no figure stands here; of the project only its name (owner, 27 Dec 2026), where this computer holds one. */
     <main className="sign-in">
-      <div className="sign-in__band" data-photo={photo || undefined}>
+      <div className="sign-in__band" data-photo={photo || undefined} data-named={project ? true : undefined}>
         {/* a still picture of the project where this computer holds one (owner, 27 Dec 2026): no names or figures in it. It lies behind
             the words and comes in when it is loaded, so nothing moves; without it the page stays as it is */}
         <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
@@ -135,6 +137,7 @@ export function LoginView({
           <p>Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
         </div>
         <Picture />
+        {project ? <p className="sign-in__project" style={{ "--letters": Math.max(project.length, 10) } as CSSProperties}>{project}</p> : null}
       </div>
       <div className="sign-in__side">
         <div className="sign-in__form">

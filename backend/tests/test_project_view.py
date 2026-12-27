@@ -111,6 +111,22 @@ def test_the_sign_in_page_gets_its_picture_before_sign_in_and_nothing_else(visua
     assert ask(nobody, path="/sign-in-picture").status_code == 204
 
 
+def test_the_name_is_one_plain_line_from_the_data_folder(visual, ask, monkeypatch):
+    nobody = person(None)
+    said = lambda: ask(nobody, path="/name").json()  # noqa: E731
+    assert said() == {"name": None}
+    put = lambda text: tool.main(["--name", text, "--data-dir", str(visual)])  # noqa: E731
+    assert put(" Zorvo Field ") == 0 and said() == {"name": "Zorvo Field"}
+    assert [put(bad) for bad in ("x" * 41, "two\nlines")] == [1, 1] and said() == {"name": "Zorvo Field"}
+    for bad in (b"two\nlines", b"\xff\xfe", b"y" * 500, b" "):
+        settings.data_dir.joinpath(*project_view.NAME).write_bytes(bad)
+        assert said() == {"name": None}
+    settings.data_dir.joinpath(*project_view.NAME).write_bytes(b"\xef\xbb\xbfZorvo\r\n")  # written with an editor
+    assert said() == {"name": "Zorvo"}
+    monkeypatch.setattr(settings, "project_3d_view_enabled", False)
+    assert said() == {"name": None}
+
+
 def test_only_an_administrator_and_the_people_ticked_may_open_it(visual, ask):
     assert ask(ADMIN).json() == {"open": True, "may_set": True, "people": [{"id": "p2", "name": "Amos", "allowed": False}, {"id": "p1", "name": "Bina", "allowed": False}]}
     bina = person("p1")

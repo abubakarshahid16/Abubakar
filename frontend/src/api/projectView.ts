@@ -25,5 +25,11 @@ export async function projectViewPage(): Promise<Result<string>> {
   }
 }
 
-/** The still picture behind the sign-in page: the one address here that answers before sign-in. */
+/** The project's name as the app's own computer holds it (never in this code: the repository is public); null: none. Answers before sign-in. */
+export async function projectName(): Promise<string | null> {
+  const r = await request<{ name: string | null }>("/project-view/name", undefined, (b) => typeof b === "object" && b !== null && "name" in b);
+  return r.ok ? r.data.name : null;
+}
+
+/** The still picture behind the sign-in page. Answers before sign-in, like the name. */
 export const SIGN_IN_PICTURE = `${BASE}/project-view/sign-in-picture`;
