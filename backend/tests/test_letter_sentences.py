@@ -135,3 +135,31 @@ def test_a_choice_that_became_an_answer_is_said_and_an_added_only_is_not():
 def test_a_letter_named_in_brackets_is_no_place_to_fill_in_and_a_lettered_item_is_one_of_the_list():
     assert S.alone("Read. [S1]\n\nThe deviation is granted (COMPANY's letter 12).") == ["The deviation is granted (COMPANY's letter 12)."]
     assert S.alone("Read. [S1]\n\nCONTRACTOR sends:\n(a) current duties;\nb) years at the firm.") == []
+
+
+@pytest.mark.parametrize("sentence", [
+    "- the night shift is accepted.", "- the standby crane is free of charge.", "a) the delay is approved.", "- the claim is rejected.", "The method statement received on 3 May is approved.",
+    "CONTRACTOR shall submit the plan and can start on Monday.", "CONTRACTOR shall submit the plan and COMPANY will reimburse it."])  # fmt: skip
+def test_a_plain_word_for_leave_or_money_is_hidden_by_nothing(sentence):
+    assert S.alone(f"The list was read. [S1]\n\nCOMPANY replies as follows:\n{sentence}")
+
+
+@pytest.mark.parametrize("came", [
+    "COMPANY keeps its rights and accepts the new paint vendor.", "CONTRACTOR shall submit the invoice and COMPANY will issue the payment.", "COMPANY will issue the certificate that is named in the plan.",
+    "COMPANY will provide the crane and issue the permit."])  # fmt: skip
+def test_a_new_promise_beside_a_right_or_a_request_is_said(came):
+    assert S.weighty([], [came])[1] == [came]
+
+
+@pytest.mark.parametrize(("one", "other"), [("The test is done at CONTRACTOR's cost.", "The test is done at COMPANY's cost."), ("The longer date for the pump is refused.", "The longer date for the pump is granted.")])
+def test_who_pays_and_a_refusal_that_became_a_yes_are_said(one, other):
+    assert S.turned(one, other) == [(one, other)]
+
+
+def test_two_very_long_letters_are_compared_in_time():
+    import time
+
+    one = " ".join(f"COMPANY accepts item {n} when CONTRACTOR sends paper {n * 7} of the pump list." for n in range(800))
+    began = time.monotonic()
+    S.turned(one, one.replace("when", "and"))
+    assert time.monotonic() - began < 5

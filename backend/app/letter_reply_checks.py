@@ -50,6 +50,13 @@ _WHEN = re.compile(r"\b(?:by|before|on|no later than|not later than) (?:the )?\d
 NO_DATE = "The letter promises an answer later without a date: "
 NOTE_DECIDES = "To do before this letter goes, by its notes: "
 #: At most three doubts are choices; a further one stands in the notes and held nothing (audit of 28 Dec 2026).
+#: The plain words for it; such a note holds whatever day it speaks of.
+_SAYS_SO = re.compile(
+    r"\b(?:COMPANY(?:'s (?:Representative|people))?|KJO|a person|somebody|the (?:engineer|Representative|signatory)|management|legal|the contracts? (?:team|department))\s+(?:still\s+)?"
+    r"(?:must|has to|have to|needs? to|should)\s+(?:first\s+|still\s+)?(?:decide|confirm|settle|choose)\b|\b(?:must|has to|have to|needs? to|should) (?:first |still )?be (?:(?:decided|confirmed|settled|chosen) (?:first|by (?:a person|somebody|COMPANY|KJO))|(?:first )?approved (?:first )?by (?:a person|somebody))\b|"
+    r"\bmust (?:still )?approve (?:this|that|it)\b|\bthis (?:letter|reply) must be approved\b|(?:(?:^\W*(?:\d+\W+)?|[.,;:!?]\W*)(?:please |first |also |then )?|\b(?:please|must|to|should|and|first|so) )check (?:\w+ ){0,4}(?:that|whether|if)\b|\bneeds? (?:a|COMPANY.?s) decision\b|\bdecision needed\b|^\W*(?:settle|decide)\b|\b(?:who|whether|question|point|cost|time|date|price|schedule|approval)\b[^.]*\bis (?:still )?open(?=\W*$)|\bstill (?:to be decided|open for COMPANY)\b|"
+    r"\bbefore (?:signing|signature|sending|(?:the|this) (?:letter|reply) (?:goes|is (?:signed|sent)|rests))\b", re.IGNORECASE)  # fmt: skip
+_BY_CONTRACTOR = re.compile(r"\b(?:CONTRACTOR|vendor|supplier)\s+(?:must|has to|needs? to|should|shall)\s+(?:\w+ )?check\b", re.IGNORECASE)
 #: By the shape of the sentence, not by its subject: an order at its beginning, or somebody at COMPANY who has to do it. What CONTRACTOR has to do, and what
 #: the contract says that COMPANY does, is no step before this letter.
 _US = r"(?:COMPANY(?:.s [A-Za-z]+)?|KJO|(?:a|the|some|any|its|one|your) (?:\w+ ){0,2}(?:person|manager|management|engineer|Representative|signatory|team|department|planner|lawyer|people|office|user)|somebody|someone|management|legal)(?: at COMPANY| of COMPANY)?"
@@ -356,6 +363,8 @@ def again(said: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def holds(note: str) -> bool:
     """A sentence of the note names a step for COMPANY before this letter goes."""
+    if _SAYS_SO.search(note) and not _BY_CONTRACTOR.search(note):
+        return True
     return any(_DECIDES.search(x) and not (_ANOTHER_DAY.search(x) and not _THIS_LETTER.search(x)) for x in re.split(r"(?<=[.!?;])\s+", note))
 
 

@@ -23,10 +23,15 @@ _ASKS = re.compile(r"\b(?:CONTRACTOR|it|and|please|then|also)\s+(?:(?:shall|must
 #: What only tells how things are or what lies before COMPANY.
 _TELLS = re.compile(r"\b(?:refers?|received|receives|thanks?|notes|noted|acknowledges|has (?:read|seen|received|reviewed)|reviewed|stands?|speaks?|remains?|stays?|takes? place|appl(?:y|ies)|names?|says?|states?|shows?|lists?|describes?|answers|concerns?|follows?|contains?|on record|only (?:by|through|under|with)|"
                     r"(?:is|are|was|were) (?:asked for|attached|enclosed|listed|shown|named|described|dated|answered|dealt with|set out|sent|received|written|stated|said|in|on|at|under|the|an?))\b", re.IGNORECASE)
+#: The plain words for pay, time, leave and refusal: a sentence with one of them settles something whatever else stands in it, also in a list.
+_MONEY_TIME = re.compile(r"\b(?:pays?|paid|payable|reimburs\w+|compensat\w+|bears?|deducts?|extends?|grants?|free of charge|included in the (?:contract )?price|"
+                         r"no (?:more|extra|additional|further) (?:time|costs?|payments?)|(?:gives?|gets?|has)\b[^.;]{0,30}\b(?:extension|more time|additional time|extra time)|"
+                         r"at (?:no|(?:its|CONTRACTOR.?s|COMPANY.?s)(?: own)?) (?:extra |additional )?(?:costs?|expense))\b", re.IGNORECASE)
+_PERMITS = re.compile(r"\b(?:(?-i:may)|approves?|(?:is|are|was|were|been|be) approved|agree(?:s|d)?|accept(?:s|ed)?|no objection|permitted|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allow(?:s|ed)?|consents?|waive[sd]?|(?:prior|COMPANY.?s) (?:written )?approval|releases?|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 #: Beside words that keep COMPANY safe only these still give something away: "accepts no request for more cost" does not.
 _GIVES_AWAY = re.compile(r"\b(?:pays?|paid|bears?|(?-i:may)|free to|approves?|agrees?|grants?|waives?|releases?)\b", re.IGNORECASE)
 _MAY_ITSELF = re.compile(r"\bCOMPANY (?:may|can)\b")
-_REFUSES = re.compile(r"\b(?:rejects?|rejected|refuse[sd]?|declined?|not (?:agreed?|accept(?:ed|able)?|approved?|entitled|allowed|permitted)|no (?:right|entitlement|claim)|bears?|at (?:its|CONTRACTOR'?s) own)\b", re.IGNORECASE)
+_REFUSES = re.compile(r"\b(?:rejects?|rejected|refuse[sd]?|declined?|granted|not (?:agreed?|accept(?:ed|able)?|approved?|entitled|allowed|permitted)|no (?:right|entitlement|claim)|bears?|at (?:its|CONTRACTOR'?s) own)\b", re.IGNORECASE)
 #: What only keeps COMPANY safe: it gives nothing away and needs no page.
 _KEEPS = re.compile(
     r"\b(?:orders? no|(?:is|are|makes?|means?|gives?|contains?|constitutes?) (?:no|not an?)|accepts? no|approves? no(?:thing)?|no\b[^.;]{0,40}\b(?:is|are) approved|sole discretion|agrees? to no|waives? no\w*|releases? no\w*|"
@@ -36,6 +41,8 @@ _KEEPS = re.compile(
 _LIMITS = re.compile(r"\b(?:rights?|reserv\w+|suspen\w+|deduct\w*|set[- ]off|provided that|on condition|conditional|subject to|only (?:after|when|if)|not (?:before|until)|until|unless|before|must|shall|at least|minimum|no\b[^.;]{0,60}\b(?:may|can) be|(?:lower|less|later) than|no (?:change|order|approval|waiver)|own cost|bears?)\b", re.IGNORECASE)
 #: A line of fewer than three words, or without a small letter, is a head or a name and no sentence.
 _VERB = re.compile(r"\b[A-Za-z]\w*\W+\w+\W+[a-z]\w*|\bIt \w+ \w+")
+#: What gives something in a sentence that is new in the second writing.
+_GIVES = re.compile(r"\b(?:(?-i:may)|approves?|agrees?|accepts?|no objection|permits?(?= (?:CONTRACTOR|the|it|this|them)\b)|allows?|consents?|waives?|pays?|will (?:pay|provide|send|issue|give)|can (?:proceed|start|begin|go ahead))\b", re.IGNORECASE)
 #: A place COMPANY fills in; "(COMPANY's letter 12)" is none.
 _TO_FILL = re.compile(r"\[\s*COMPANY\b|\(\s*COMPANY (?:to|has to|must)\b")
 _NOT = re.compile(r"\b(?:not|no|never|neither|without)\b", re.IGNORECASE)
@@ -45,7 +52,8 @@ _TURNS = {
     "a limit before": re.compile(r"\b(?:until|unless|before|prior to|except)\b", re.IGNORECASE),
     "a leave": re.compile(r"\b(?:(?-i:may)|can|free to|allowed|permitted|at liberty|(?:go|goes) ahead|not (?:required|obliged|needed|necessary))\b", re.IGNORECASE),
     "a duty": re.compile(r"\b(?:must|shall|has to|have to|is to|are to|required)\b", re.IGNORECASE),
-    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a place to decide": re.compile(r"\[\s*COMPANY to decide\b", re.IGNORECASE)}
+    "first": re.compile(r"\bfirst\b", re.IGNORECASE), "later": re.compile(r"\b(?:later|afterwards)\b", re.IGNORECASE), "a not": _NOT, "a refusal": re.compile(r"\b(?:reject\w*|refus\w*|declin\w*)\b", re.IGNORECASE),
+    "CONTRACTOR's cost": re.compile(r"\bCONTRACTOR.?s (?:own )?(?:costs?|expense|account)\b"), "COMPANY's cost": re.compile(r"\bCOMPANY.?s (?:own )?(?:costs?|expense|account)\b"), "a place to decide": re.compile(r"\[\s*COMPANY to decide\b", re.IGNORECASE)}
 #: "Only" that goes loosens a rule; one that comes gives nothing away.
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _ACTS = re.compile(r"\b(COMPANY|CONTRACTOR)\s+(?:(?:shall|must|will|may|can|also|then|first|only|therefore)\s+)*([a-z]{3,})")
@@ -106,11 +114,23 @@ def _behind(every: list[str], n: int) -> bool:
     return following and (every[n].endswith(":") or bool(_REFUSES.search(every[n]) or _against(every[n])))
 
 
-def settles(sentence: str) -> bool:
-    """The sentence takes a position between the two sides: it does not only keep COMPANY safe, ask CONTRACTOR for something, tell a fact or stand as a head."""
+def _plain_words(named: str, bare: str) -> bool:
+    """One of the plain words, and not only words that keep COMPANY safe."""
+    if bare != named and not re.search(r"\b(?:pays?|paid|bears?|may|approves?|agrees?)\b", bare):
+        return False
+    return any(p.search(bare) for p in (_MONEY_TIME, _PERMITS, _REFUSES))
+
+
+def settles(sentence: str, item: bool = False) -> bool:
+    """The sentence takes a position between the two sides: it does not only keep COMPANY safe, ask CONTRACTOR for something, tell a fact or stand as a
+    head. `item`: one of the things a line above names; only the plain words make it a position."""
     named = _NAME.sub(" ", _SOURCE.sub(" ", sentence)).strip()
     bare = _KEEPS.sub(" ", named)
     ours = _MAY_ITSELF.sub(" ", bare)
+    if _plain_words(named, bare):
+        return True
+    if item:
+        return False
     if (_GIVES_AWAY if bare != named else _DECIDES).search(ours):
         return True
     return not (ours != named or named.endswith(":") or not _VERB.search(named) or _ASKS.search(named) or _TELLS.search(named))
@@ -125,11 +145,9 @@ def alone(letter: str) -> list[str]:
     for n, x in enumerate(every):
         item = re.match(r"\W*(?:[a-z][.)]\s+)?[a-z]\w", x)
         in_list = x.endswith(":") or (in_list and bool(item))
-        if item and in_list and not _GIVES_AWAY.search(x):
-            continue  # one of the things a line above asks for
         if _SOURCE.search(x) or _behind(every, n) or _TO_FILL.search(x):
             continue
-        if not settles(x):
+        if not settles(x, bool(item) and in_list):
             continue
         if any(_share(x, y) >= LIKE and _against(x) == _against(y) for y in marked):
             continue  # it sums up what a marked sentence says
@@ -161,31 +179,37 @@ def facts(first: str, second: str) -> tuple[list[str], list[str]]:
 def weighty(went: list[str], came: list[str]) -> tuple[list[str], list[str]]:
     """Of these the ones a person has to see: a right or a condition that went, a position that came and is no refusal."""
     return ([x for x in went if _LIMITS.search(x) and not x.endswith(":")],
-            [x for x in came if _TURNS["a leave"].search(_bare(x)) or (settles(x) and not _against(x))])  # fmt: skip
+            [x for x in came if (_GIVES.search(re.sub(r"\bCOMPANY may\b", " ", _NAME.sub(" ", x))) and not _against(x)) or _TURNS["a leave"].search(_bare(x)) or (settles(_MAY_ITSELF.sub("COMPANY keeps its right to", x)) and not _against(x))])  # fmt: skip
 
 
 def turned(first: str, second: str) -> list[tuple[str, str]]:
     """(first, now): the sentences that stayed for the most part and turn on another condition, leave, duty or party now. A group of words counts as
     gone or new only when no changed neighbour of the like sentence has it: a condition may have moved to the next sentence."""
     was, now = split(first, parts=True), split(second, parts=True)
+    if not was:
+        return []
+    keys = [[_key(x) for x in some] for some in (was, now)]
+    held = [set(x) for x in keys]
+    words = [_words(x) for x in was]
     out = []
     for n, y in enumerate(now):
-        if not was or any(_key(x) == _key(y) for x in was):
+        if keys[1][n] in held[0] or keys[1][n] in keys[1][:n]:
             continue
-        at = max(range(len(was)), key=lambda k: min(_share(y, was[k]), _share(was[k], y)) + max(_share(y, was[k]), _share(was[k], y)) / 10)
+        mine = _words(y)
+        shares = [(len(mine & w) / (len(mine) or 1), len(mine & w) / (len(w) or 1)) for w in words]
+        at = max(range(len(was)), key=lambda k: min(shares[k]) + max(shares[k]) / 10)
         x = was[at]
-        if max(_share(x, y), _share(y, x)) < LIKE or min(_share(x, y), _share(y, x)) < BOTH_WAYS:
+        if max(shares[at]) < LIKE or min(shares[at]) < BOTH_WAYS:
             continue  # it went or came as a whole: `compared` says it
-        round_x, round_y = _around(was, at, now), _around(now, n, was)
+        round_x, round_y = _around(was, keys[0], at, held[1]), _around(now, keys[1], n, held[0])
         if any((p.search(_bare(x)) and not p.search(_bare(round_y))) or (p.search(_bare(y)) and not p.search(_bare(round_x))) for p in _TURNS.values()) or (_ONLY.search(x) and not _ONLY.search(round_y)) or _other_party(x, y):
             out.append((_plain(x), _plain(y)))
     return out
 
 
-def _around(some: list[str], n: int, others: list[str]) -> str:
+def _around(some: list[str], keys: list[str], n: int, others: set[str]) -> str:
     """The sentence with those of its neighbours that the other writing does not hold word for word."""
-    same = {_key(x) for x in others}
-    return " ".join(x for k, x in enumerate(some[max(n - 1, 0) : n + 2], max(n - 1, 0)) if k == n or _key(x) not in same)
+    return " ".join(some[k] for k in range(max(n - 1, 0), min(n + 2, len(some))) if k == n or keys[k] not in others)
 
 
 def _bare(text: str) -> str:
