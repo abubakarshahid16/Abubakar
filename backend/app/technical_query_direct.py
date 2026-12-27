@@ -564,13 +564,13 @@ def _looks(task: str, other, third, *, run, stop, heard) -> list[Any]:
 
     R = technical_query_second_reader
 
-    def look(brief: str, eyes):
-        return run(brief, task, eyes, step=R.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
+    def look(brief: str, eyes, step: str = R.STEP):
+        return run(brief, task, eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
 
     if third is None:
         return [look(R.BRIEF, other)]
     with ThreadPoolExecutor(2, thread_name_prefix="tq-second") as pool:
-        both = [pool.submit(look, R.BRIEF, other), pool.submit(look, R.OTHER_END + R.BRIEF, third)]
+        both = [pool.submit(look, R.BRIEF, other), pool.submit(look, R.OTHER_END + R.BRIEF, third, R.STEP_TOO)]
         failed = [b.exception() for b in both]
     other.opened |= third.opened
     other.pictured |= third.pictured

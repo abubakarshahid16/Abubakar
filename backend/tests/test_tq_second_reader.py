@@ -678,6 +678,7 @@ def test_s25_what_only_one_of_two_readings_finds_goes_back(library, both):
     for one, other in (("[]", json.dumps([point(**VENT)])), (json.dumps([point(**VENT)]), "[]")):
         run = two(full(choice()), one, other, full(choice()))
         made = draft(*library, run)
+        assert {x["step"] for x in run.seen[1:3]} == {R.STEP, R.STEP_TOO}
         assert len(run.seen) == 4 and "vent of 50 mm" in run.seen[3]["task"] and held(made)
         readers = [x["reader"] for x in run.seen[:3]]
         assert len({id(r) for r in readers}) == 3 and all("secret" not in r.ids for r in readers)
@@ -703,21 +704,32 @@ def _read(*points, good=True):
     return R.objections(json.dumps(list(points)), lambda *a: good)
 
 
-def test_s25_the_same_point_stands_once_and_the_confirmed_one_stays():
-    doubt, sure = _read(point(better="Plan 53B for this pump"), good=False), _read(point(better="Plan 53B for this small pump"))
+def test_s25_the_very_same_point_stands_once_and_the_confirmed_one_stays():
+    doubt, sure = _read(point(better="Plan 53B for the pump."), good=False), _read(point(better="Plan 53B for pump"))
     points, cut = R.join([doubt, sure])
     assert len(points) == 1 and points[0]["proven"] and cut == 0
     assert R.join([None, sure]) == sure and R.join([None, None]) is None
 
 
-def test_s25_points_that_differ_all_stay():
-    one, other = _read(point(better="Plan 53B for this pump")), _read(point(**VENT), point(better="Plan 53B for this pump", asks="less", effect="wrong"), point(better="Plan 53B for this pump", effect="incomplete"))
-    assert len(R.join([one, other])[0]) == 4
+@pytest.mark.parametrize("one, other", [
+    ("Provide gas detection in the pump room", "Provide smoke detection in the pump room"), ("The alarm stands at 10 percent", "The alarm stands at 20 percent"),
+    ("Valve A fails open and valve B fails closed", "Valve A fails closed and valve B fails open"), ("The relief valve may be isolated", "The relief valve may not be isolated"),
+    ("15 m from the air intake", "3 m from the air intake"), ("50 mm at most", "50 mm at least"), ("Train A is purged", "Train is purged"), ("0.5 bar", "5 bar"), ("> 40 MPa", "< 40 MPa")])  # fmt: skip
+def test_s25_two_points_in_nearly_the_same_words_both_stay(library, both, one, other):
+    for first, second in (([one, other], []), ([one], [other])):
+        run = two(full(choice()), json.dumps([point(better=x) for x in first]), json.dumps([point(better=x) for x in second]), full(choice()))
+        notes = "\n".join(notes_of(draft(*library, run)))
+        assert all(x in run.seen[3]["task"] and x in notes for x in (one, other))
 
 
-def test_s25_what_does_not_fit_is_counted_and_a_hazard_comes_first():
-    words = ("alpha", "bravo", "delta", "gamma", "kappa", "sigma")
-    one = _read(*(point(better=f"{w} {w}one", effect="incomplete") for w in words))
-    other = _read(*(point(better=f"{w} {w}two", effect="unsafe") for w in words))
+def test_s25_a_point_that_holds_never_gives_way_to_one_that_does_not():
+    doubt, less = _read(point(better="Plan 11 for this pump", effect="wrong", asks="more"), good=False), _read(point(better="Plan 11 for this pump", effect="wrong", asks="less"))
+    points, _cut = R.join([doubt, less])
+    assert len(points) == 2 and not R.advice_only(points[0])
+
+
+def test_s25_all_points_of_both_stay_and_a_hazard_comes_first():
+    one = _read(*(point(better=f"alpha {n}", effect="incomplete") for n in range(6)))
+    other = _read(*(point(better=f"bravo {n}") for n in range(6)))
     points, cut = R.join([one, other])
-    assert len(points) == R.MOST_JOINED and cut == 12 - R.MOST_JOINED and [p["effect"] for p in points[:6]] == ["unsafe"] * 6
+    assert len(points) == 12 and cut == 0 and [p["effect"] for p in points[:6]] == ["unsafe"] * 6

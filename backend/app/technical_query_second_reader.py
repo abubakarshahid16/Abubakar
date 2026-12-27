@@ -25,6 +25,7 @@ from .config import settings
 from .technical_query_decide import SETTLE_FIRST
 
 STEP = "tq-second-reader"
+STEP_TOO = "tq-second-reader-2"
 #: The longest the second reading may take (seconds).
 SECONDS = 10 * 60.0
 #: The sources of the second reader's points get numbers from here on, away from the writer's own.
@@ -33,8 +34,6 @@ FIRST_SOURCE = 900
 TRIES = 500
 #: The most objections kept, and the longest text of one field shown.
 MOST, CHARS = 6, 400
-#: The most points of two readings together.
-MOST_JOINED = 9
 
 ASKED = """BEFORE THE LETTER, AND AS THE FIRST PART OF YOUR LAST MESSAGE, write your decisions, in exactly this form, above "Company evaluation":
 
@@ -109,6 +108,8 @@ DROPPED = "a second letter was written after the second reading and is not used,
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
 #: Two readings are taken for the same one from this share of common words and figures on.
 CLEAR = 0.3
+#: Words that change nothing in what a point says (never a "not", "may", "or", "above").
+_SMALL = frozenset({"an", "the", "this", "that", "is", "are", "be"})
 _EFFECT = {"unsafe": "may be unsafe", "gives away": "may give something away", "asks too much": "may ask too much", "wrong": "may be wrong", "incomplete": "may be incomplete"}
 UNASKED = "the letter settles a point that the contractor did not ask. It belongs in a note at most, with its cost and time, unless it is a hazard. Point: "
 TAKEN_OUT = "the AI marked this point as not asked by the contractor and dropped it from its list at the second writing. See whether the letter still speaks of it, and that it is no hazard and nothing the answer needs. Point: "
@@ -278,21 +279,29 @@ def objections(text: str, proven) -> tuple[list[dict[str, Any]], int] | None:
 
 
 def join(reads: list[tuple[list[dict[str, Any]], int] | None]) -> tuple[list[dict[str, Any]], int] | None:
-    """The points of two readings as one list, those that hold first: of two that say the same on the same page, or in nearly the same words, the one
-    that code could confirm stays. A point that is said twice costs a line, one that is lost may cost the answer: in doubt both stay. None: no reading could be used."""
+    """The points of two readings as one list, those that hold first. A point of the second reading is dropped only where the first one says the very
+    same: smoke and gas detection, 10 and 20 percent, open and closed share nearly all their words, and a hazard that is lost may cost the answer,
+    where one that is said twice costs a line. None: no reading could be used."""
     good = [r for r in reads if r is not None]
     if not good:
         return None
-    out: list[dict[str, Any]] = []
-    for o in (o for points, _cut in good for o in points):
-        same = next((n for n, x in enumerate(out) if (x["asks"], x["effect"] == "unsafe") == (o["asks"], o["effect"] == "unsafe")
-                     and _alike(x["better"], o["better"]) >= (0.5 if (x["document_id"], x["page"]) == (o["document_id"], o["page"]) else 0.7)), None)  # fmt: skip
-        if same is None:
-            out.append(o)
-        elif (o["proven"], o["scoped"]) > (out[same]["proven"], out[same]["scoped"]):
-            out[same] = o
+    out = list(good[0][0])
+    for points, _cut in good[1:]:
+        said = {_very(o): n for n, o in enumerate(out)}
+        for o in points:
+            n = said.get(_very(o))
+            if n is None:
+                out.append(o)
+            elif (o["proven"], o["scoped"]) > (out[n]["proven"], out[n]["scoped"]):
+                out[n] = o  # the same, and code could confirm this one
     out.sort(key=lambda o: (advice_only(o), o["effect"] != "unsafe", not o["proven"]))
-    return out[:MOST_JOINED], sum(cut for _points, cut in good) + len(out[MOST_JOINED:])
+    return out, sum(cut for _points, cut in good)
+
+
+def _very(o: dict[str, Any]) -> tuple[Any, ...]:
+    """What a point says, for `join`: its answer word for word and in order without the small words, its page, its decision and what it does."""
+    words = re.findall(r"[^\W_]+(?:[.,/-][^\W_]+)*|[^\w\s.,;:]", _plain(o["better"]).casefold())
+    return (tuple(w for w in words if w not in _SMALL), _plain(o["question"]).casefold(), o["document_id"], o["page"], o["decision"].casefold(), o["asks"], o["effect"], o["about"], o["removed"])
 
 
 def _names(o: dict[str, Any], key: str) -> bool:
