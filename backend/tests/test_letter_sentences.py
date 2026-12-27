@@ -167,3 +167,12 @@ def test_two_very_long_letters_are_compared_in_time():
 
 def test_a_name_that_became_a_place_to_confirm_is_said():
     assert S.turned("The visit is led by Mr. Invented of the pump team.", "The visit is led by [COMPANY to confirm: A or B] of the pump team.")
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("The crane is moved only once the ground is tested.", "The crane is moved next week."), ("COMPANY agrees to the plan.", "COMPANY regrets the plan."), ("Use the second gate.", "Use the third gate."),
+    ("The night shift needs a pass.", "The night shift needs a pass, and the day shift needs none."), ("The wall is 1.5 m.", "The wall is 15 m."), ("The limit is +5.", "The limit is -5.")])  # fmt: skip
+def test_every_sentence_that_is_not_the_same_is_listed_whatever_its_words(first, second):
+    same = "The visit goes on. [S1]"
+    assert S.differs(f"{same}\n\n{first} [S2]", f"{same}\n\n{second} [S3]") == ([first], [second])
+    assert S.differs(f"{first} {same}", f"{first}\n{same.replace('[S1]', '[S4]')}") == ([], [])

@@ -141,9 +141,9 @@ def _no_longer_asked(before: list[str], after: list[str]) -> list[str]:
 
 
 def first_writing(before: dict[str, Any], after: dict[str, Any]) -> str:
-    """The first letter to read beside the second: before it every sentence that went or came, behind it the choices it left to a person."""
-    went, came = letter_sentences.compared(before["letter"], after["letter"])
-    parts = [f"{head}\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("Taken out by the second writing:", went), ("New in the second writing:", came)) if lines]
+    """The first letter to read beside the second: before it every sentence that is not the same in both, behind it the choices it left to a person."""
+    went, came = letter_sentences.differs(before["letter"], after["letter"])
+    parts = [f"{head}\n" + "\n".join(f"- {x}" for x in lines) for head, lines in (("Only in the first writing, gone or in other words now:", went), ("Only in the second writing, new or in other words:", came)) if lines]
     return "\n\n".join([*parts, *(["The first letter:"] if parts else []), before["letter"], *([LEFT, *before["decide"]] if before["decide"] else [])])
 
 

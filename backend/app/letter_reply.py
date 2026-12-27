@@ -168,9 +168,12 @@ _NAMED = company_way_of_deciding.NAMED.split("{")[0]
 WAY_FOR_LETTERS = ("For a letter the instructions you have for letters win over the way of deciding above: the letter refuses cost and time only when the contractor's letter raises them, "
                    "the doubts on a cost, a time, a claim or a right that it raises are one entry of \"decide\", never only a note, and the letter names no channel, clause or form for a claim.")  # fmt: skip
 
+_MARKED = (f"Each note begins with one of two marks. \"{letter_reply_checks.BEFORE}\" when a person of COMPANY has to do, ask, check, fill in or decide something before the letter goes, or when the letter "
+           f"rests on something that the note calls a guess, not proven or not held. \"{letter_reply_checks.KNOW}\" when nothing has to happen first. \"Also look at:\" stands behind the mark. Do not mark to be safe: a person has to work through every note of the first kind.")
+
 BRIEF = {
     REPLY: "You are COMPANY's senior contract engineer on this project. The contractor wrote the letter below. Write COMPANY's reply. A person of COMPANY "
-           "checks it and COMPANY's Representative signs it; nothing is sent by you.\n\n" + _RULES + "\n\n" + _FORM.format(first=_ANSWERS),
+           "checks it and COMPANY's Representative signs it; nothing is sent by you.\n\n" + _RULES + "\n\n" + _FORM.format(first=_ANSWERS) + "\n\n" + _MARKED,
     CHECK: "You are COMPANY's senior contract engineer on this project and check a letter COMPANY itself wrote to the contractor, before it goes out or "
            "after. Read the contractor's letters it answers first, whole, and work out what the right answer is before you judge COMPANY's text. Check: is every "
            "request answered; does it answer what was asked, and not the opposite; is every clause, date and letter number right; does it take on, admit or "

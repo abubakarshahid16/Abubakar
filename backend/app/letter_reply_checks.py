@@ -74,6 +74,9 @@ _ANOTHER_DAY = re.compile(r"\bbefore (?:any|an?|the) (?:\w+ )?(?:orders?|account
 _THIS_LETTER = re.compile(r"\b(?:this|the) (?:letter|reply)\b|\b(?:send|sign|issue) (?:this|it)\b|\bbefore this\b", re.IGNORECASE)
 NO_SOURCE = "These sentences seem to settle cost, time or a permission, and the app saw no source behind them. Look for the clause: "
 _HEADS = (NOTE_DECIDES, NO_SOURCE, CLAIM_WAY, NO_DATE)
+#: The writer's own mark on each note of a reply (the re-check of 28 Dec 2026: no list of words finds every step). A note without a mark holds.
+BEFORE, KNOW = "Before this letter goes:", "To know:"
+_MARKED = re.compile(rf"^\W*(?:(?P<before>{BEFORE[:-1]})|{KNOW[:-1]})\W*[:\u2013\u2014-]\W*?(?=[\w\[\"(])", re.IGNORECASE)
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
 _NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
@@ -214,6 +217,12 @@ def names_attachment(text: str) -> bool:
     return bool(_ATTACHED.search(_NOTHING.sub(" ", re.sub(r"\s+", " ", text))))
 
 
+def _marked(notes: list[str]) -> tuple[list[str], list[str]]:
+    """(the notes without their marks, those that hold: marked as before the letter goes, or not marked at all)."""
+    found = [(m, x[m.end() :] if m else x) for x in notes for m in [_MARKED.match(x)]]
+    return [x for _m, x in found], [x for m, x in found if not m or m["before"]]
+
+
 def _too_firm(listed: list[dict[str, str]]) -> list[str]:
     """The requests answered firmly although the AI itself names a paper it could not open and that could change the answer."""
     return [f"{x['asked'] or 'one request'} (not held: {x['not_held']})" for x in listed if x["not_held"] and _FIRM.match(x["answer"])]
@@ -228,7 +237,9 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
     round_it = "; ".join(x for x in (round_it, _text({k: v for k, v in form.items() if k not in known}, named=True)) if x)  # a field nobody asked for is said
     findings = _lines(form.get("findings")) if check else []
     result = verdict = None
-    notes = _lines(form["notes"])
+    notes, first = _lines(form["notes"]), None
+    if not check:
+        notes, first = _marked(notes)
     if check:
         said = _text(form.get("result")).lower().strip(" .")
         why = " ".join(_MARK.sub("", _marks(_text(form.get("why")))).split())
@@ -254,7 +265,7 @@ def made(text: str, check: bool, reader, held: str, rows: list[dict[str, Any]], 
     said = {
         "result": result, "verdict": verdict, "findings": findings, "subject": _text(form["subject"]), "references": _entries(form["references"]), "letter": letter, "other_words": result == RIGHT and _other_words(letter, held), "round_it": "" if _LEAD_IN.match(round_it) else round_it,
         "answers": (listed_answers := [] if check else answers(form.get("answers"))), "too_firm": _too_firm(listed_answers), "no_list": not check and not _whole(form.get("answers"), listed_answers),
-        "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], "sources": sources,
+        "decide": [_DECIDE.sub("", x) or x for x in [*_lines(form["decide"]), *(x for x in notes if _DECIDE.match(x))]], "notes": [x for x in notes if not _DECIDE.match(x)], **({} if first is None else {"first": first}), "sources": sources,
         "other_source": _other_source(_marks(letter), listed, pages),
         "numbers": D.lone_numbers(re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", _marks("\n".join([letter, *_lines(form["decide"])]))), f"{opened} {held}"),  # a text a person may put in from "decide" too: `again` says those that stand in the letter
     }  # fmt: skip
@@ -296,7 +307,8 @@ def ways_to_a_claim(text: str) -> list[str]:
 def _read_again(said: dict[str, Any]) -> list[str]:
     """The points that need nothing but the stored words: each one begins with its own head of `_HEADS`. What has to be done first stands first."""
     letter, right, out = _marks(said["letter"]), said.get("result") == RIGHT, []
-    if open_notes := [x for x in said.get("notes") or [] if holds(clean(x))]:
+    first = said.get("first") or []  # what the writer did not mark "to know"; the words stand beside the mark, and alone for a text from before the marks
+    if open_notes := [x for x in said.get("notes") or [] if x in first or holds(clean(x))]:
         out.append(f"{NOTE_DECIDES}{' / '.join(clean(x) for x in open_notes)}")
     if not right and _MARK.search(letter) and (bare := letter_sentences.alone(letter)):
         out.append(f"{NO_SOURCE}{' / '.join(bare)}")

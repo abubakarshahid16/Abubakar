@@ -167,6 +167,12 @@ def compared(first: str, second: str) -> tuple[list[str], list[str]]:
     return lone(was, now), lone(now, was)
 
 
+def differs(first: str, second: str) -> tuple[list[str], list[str]]:
+    """Every sentence of the one that does not stand word for word in the other: nothing can change unsaid, whatever its words."""
+    was, now = ([_plain(x) for x in split(letter, parts=True)] for letter in (first, second))  # signs count: 1.5 is not 15, and + is not -
+    return [x for x in was if x not in now], [x for x in now if x not in was]
+
+
 def facts(first: str, second: str) -> tuple[list[str], list[str]]:
     """The sentences with a date, a quantity or a payer that the other writing holds nowhere, also when the rest of the sentence is the same."""
 
