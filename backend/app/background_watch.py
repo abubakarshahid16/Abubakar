@@ -63,11 +63,12 @@ class Line:
         module = import_module(f"app.{self.module}")
         thread = module._thread
         return (
-            thread is not None
-            and not thread.is_alive()
-            and not module._stop.is_set()
-            and thread is not self.not_wanted
+            thread is not None and not thread.is_alive() and not module._stop.is_set()
         )
+
+    def declined(self) -> bool:
+        """Its own `start` said there is nothing to do. It is asked again every round: a mailbox can come back."""
+        return import_module(f"app.{self.module}")._thread is self.not_wanted
 
     def still_working(self) -> bool:
         return self.workers is not None and any(
@@ -183,7 +184,7 @@ def _long(time_: timedelta) -> str:
 def _jobs(_now: datetime) -> list[str]:
     found = []
     for line in LINES:
-        if line.ended():
+        if line.ended() and not line.declined():
             if len(line.lately()) >= MOST_AGAIN:
                 what = "stopped, and it stops again each time it is started."
             elif line.still_working():
@@ -216,14 +217,22 @@ def _mail(now: datetime) -> list[str]:
     rows = (
         connect()
         .execute(
-            "SELECT connection_state, COALESCE(last_checked_at, connected_at) AS looked FROM gmail_mailboxes"
+            "SELECT connection_state, connected_at, MAX(COALESCE(last_checked_at, ''), updated_at) AS looked FROM gmail_mailboxes"
         )
         .fetchall()
     )
     found = []
-    if any(r["connection_state"] in ("revoked", "error") for r in rows):
+    newest = max(
+        (r["connected_at"] for r in rows if r["connection_state"] == "active"),
+        default="",
+    )
+    # one that a mailbox connected later has taken the place of is no news
+    if any(
+        r["connection_state"] in ("revoked", "error") and r["connected_at"] > newest
+        for r in rows
+    ):
         found.append(
-            "A mailbox is not read any more. The TQ and CFC page says why and how to connect it again."
+            "A mailbox is not read any more. The person who connected it can connect it again on the TQ and CFC page."
         )
     quiet = [
         q
@@ -302,7 +311,7 @@ def state(now: datetime | None = None) -> dict[str, Any]:
                 ),
             }
             for line in LINES
-            if (times := line.lately())
+            if (times := line.lately()) and not line.ended()
         ],
         "backup": _backup(),
         "backup_at": _kept("backup.json").get("at"),

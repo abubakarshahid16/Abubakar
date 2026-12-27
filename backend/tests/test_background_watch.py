@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
@@ -59,9 +60,19 @@ def test_a_job_that_ended_by_itself_is_started_again_and_told(job, others_well):
     assert watch.state()["problems"] == [
         "The invented job: stopped. It is started again within a minute."
     ]
+    go_on = threading.Event()
+    running = threading.Thread(target=go_on.wait, daemon=True)
+    running.start()
+
+    def start():
+        job._thread = running
+
+    job.start = start
     watch.look()
-    assert job.started == 1
-    assert watch.state()["started_again"][0]["times"] == 1
+    told = watch.state()
+    go_on.set()
+    assert told["problems"] == []
+    assert told["started_again"][0]["times"] == 1
 
 
 @pytest.mark.parametrize("why", ["never started", "asked to stop", "at work"])
@@ -121,12 +132,40 @@ def test_the_job_in_hand_is_released_before_the_line_starts(job):
 
 def test_a_start_that_declines_is_no_problem_and_no_restart(job, others_well):
     """Mail reading declines to start when no mailbox is connected any more."""
+    begin = job.start
     job.start = lambda: None
     job._thread = _dead()
     watch.look()
     told = watch.state()
     assert told["problems"] == []
     assert told["started_again"] == []
+    job.start = begin  # the mailbox is back
+    watch.look()
+    assert job.started == 1
+
+
+def test_the_mail_question_fits_the_real_table(monkeypatch):
+    """The table as `technical_queries` makes it, with the columns `gmail_import_jobs` adds."""
+    from app import gmail_import_jobs, gmail_sync, technical_queries
+
+    source = Path(technical_queries.__file__).read_text(encoding="utf-8")
+    begin = source.index("CREATE TABLE IF NOT EXISTS gmail_mailboxes")
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(source[begin : source.index(";", begin)])
+    gmail_import_jobs.create_tables(conn)
+    now = datetime(2026, 12, 27, 12, tzinfo=UTC)
+    early = (now - timedelta(minutes=45)).isoformat()
+    conn.execute(
+        "INSERT INTO gmail_mailboxes(id,owner_user_id,email,last_history_id,connection_state,connected_at,updated_at) "
+        "VALUES ('m','u','a@example.com','1','active',?,?)",
+        (early, early),
+    )
+    monkeypatch.setattr(gmail_sync, "enabled", lambda: True)
+    monkeypatch.setattr(watch, "connect", lambda: conn)
+    assert "45 minutes" in watch._mail(now)[0]  # never read since it was connected
+    conn.execute("UPDATE gmail_mailboxes SET last_checked_at=?", (now.isoformat(),))
+    assert watch._mail(now) == []
 
 
 def test_nothing_starts_after_the_stop(monkeypatch):
@@ -185,8 +224,12 @@ def test_a_mailbox_nobody_reads(monkeypatch):
     def held(minutes):
         at = (now - timedelta(minutes=minutes)).isoformat()
         rows = [
-            {"connection_state": "active", "looked": at},
-            {"connection_state": "needs_label", "looked": None},
+            {"connection_state": "active", "connected_at": "2026-12-01", "looked": at},
+            {
+                "connection_state": "needs_label",
+                "connected_at": "2026-12-02",
+                "looked": at,
+            },
         ]
         answer = SimpleNamespace(fetchall=lambda: rows)
         monkeypatch.setattr(
@@ -204,13 +247,16 @@ def test_a_mailbox_that_is_not_read_any_more_is_said(monkeypatch, state):
     from app import gmail_sync
 
     monkeypatch.setattr(gmail_sync, "enabled", lambda: True)
-    answer = SimpleNamespace(
-        fetchall=lambda: [{"connection_state": state, "looked": None}]
-    )
+    rows = [{"connection_state": state, "connected_at": "2026-12-02", "looked": ""}]
+    answer = SimpleNamespace(fetchall=lambda: rows)
     monkeypatch.setattr(
         watch, "connect", lambda: SimpleNamespace(execute=lambda *_: answer)
     )
-    assert "not read any more" in watch._mail(datetime.now(UTC))[0]
+    now = datetime.now(UTC)
+    assert "not read any more" in watch._mail(now)[0]
+    another = {"connection_state": "active", "looked": now.isoformat()}
+    rows.append({**another, "connected_at": "2026-12-03"})
+    assert watch._mail(now) == []  # a mailbox connected later took its place
 
 
 def test_what_the_keeper_wrote(tmp_path, monkeypatch):
