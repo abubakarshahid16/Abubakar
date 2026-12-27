@@ -10,13 +10,15 @@ import { ProjectView, WHAT_IT_IS } from "./ProjectView";
 
 const PAGE = "<!doctype html><p>Zorvo</p>";
 const sent: string[] = [];
+let named: string | null = null;
 const serve = (state: object | number, page = 200) => vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
   sent.push(`${init?.method ?? "GET"} ${url} ${String(init?.body ?? "")}`.trim());
+  if (url.endsWith("/name")) return new Response(JSON.stringify({ name: named }), { status: 200, headers: { "Content-Type": "application/json" } });
   if (url.endsWith("/page")) return new Response(page === 200 ? PAGE : JSON.stringify({ detail: { code: "not_found", message: "none" } }), { status: page });
   if (init?.method === "PUT" && state && (state as { refuse?: boolean }).refuse) return new Response(JSON.stringify({ detail: { code: "not_found", message: "There is no such account." } }), { status: 404 });
   return typeof state === "number" ? new Response("{}", { status: state }) : new Response(JSON.stringify({ open: true, may_set: false, people: [], ...state }), { status: 200, headers: { "Content-Type": "application/json" } });
 }));
-afterEach(() => { vi.unstubAllGlobals(); sent.length = 0; });
+afterEach(() => { vi.unstubAllGlobals(); sent.length = 0; named = null; });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 it("the card leads to the view, and is not there for who may not open it", async () => {
@@ -25,7 +27,7 @@ it("the card leads to the view, and is not there for who may not open it", async
   fireEvent.click(await screen.findByRole("button", { name: "Open the 3D view" }));
   expect(onOpen).toHaveBeenCalledWith({ view: "dashboard", id: VIEW_3D });
   expect(parseRoute(pathForView("dashboard", VIEW_3D))).toEqual({ kind: "view", view: "dashboard", recordId: VIEW_3D });
-  expect(sent).toEqual(["GET /api/project-view"]); // the visual itself is not loaded with the Dashboard
+  expect(sent.sort()).toEqual(["GET /api/project-view", "GET /api/project-view/name"]); // the visual itself is not loaded with the Dashboard
   for (const answer of [{ open: false }, 404] as const) {
     serve(answer); const none = render(<ProjectViewCard onOpen={onOpen} />); await settle();
     expect(none.container).toBeEmptyDOMElement();
@@ -43,6 +45,12 @@ it("shows the visual in a closed frame, under the line that says what it is", as
   expect(screen.queryByTestId("project-3d-people")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back to the Dashboard" }));
   expect(back).toHaveBeenCalled();
+});
+
+it("the card and the page say the project's name where this computer holds one", async () => {
+  named = "Zorvo Field"; serve({});
+  render(<><ProjectViewCard onOpen={() => undefined} /><ProjectView onBack={() => undefined} /></>);
+  expect(await screen.findAllByRole("heading", { name: "Zorvo Field in 3D" })).toHaveLength(2);
 });
 
 it("says plainly when it cannot be opened", async () => {

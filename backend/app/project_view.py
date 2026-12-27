@@ -10,6 +10,9 @@ WHO MAY OPEN IT: administrators, and the people an administrator ticked (`projec
 THE PICTURE OF THE SIGN-IN PAGE (`SIGN_IN_PICTURE`; owner, 27 Dec 2026) is one still picture of the same view, seen before anybody signed in:
 it must hold no name, label, number or logo. Without it that page looks as before.
 
+THE PROJECT'S NAME (`NAME`; owner, 27 Dec 2026) stands on the sign-in page, the card and the page of the view. It is one line of text in
+the data folder too: the repository is public and does not say it. It is the only word of a project that is shown before sign-in.
+
 It is a concept picture: the page says so beside it. Read only: no model, no network. The way-back switch: PROJECT_3D_VIEW_ENABLED.
 """
 
@@ -24,6 +27,9 @@ from .db import connect
 
 FILE = ("project_view", "view.html")
 SIGN_IN_PICTURE = ("project_view", "sign-in.jpg")
+NAME = ("project_view", "name.txt")
+#: Letters: it has to stand on one line of a phone.
+NAME_MOST = 40
 #: The first bytes of a JPEG picture, and the most it may weigh: the page before sign-in must open at once.
 JPEG = b"\xff\xd8\xff"
 PICTURE_MOST = 600_000
@@ -59,6 +65,23 @@ def sign_in_picture() -> Path | None:
         with picture.open("rb") as f:
             return picture if f.read(len(JPEG)) == JPEG and picture.stat().st_size <= PICTURE_MOST else None
     except FileNotFoundError:
+        return None
+
+
+def a_name(text: str) -> str | None:
+    """The one line as a name; None: it is empty, too long, or no plain line of text."""
+    text = text.strip()
+    return text if 0 < len(text) <= NAME_MOST and text.isprintable() else None
+
+
+def name() -> str | None:
+    """The project's name as this computer holds it; None: it holds none, or the view is switched off."""
+    if not settings.project_3d_view_enabled:
+        return None
+    try:
+        with settings.data_dir.joinpath(*NAME).open(encoding="utf-8-sig") as f:  # an editor may put a mark before the first letter
+            return a_name(f.read(NAME_MOST * 4))
+    except (OSError, UnicodeDecodeError):
         return None
 
 

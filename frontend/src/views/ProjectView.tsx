@@ -7,11 +7,13 @@ import { useEffect, useState } from "react";
 
 import { letOpen, projectView, projectViewPage, type ProjectViewState } from "../api/projectView";
 import { Button, CheckField, Fold, Notice, PageHeader, Small, Stack } from "../components/kit/Kit";
+import { useProjectName } from "../hooks/useProjectName";
 import { ClosedFrame } from "../components/kit/KitManager";
 
 export const WHAT_IT_IS = "Concept picture. Not the approved layout, not to scale, not progress.";
 
 export function ProjectView({ onBack }: { onBack: () => void }) {
+  const name = useProjectName();
   const [page, setPage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [state, setState] = useState<ProjectViewState | null>(null);
@@ -32,7 +34,7 @@ export function ProjectView({ onBack }: { onBack: () => void }) {
   const back = <Button onClick={onBack}>Back to the Dashboard</Button>;
   return (
     <Stack gap={4}>
-      <PageHeader title="The project in 3D" lead="Drag to turn, scroll to zoom, press a place to read about it." actions={back} />
+      <PageHeader title={`${name ?? "The project"} in 3D`} lead="Drag to turn, scroll to zoom, press a place to read about it." actions={back} />
       {failed ? <Notice tone="problem" title="The 3D view could not be opened">It is not on this computer, or an administrator has not opened it for you.</Notice> : (
         <>
           <Notice tone="warn" title={WHAT_IT_IS}>For what is built, late or approved, use the app’s own pages.</Notice>

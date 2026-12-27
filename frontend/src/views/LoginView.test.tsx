@@ -177,3 +177,16 @@ it("a picture of the project comes in behind the words only when it is loaded, a
   fireEvent.error(photo); // none on this computer: the page as it was
   expect(band).not.toHaveAttribute("data-photo");
 });
+
+it("says the project's name where this computer holds one, and nothing in its place where it does not", async () => {
+  const serve = (name: string | null) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name }), { status: 200, headers: { "Content-Type": "application/json" } })));
+  serve("Zorvo Field");
+  const one = render(<LoginView onLogin={vi.fn()} connected />);
+  expect(await screen.findByText("Zorvo Field")).toBeVisible();
+  one.unmount();
+  serve(null);
+  const none = render(<LoginView onLogin={vi.fn()} connected />);
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  expect(none.container.querySelector(".sign-in__project")).toBeNull();
+  vi.unstubAllGlobals();
+});
