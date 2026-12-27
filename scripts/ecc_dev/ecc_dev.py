@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import platform
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -87,6 +88,9 @@ def settings(tools: Path) -> dict:
             "ECC_OBSERVER_SIGNAL_EVERY_N": "400",
             "ECC_OBSERVER_ANALYSIS_COOLDOWN": "14400",
             "OBSERVER_INTERVAL_SECONDS": "14400",
+            "OBSERVER_LAST_RUN_LOG": str(tools / "observer-last-run.log"),
+            # The computer may stand unattended while a session works on it.
+            "OBSERVER_MAX_IDLE_SECONDS": "0",
             "ECC_OBSERVER_MAX_ANALYSIS_LINES": "300",
             "ECC_SESSION_START_MAX_CHARS": "1500",
         },
@@ -116,9 +120,21 @@ def on() -> None:
     status()
 
 
+def stop_reader(tools: Path) -> None:
+    """The reader runs on by itself after a session: stop it, and only it."""
+    for file in (tools / "learned").glob("**/.observer.pid"):
+        pid = file.read_text().strip()
+        if not pid.isdigit():
+            continue
+        found = subprocess.run(["ps", "-o", "command=", "-p", pid], text=True, capture_output=True, check=False).stdout
+        if "observer-loop.sh" in found and str(tools) in found:
+            os.kill(int(pid), signal.SIGTERM)
+
+
 def off() -> None:
     if not ours():
         sys.exit("nothing of ours is switched on here")
+    stop_reader(TOOLS)
     SETTINGS.unlink()  # our own generated file; `on` writes it again
     print("off. Restart open sessions. What was learned stays in", TOOLS / "learned")
 

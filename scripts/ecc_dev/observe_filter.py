@@ -1,8 +1,8 @@
 """Stands in front of ECC's learning: decides what it may write down.
 
 ECC's own recorder stores up to 5,000 characters of every step's input and output. This filter passes on
-only steps of code work inside the development folder: which tool, which command or file, and the end of
-the output of known test and git commands. Never the content of a file, an edit, a search or a connector.
+only steps of code work inside the development folder: which tool, which file or known command, and the end of
+the output of known test and git commands; of any other command only the program's name. Never the content of a file, an edit, a search or a connector.
 A step that names a paper, a database, a data folder or a place outside the folder is dropped whole.
 
 Used by the hooks that `ecc_dev.py on` writes. Any doubt or fault means: nothing is recorded, and the
@@ -20,14 +20,16 @@ from pathlib import Path
 
 OUTPUT_LIMIT = 1500
 FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
-OUTPUT_COMMAND = re.compile(
-    r"^\s*(?:cd [\w./-]+ && )?(?:npx --no-install )?"
+KNOWN_COMMAND = re.compile(
+    r"\s*(?:cd [\w-]+(?:/[\w-]+)* && )?(?:npx --no-install )?"
     r"(?:git (?:add|commit|push|pull|fetch|merge|rebase|checkout|switch|status|worktree)|ruff|pytest|python3? -m pytest"
-    r"|npm (?:run|test|ci)|vitest|tsc)\b[^|;&<>`$]*(?:2>&1)?(?:\s*\|\s*(?:tail|head)[\w\s-]*)?$"
+    r"|npm (?:run|test|ci)|vitest|tsc)\b[^|;&<>`$\r\n]*(?:2>&1)?(?:[ ]*\|[ ]*(?:tail|head)(?: -[\w ]+)?)?[ ]*"
 )
+SHOWS_CONTENT = re.compile(r"\bgit\b.*\s(?:-\w*[pv]\w*|--patch|--verbose)\b")
+PROGRAM = re.compile(r"\s*([a-z][a-z0-9_.-]*)(?=\s|$)")
 CLOSED = re.compile(
     r"\.env\b|\.(?:db|sqlite3?|pdf|docx?|xlsx?|xlsm|csv|eml|msg|zip|jsonl)\b|sqlite3|\bdata/|/data\b|uploads|inbox|backups?\b"
-    r"|downloads|onedrive|\bexam|trial-data|mcp_host|password|secret|token|keychain|~|\$HOME|\.\./",
+    r"|downloads|onedrive|\bexam|trial-data|mcp_host|password|secret|token|keychain|~|\$HOME|\.\./|://|//",
     re.IGNORECASE,
 )
 ABSOLUTE = re.compile(r"(?<![\w.:/-])/(?!dev/null)[A-Za-z][\w.+-]*(?:/[^\s\"';|&)]*)?")
@@ -55,8 +57,13 @@ def reduced(event: dict, root: Path) -> dict | None:
     relative = what.replace(str(root) + "/", "")
     if CLOSED.search(relative):
         return None
-    # An inline script or a long text in a command can hold content; its first line says what was done.
-    relative = relative.split("\n", 1)[0][:300]
+    # Only a known command of code work is kept in its own words; of any other, the program's name alone.
+    if tool == "Bash" and not KNOWN_COMMAND.fullmatch(relative):
+        program = PROGRAM.match(relative)
+        if not program:
+            return None
+        relative = program[1]
+    relative = relative[:300]
     kept = {
         "session_id": event.get("session_id"),
         "cwd": str(root),
@@ -73,7 +80,7 @@ def reduced(event: dict, root: Path) -> dict | None:
 
 def result_text(event: dict, tool: str, command: str, failed: bool) -> str:
     word = "failed" if failed else "done"
-    if tool != "Bash" or not OUTPUT_COMMAND.match(command):
+    if tool != "Bash" or not KNOWN_COMMAND.fullmatch(command) or SHOWS_CONTENT.search(command):
         return word
     answer = event.get("error") if failed else event.get("tool_response")
     if isinstance(answer, dict):
