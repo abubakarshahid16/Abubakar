@@ -472,56 +472,80 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         answer = run(brief, whole, reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
         if answer.ended != claude_session.FINISHED:
             raise NotWritten(answer.ended)
-        first, read_too = [], frozenset()
+        first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note)
-            answer, first = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard)
+            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard)
             read_too = frozenset(d for d, _p in other.opened)
-    made = _made(scope, reader, answer, task, own, clauses, examples, first)  # the task without the old reply: a number that stood only there is still said beside the new one
-    made["opened"] |= read_too
+    made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
+    made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
     return {**made, "clauses": clauses, "named": made["named"] | behind, "behind_replies": behind_replies}
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard) -> tuple[Any, list[str]]:
-    """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions). `matter`:
-    the query as the second reader gets it (no earlier decisions as examples); `other`: the second reader's own look into the library."""
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+    """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
+    sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
+    second reader's own look into the library. A fault in here never costs the letter: it is held as not read a second time."""
+    from . import errors
+
+    R = technical_query_second_reader
+    letter = replace(answer, text=R.split(answer.text)[1])
+    try:
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard)
+    except NotWritten:
+        raise
+    except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
+        return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
+
+
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
-    def proven(document_id: str, page: int, quote: str) -> str:
+    def proven(document_id: str, page: int, quote: str) -> bool:
         with connect() as conn:
-            s = checked_source(conn, {"document_id": document_id, "page": page, "paper": "", "clause": "", "quote": quote, "picture": False}, other)
-            return _name(conn, s) if s["words"] else ""
+            return bool(checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
 
-    decisions, letter = R.split(answer.text)
+    decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
     looked = run(R.BRIEF, f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, step=R.STEP, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
-    points = R.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
-    missing = [] if points is not None else [R.NOT_READ.format(why="its answer could not be read" if looked.ended == claude_session.FINISHED else looked.ended)]
-    lines = [*(R.said(o) for o in points or [] if not R.asks_less(o)), *found, *missing]
-    beside = R.advice(points or [])
-    answer = replace(answer, text=letter, seconds=answer.seconds + looked.seconds)
-    back = R.goes_back(found, points or [])
+    read = R.objections(looked.text, proven) if looked.ended == claude_session.FINISHED else None
+    points, cut = read or ([], 0)
+    sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
+               for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
+    told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
+    lines = [*(line for o, line in told if not R.advice_only(o)), *found, *([R.NOT_READ] if read is None else []), *([R.CUT.format(n=cut)] if cut else [])]
+    beside = [R.advice(line) for o, line in told if R.advice_only(o)]
+    named = frozenset(o["document_id"] for o in points) & other.ids
+    letter = replace(letter, seconds=answer.seconds + looked.seconds)
+    back = R.goes_back(found, points)
     if not back:
-        return answer, [*R.notes(lines), *beside]
-    once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=letter)
+        return letter, [*R.notes(lines), *beside], sources, named
+    once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
-    before, (decisions, letter) = decisions, R.split(new.text)
-    if new.ended != claude_session.FINISHED or not _written_whole(letter) or (eased := R.eased(before, decisions)):
-        return answer, [*R.notes(lines), *beside]  # the first letter stands, with every point open
-    still = [*(f for f in R.faults(decisions) if f not in found), *([R.NOT_COMPARED] if eased is None else [])]
-    return replace(new, text=letter, seconds=answer.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back), [*R.notes(still), *R.notes(lines, again=True), *beside]
+    after, text = R.split(new.text)
+    if new.ended != claude_session.FINISHED or not _written_whole(text, letter.text) or (eased := R.eased(decisions, after)):
+        return letter, [*R.notes(lines), *beside], sources, named  # the first letter stands, with every point open
+    still = [*(f for f in R.faults(after) if f not in found), *([R.NOT_COMPARED] if eased is None else [])]
+    new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
+    return new, [*R.notes(still), *R.notes(lines, again=True), *beside], sources, named
 
 
-def _written_whole(letter: str) -> bool:
+def _written_whole(letter: str, first: str) -> bool:
+    """The second writing is a whole reply: it has each part (evaluation, resolution, sources) that the first one had. A first one that
+    cannot be read asks for nothing."""
     try:
-        parts_of(letter)
+        now = parts_of(letter)
     except NotWritten:
         return False
-    return True
+    try:
+        before = parts_of(first)
+    except NotWritten:
+        return True
+    return all(any(line.strip() for line in now[k]) for k in ("evaluation", "resolution") if any(line.strip() for line in before[k])) and bool(sources_of(now["sources"]) or not sources_of(before["sources"]))
 
 
 def _cited(item: dict[str, Any], question: str, material: str, readable: frozenset[str], gate) -> list[dict[str, Any]]:
@@ -565,7 +589,7 @@ def _unsaid(clauses: list[dict[str, Any]], letter: str) -> list[str]:
                 rf"(?:^|[.;:!?)-] )(?:the )?(?:cited )?(?:clause|section|article) {re.escape(r['clause'])}(?: (?:of|in) (?:the )?{re.escape(str(r['part']).casefold())})? (?:was|is) not found in the (?:held )?contract documents\b", said)]  # fmt: skip
 
 
-def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = (), examples: frozenset[str] = frozenset(), first: list[str] = ()) -> dict[str, Any]:
+def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[dict[str, Any]] = (), examples: frozenset[str] = frozenset(), first: list[str] = (), more: dict[int, dict] | None = None) -> dict[str, Any]:
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
@@ -573,9 +597,9 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
 
     parts = parts_of(answer.text)
     parts |= {k: plain_marks("\n".join(parts[k])).split("\n") for k in ("evaluation", "resolution", "notes")}
-    named = sources_of(parts["sources"])
+    named = sources_of(parts["sources"]) | (more or {})
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
-    used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"]] for n in _MARK.findall(line)))
+    used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"], *first] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
     rows, basis, pictures, context, unseen_clauses, lost = [], [], [], [], [], []
     papers: set[str] = set()
@@ -633,8 +657,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     if notes := [marked(line.strip()) for line in parts["notes"] if line.strip()]:
         notes = [x if x.startswith("- ") else f"- {x}" for x in notes]
         notes = [_held_first(x) for x in notes]
-    named_example = company_way_of_deciding.named_in("\n".join([*letter_lines, *parts["notes"]]), examples, task)
-    if notes := [*first, *([f"- {named_example}"] if named_example else []), *_unsaid(clauses, "\n".join(letter_lines)), *notes]:
+    named_example = company_way_of_deciding.named_in("\n".join([*letter_lines, *parts["notes"], *first]), examples, task)
+    if notes := [*(marked(x) for x in first), *([f"- {named_example}"] if named_example else []), *_unsaid(clauses, "\n".join(letter_lines)), *notes]:
         out += [NOTES_HEADING, *notes]
     loose_notes = any(_LATE_NOTES.match(line) for line in letter_lines)
     beside = [WORK_NOTE.format(pages=len(reader.opened), papers=len({d for d, _p in reader.opened}), seconds=round(answer.seconds))]

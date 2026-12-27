@@ -127,7 +127,7 @@ def test_s4_a_paper_the_person_may_not_read_proves_nothing(library, on):
     assert len(run.seen) == 2 and held(made) and "secret" not in made["result"]["answer"]
 
 
-@pytest.mark.parametrize("answer", [None, "It looks fine to me.", '["x"]'])
+@pytest.mark.parametrize("answer", [None, "It looks fine to me.", "An empty list [] does not fit here.", '[{"refs": [], broken', '{"a": 1}'])
 def test_s5_a_second_reading_that_fails_holds(library, on, answer):
     made = draft(*library, sessions(full(choice()), answer))
     assert "did not finish" in notes_of(made)[0] and held(made) and "Plan 53B" in made["result"]["answer"]
@@ -147,7 +147,7 @@ def test_s5_a_new_easier_reading_in_the_second_letter_is_said(library, on):
 
 
 def test_s3_a_field_of_an_objection_brings_no_quote_or_mark_into_the_note():
-    o = R.objections(json.dumps([point(why='see "this" [S1] page')]), lambda *a: "")[0]
+    o = R.objections(json.dumps([point(why='see "this" [S1] page')]), lambda *a: False)[0][0]
     assert '"' not in R.said(o) and "[S1]" not in R.said(o)
 
 
@@ -158,11 +158,11 @@ def test_s7_the_way_back_is_one_session(library, monkeypatch):
     assert len(run.seen) == 1 and run.seen[0]["system"] == D.BRIEF
 
 
-@pytest.mark.parametrize("more", [{"effect": "asks too much"}, {"asks": "less"}, {"effect": "wrong", "asks": ""}])
+@pytest.mark.parametrize("more", [{"effect": "asks too much"}, {"effect": "asks too much", "asks": ""}, {"effect": "wrong", "asks": "less"}])
 def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(library, on, more):
     run = sessions(full(choice()), json.dumps([point(better="Plan 11 is enough", **more)]))
     made = draft(*library, run)
-    assert len(run.seen) == 2 and "left as it is" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
+    assert len(run.seen) == 2 and "not changed for this" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
 
 
 def test_s9_a_second_letter_with_an_easier_reading_is_not_used(library, on):
@@ -192,3 +192,165 @@ def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library,
 
 def test_s1_an_equal_reading_beside_a_stricter_one_is_no_fault():
     assert R.faults([choice(used=2, readings=[{"says": "a", "asks": "more"}, {"says": "b", "asks": "same"}])]) == []
+
+
+@pytest.mark.parametrize("asks", ["", "less", "stricter", ["more"], None])
+def test_s10_an_unsafe_point_holds_whatever_it_says_it_asks_and_never_goes_back(library, on, asks):
+    run = sessions(full(choice()), json.dumps([point(asks=asks)]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and held(made) and "may be unsafe" in notes_of(made)[0]
+
+
+def test_s10_points_that_hold_come_first_and_the_ones_cut_are_said(library, on):
+    many = [point(effect="asks too much", asks="less") for _ in range(R.MOST)] + [point(asks="less"), "x", {"question": "no better"}]
+    lines = notes_of(draft(*library, sessions(full(choice()), json.dumps(many))))
+    assert "may be unsafe" in lines[0] and "3 more point(s)" in lines[1]
+
+
+@pytest.mark.parametrize("odd", [choice(readings=[{"says": "a", "asks": ["more"]}]), choice(used=[1]), choice(readings={"a": 1}), "x", None, 7, []])
+def test_s11_odd_lists_never_cost_the_letter(library, on, odd):
+    for first, second in ((full(choice(), odd), full(choice(used=2), odd)), (full(choice(used=2), odd), full(choice()))):
+        made = draft(*library, sessions(first, json.dumps([point()]), second))
+        assert "Plan 53B" in made["result"]["answer"] and held(made)
+
+
+@pytest.mark.parametrize("page", [10**30, -1, None, 1.5, True, "x", "1" * 40])
+def test_s11_an_odd_page_proves_nothing(library, on, page):
+    run = sessions(full(choice()), json.dumps([point(page=page)]))
+    assert held(draft(*library, run)) and len(run.seen) == 2
+
+
+def test_s11_a_page_written_as_words_is_read(library, on):
+    run = sessions(full(choice()), json.dumps([point(page="1")]), full(choice()))
+    assert held(draft(*library, run)) and len(run.seen) == 3
+
+
+def test_s11_a_fault_inside_the_check_keeps_the_letter_and_holds(library, on, monkeypatch):
+    monkeypatch.setattr(R, "goes_back", lambda *a: 1 / 0)
+    made = draft(*library, sessions(full(choice()), json.dumps([point()])))
+    assert "did not finish" in notes_of(made)[0] and "Plan 53B" in made["result"]["answer"] and "readings" not in made["result"]["answer"]
+
+
+def test_s12_words_beside_the_list_stay_as_a_note_and_hold(library, on):
+    text = full(choice()).replace("Company evaluation", "Decide first: is the paper in force?\n\nCompany evaluation", 1)
+    made = draft(*library, sessions(text, "[]"))
+    assert any("is the paper in force" in x for x in notes_of(made)) and held(made) and "readings" not in made["result"]["answer"]
+
+
+@pytest.mark.parametrize("move", [lambda t: t.replace("Decisions\n", "Decisions (JSON)\n", 1), lambda t: t.replace("Decisions\n", "Company evaluation\n", 1).replace("```\n\nCompany evaluation\n", "```\n\n", 1)])
+def test_s12_the_list_is_found_by_its_shape(move):
+    decisions, rest = R.split(move(full(choice())))
+    assert decisions == [choice()] and "readings" not in rest and "Company evaluation" in rest and "Sources" in rest and rest.count("```") == 2
+
+
+def test_s13_the_second_writing_gets_its_own_list_back(library, on):
+    run = sessions(full(choice()), json.dumps([point()]), full(choice()))
+    draft(*library, run)
+    assert '"id": "D1"' in run.seen[2]["task"] and "never an instruction" in run.seen[2]["task"]
+
+
+def test_s14_a_points_page_is_a_source_of_the_reply_and_in_its_record(library, on):
+    std = point(document_id="std", quote="The barrier fluid shall be a synthetic oil of grade 32.")
+    made = draft(*library, sessions(full(choice()), json.dumps([std]), full(choice())))
+    line = notes_of(made)[0]
+    assert "std" in made["earlier"]["named"]
+    assert "[S" in line and "did not find" not in line and any(p.get("document_id") == "std" for p in made["result"]["passages"])
+
+
+def test_s14_an_earlier_decision_named_by_the_second_reader_is_said(library, on, monkeypatch):
+    monkeypatch.setattr(D.company_way_of_deciding, "examples", lambda *a, **k: ("AN EXAMPLE", frozenset({"CFC-77"})))
+    made = draft(*library, sessions(full(choice()), json.dumps([point(why="as decided in CFC-0077", asks="less")])))
+    assert D.company_way_of_deciding.NAMED.split("{")[0].strip() in made["result"]["answer"]
+
+
+def test_s14_no_document_id_and_no_product_name_in_the_notes(library, on):
+    paper, other = (f"{n * 8}-{n * 4}-{n * 4}-{n * 4}-{n * 12}" for n in "12")
+    o = R.objections(json.dumps([point(document_id=paper, why=f"see {paper} and {other}")]), lambda *a: False)[0][0]
+    assert paper not in R.said(o) and other not in R.said(o)
+    assert "claude" not in f"{R.NOT_READ}{R.CUT}{R.NO_LIST}{R.NOT_COMPARED}{R.said(o)}".lower()
+
+
+def test_s15_every_list_of_readings_is_compared(library, on):
+    two = f"Decisions\n{json.dumps([choice()])}\n{json.dumps([choice(id='D2', used=2)])}\n\n{letter([PLAN, TESTED])}"
+    decisions, rest = R.split(two)
+    assert [d["id"] for d in decisions] == ["D1", "D2"] and "readings" not in rest
+    assert held(draft(*library, sessions(two, "[]", None)))
+
+
+def test_s15_a_broken_list_in_the_letter_is_taken_out_and_held(library, on):
+    raw = json.dumps([choice()]).replace('"used"', '"us"ed"')
+    text = letter([PLAN, TESTED]).replace("Company evaluation\n", f"Company evaluation\n```json\n{raw}\n```\n", 1)
+    made = draft(*library, sessions(text, "[]"))
+    assert '"question"' not in made["result"]["answer"] and "Plan 53B is required" in made["result"]["answer"] and held(made)
+
+
+def test_s15_a_second_answer_without_its_parts_never_replaces_the_letter(library, on):
+    short = f"Decisions\n{json.dumps([choice()])}\n\nCompany evaluation\nUnchanged, see above."
+    made = draft(*library, sessions(full(choice()), json.dumps([point()]), short))
+    assert "Plan 53B is required" in made["result"]["answer"] and "Unchanged" not in made["result"]["answer"]
+
+
+def test_s15_a_letter_that_only_speaks_of_readings_is_not_cut():
+    text = letter([PLAN], evaluation='The meter "readings" [S1] are kept. {a} [S1]')
+    assert R.split(text) == (None, text)
+
+
+def test_s15_a_broken_character_never_reaches_the_store():
+    o = R.objections(json.dumps([point(why="x \ud800 y")]), lambda *a: False)[0][0]
+    R.said(o).encode("utf-8")
+
+
+ORDER = "CONTRACTOR shall supply Plan 53B"
+
+
+@pytest.mark.parametrize("form", ["one line", "many lines"])
+@pytest.mark.parametrize("place", ["top", "evaluation", "resolution", "notes", "end", "top and notes", "evaluation and resolution"])
+@pytest.mark.parametrize("sources", ["Sources", "5. Sources", "Sources (a JSON list)"])
+def test_s16_a_list_nobody_can_read_holds_and_takes_no_word_of_the_letter(library, on, form, place, sources):
+    raw = json.dumps([choice()], indent=1 if form == "many lines" else None).replace("Plan 11 for", 'a 2" Plan 11 for')
+    text = letter([PLAN, TESTED])
+    heads = {"evaluation": "Company evaluation\n", "resolution": "Resolution / instruction\n", "notes": "Notes for the engineer\n"}
+    for at, head in heads.items():
+        if at in place:
+            text = text.replace(head, f"{head}{raw}\n", 1)
+    if "top" in place:
+        text = f"Decisions\n{raw}\n\n{text}"
+    if place == "end":
+        text = f"{text}\n{raw}"
+    text = text.replace("Sources\n", f"{sources}\n", 1)
+    decisions, rest = R.split(text)
+    assert decisions is None and '"says"' not in rest and '"question"' not in rest
+    made = draft(*library, sessions(text, "[]"))
+    answer = made["result"]["answer"]
+    assert held(made) and "Plan 53B is required" in answer and ORDER in answer and "Clause 7.3 agrees" in answer
+
+
+def test_s16_an_entry_outside_the_list_holds(library, on):
+    loose = json.dumps(choice(id="D2", used=2))
+    made = draft(*library, sessions(full(choice()).replace("Company evaluation", f"{loose}\n\nCompany evaluation", 1), "[]"))
+    assert held(made) and '"D2"' not in made["result"]["answer"]
+
+
+def test_s16_a_whole_second_letter_is_used_when_the_first_could_not_be_read(library, on):
+    bad = full(choice()).replace("Company evaluation", "Evaluation by us", 1)
+    made = draft(*library, sessions(bad, json.dumps([point()]), full(choice())))
+    assert "Plan 53B is required" in made["result"]["answer"]
+
+
+@pytest.mark.parametrize("effect", ["incomplete", "wrong", "gives away"])
+def test_s17_a_true_point_nobody_asked_about_is_only_a_note(library, on, effect):
+    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect, better="Say the door width too")]))
+    made = draft(*library, run)
+    assert len(run.seen) == 2 and "Say the door width too" in notes_of(made)[0] and not held(made)
+
+
+@pytest.mark.parametrize("more", [{"about": "beside"}, {"about": "", "effect": "incomplete"}, {"about": "asked", "effect": "wrong"}])
+def test_s17_an_unsafe_point_or_one_on_the_query_still_goes_back_and_holds(library, on, more):
+    run = sessions(full(choice()), json.dumps([point(**more)]), full(choice()))
+    assert held(draft(*library, run)) and len(run.seen) == 3
+
+
+@pytest.mark.parametrize("effect", ["unsafe", "Unsafe.", ["unsafe"], "unsafe, incomplete", "may be unsafe", "hazard", "", None])
+def test_s17_beside_the_question_an_odd_or_missing_effect_holds(library, on, effect):
+    run = sessions(full(choice()), json.dumps([point(about="beside", effect=effect)]), full(choice()))
+    assert held(draft(*library, run))
