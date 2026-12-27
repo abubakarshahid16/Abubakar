@@ -1185,6 +1185,7 @@ def test_a_fault_after_the_second_reading_keeps_its_points(ai, second, monkeypat
 def test_a_file_that_came_after_the_text_is_said_and_the_first_writing_can_be_read(ai, second):
     ai[1][:] = [_said(), json.dumps([_point(better="Take it out. " + "word " * 200 + "END")]), _said("Another letter. [S1]")]
     text = _write()["text"]
+    assert api.LetterTextOut.model_validate(text).model_dump()["first_letter"] == text["first_letter"]  # the page gets only what the model names
     assert text["first_letter"].startswith("COMPANY does not send") and "[S1]" not in text["first_letter"]
     assert any("word END" in f for f in text["faults"]) and not any("came in after" in f for f in text["faults"])
     _paper("n15", f"{MINE}00015 CV.pdf", "Invented CV.")

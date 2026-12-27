@@ -612,7 +612,7 @@ def _newest(conn, letter: str) -> dict[str, Any] | None:
         return None
     made = json.loads(r["made"])
     if "files" in made:  # counted at every look, never stored: a text does not know what comes after it
-        later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"]]
+        later = [d for (d,) in conn.execute("SELECT f.document_id FROM letter_files f JOIN documents d ON d.id = f.document_id WHERE f.letter=?", (letter,)) if d not in made["files"] and d not in made.get("rests", ())]
         if later:
             made["faults"] = [CAME_LATER.format(n=len(later), files="file" if len(later) == 1 else "files"), *made["faults"]]
     return {**dict(r), "made": made}
