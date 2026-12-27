@@ -19,12 +19,9 @@ _WRITTEN = re.compile(
     r"|(?<![A-Za-z0-9\-])(?<!SAES )L-(?P<n>\d+)(?:-(?P<y>\d\d))?(?![\d\-])|\b(?:letters?|repl(?:y|ies))\s+(?P<m>0\d+)(?:-(?P<x>\d\d))?(?![\d\-])"
 )
 _OWNER = r"\b(?:our|kjo(?:'s|\u2019s)?|company(?:'s|\u2019s)?|unsent)\s+(?:(?:own|unsent|written|earlier|waiting|draft)\s+)*"
-#: Directly before a number: whose it is. "Our reply to L-33" and "the contractor's reply L-33" speak of theirs; any other reply is ours.
-_THEIRS = re.compile(
-    r"(?i)\b(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:(?:the|their|this)\s+)?(?:contractor(?:'s|\u2019s)\s+)?(?:letters?\s+)?$|\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:(?:letters?|repl(?:y|ies))\s+)?$"
-)
-#: "the contractor's reply to letter L-33" answers one of ours
-_TO_OURS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:letters?\s+)?$")
+#: Directly before a number: whose it is, "the contractor's reply 0033"; any other reply is ours.
+_THEIRS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:(?:letters?|repl(?:y|ies))\s+)?$")
+_OURS = re.compile(r"(?i)\b(?:contractor(?:'s|\u2019s)|their|its)\s+(?:\w+\s+)?(?:repl(?:y|ies)|answers?|responses?)\s+to\s+(?:letters?\s+)?$")
 _OURS = re.compile(rf"(?i){_OWNER}(?:letters?\s+|repl(?:y|ies)\s+)?$|\brepl(?:y|ies)\s+$")
 #: What the reader sees at once, the title first: the letter named earliest is the one the card is about.
 _FIELDS = ("title", "do", "short", "text", "save")
@@ -32,7 +29,7 @@ _FIELDS = ("title", "do", "short", "text", "save")
 
 #: "our replies 0033 and 0034" names two, both ours
 _ONE = r"(?:0\d+|L-\d+)(?:-\d\d)?"
-_MORE = re.compile(rf"(?i)(?P<said>(?:{_OWNER})?(?:\brepl(?:y|ies)\s+to\s+)?\b(?:letters|replies)\s+){_ONE}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_ONE})+(?![\d\-])")
+_MORE = re.compile(rf"(?i)(?P<said>(?:{_OWNER})?\b(?:letters|replies)\s+){_ONE}(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+){_ONE})+(?![\d\-])")
 
 
 def _each(m: re.Match) -> str:
@@ -47,22 +44,23 @@ def _tail(reference: str) -> tuple[str, str]:
 
 def _whose(m: re.Match, before: str) -> str:
     """The side these words name: ours, theirs, or "" where they leave it open."""
-    if _TO_OURS.search(before):
-        return letters.OUT
     if _THEIRS.search(before):
         return "in"
     return letters.OUT if (m["m"] and m[0].lower().startswith("repl")) or _OURS.search(before) else ""
 
 
-def _meant(m: re.Match, before: str, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _meant(m: re.Match, before: str, rows: list[dict[str, Any]], quoted: set[str]) -> dict[str, Any] | None:
     """The one letter these words mean; None when the list does not hold it, or more than one is left. A number written with its zeros or its year
-    is that number only: "L-00012" is never our "L-0012-31", also when ours is the only one in the list."""
+    is that number only: "L-00012" is never our "L-0012-31", also when ours is the only one in the list. A bare "L-33" can be theirs or ours, and no
+    wording tells it for sure ("our reply to L-33"): it is the contractor's letter only when the card quotes that letter itself."""
     if m["whole"]:
         return next((r for r in rows if r["letter"] == letters.key(m["whole"])), None)
     digits, year = m["n"] or m["m"], m["y"] or m["x"] or ""
     same = [(r, *_tail(r["reference"])) for r in rows]
     same = [x for x in same if x[1] and int(x[1]) == int(digits) and (not year or x[2] == year) and (x[1] == digits or not digits.startswith("0"))]
-    if not year and (whose := _whose(m, before)):  # with its year a number says itself whose it is
+    if not year and not digits.startswith("0"):
+        same = [x for x in same if x[0]["side"] != letters.OUT and x[0]["document_id"] in quoted]
+    elif not year and (whose := _whose(m, before)):  # with its year a number says itself whose it is
         same = [x for x in same if (x[0]["side"] == letters.OUT) == (whose == letters.OUT)]
     return same[0][0] if len(same) == 1 else None
 
@@ -80,7 +78,7 @@ def of(card: dict[str, Any], papers: list[dict[str, Any]], rows: list[dict[str, 
     for field in _FIELDS:
         said = _MORE.sub(_each, str(card.get(field) or ""))
         for m in _WRITTEN.finditer(said):
-            r = _meant(m, said[: m.start()], rows)
+            r = _meant(m, said[: m.start()], rows, {p["document_id"] for p in papers if p["document_id"]})
             if r is None:
                 lost = lost or not (m["y"] or m["x"] or _whose(m, said[: m.start()]) == letters.OUT)
             elif r not in named:

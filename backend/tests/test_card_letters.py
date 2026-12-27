@@ -43,12 +43,28 @@ def refs(papers=(), **card) -> list[str]:
 
 
 @pytest.mark.parametrize(("said", "found"), [
-    ("Check our unsent reply L-0012-31 today.", ["L-0012-31"]), ("Answer L-00012 today.", ["L-00012"]), ("Answer letter L-74.", ["L-00074"]), ("Check reply 0033 against letter 00074.", ["L-00074", "L-0033-31"]),
+    ("Check our unsent reply L-0012-31 today.", ["L-0012-31"]), ("Answer L-00012 today.", ["L-00012"]), ("Answer letter L-74.", []), ("Check reply 0033 against letter 00074.", ["L-00074", "L-0033-31"]),
     ("Check L-0033-31 against L-00074.", ["L-00074", "L-0033-31"]), ("See our letter L-12.", []), ("See letter L-0012.", []), ("Follow SAES-L-074 and L-00074-12.", []), ("Reply 33 days later.", []), ("Answer letter L-99.", []),
-    ("Send our reply to letter L-33.", []), ("The contractor's reply L-33 refuses.", []), ("The contractor's reply L-74 refuses.", ["L-00074"]), ("Check SAES L-74.", []), ("The contractor's reply to letter L-33 refuses.", ["L-0033-31"]), ("There is no reply to L-0033-31.", ["L-0033-31"]), ("Send our replies to letters L-74 and L-33.", ["L-00074"]), ("Our letters L-0033 and L-0012-30 wait.", ["L-0033-31", "L-0012-30"]), ("Send our reply to letter L-00033.", []), ("Check our unsent reply 00074.", []), (f"Answer {THEIRS}00012 now.", ["L-00012"]), (f"Answer {THEIRS}00099 now.", []),
+    ("Send our reply to letter L-33.", []), ("The contractor's reply L-33 refuses.", []), ("The contractor's reply L-74 refuses.", []), ("Check SAES L-74.", []), ("The contractor's reply to letter L-33 refuses.", []), ("There is no reply to L-0033-31.", ["L-0033-31"]), ("Send our replies to letters L-74 and L-33.", []), ("Our letters L-0033 and L-0012-30 wait.", ["L-0033-31", "L-0012-30"]), ("Send our reply to letter L-00033.", []), ("Check our unsent reply 00074.", []), (f"Answer {THEIRS}00012 now.", ["L-00012"]), (f"Answer {THEIRS}00099 now.", []),
 ])  # fmt: skip
 def test_c1_the_letter_that_is_meant_or_none(said, found):
     assert refs(do=said) == found
+
+
+def test_c1_a_bare_number_is_the_contractors_letter_only_when_the_card_quotes_it():
+    for said in (
+        "Answer letter L-74.",
+        "Send our reply to letter L-74.",
+        "The contractor's reply to the letter L-74 refuses.",
+    ):
+        assert (
+            refs(["d74"], do=said) == ["L-00074"]
+            and refs(["d12"], do=said) == []
+            and refs(do=said) == []
+        )
+    assert (
+        refs(["o33"], do="Send our reply to letter L-33.") == []
+    )  # never ours by a bare number
 
 
 def test_c2_the_contractors_letter_comes_first():
@@ -79,14 +95,6 @@ def test_c1_the_only_one_with_that_figure_is_not_enough():
         card_letters.of({"do": "Answer letter L-00012."}, [], ours) == []
         and card_letters.of({"do": "Check our unsent reply 0033."}, [], theirs) == []
     )
-    both = [*theirs, _row(f"{OURS}0033-31", "out")]
-    assert [
-        x["ref"]
-        for x in card_letters.of({"do": "Send our reply to letter L-33."}, [], both)
-    ] == ["L-00033"]  # either could be meant
-    assert [
-        x["ref"] for x in card_letters.of({"do": "Check our letter L-33."}, [], both)
-    ] == ["L-0033-31"]
 
 
 def test_c1_our_letter_beside_theirs_with_the_same_four_digits_and_two_in_one_breath():
@@ -139,7 +147,9 @@ def test_c3_a_question_only_our_draft_connects_stands_beside():
         ]
     }
     assert card_letters.beside(card, seen, [{"named": True, "ours": False}]) == {"q1"}
-    seen["evidence"].append({"n": 3, "name": "a letter", "found": True, "quote": "see TQ-75"})  # the contractor's letter names it itself
+    seen["evidence"].append(
+        {"n": 3, "name": "a letter", "found": True, "quote": "see TQ-75"}
+    )  # the contractor's letter names it itself
     assert card_letters.beside(card, seen, [{"named": True, "ours": False}]) == set()
     for about in (
         [],
