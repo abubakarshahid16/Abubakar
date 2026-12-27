@@ -16,15 +16,19 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import hashlib
+import http.client
 import json
 import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PAGES_ONLY, ERROR, FULL_WAY = 0, 1, 10
@@ -38,6 +42,13 @@ NOT_ALONE = re.compile(
 )
 #: Written by `beside` only when everything was good; `swap` does nothing without it.
 GOOD = "good.json"
+#: The mark of a part that was exchanged while the page server ran. With it an open tab could load a shared part a second time, and the two
+#: copies would not know each other's unsaved work (review, 27 Dec 2026). A page server that has started anew gives no such marks.
+TWICE = re.compile(r"\.(?:tsx?|css|json)\?(?:[^\"'\s]*&)?t=\d{13}")
+#: Files of the source folder that a page server gives out by their own address; pictures there come in through these.
+READ_ALONE = (".ts", ".tsx", ".css", ".json")
+#: What tools write inside the packages: never shared with live.
+CACHES = {".vite", ".vite-temp", ".tmp", ".vitest-cache"}
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 PLAIN_FILE = {"100644", "000000"}  # 000000 = no file on that side: added or removed
 
@@ -119,16 +130,24 @@ def _served(repo: str, live: str, new: str) -> list[str]:
         .decode()
         .split("\0")
     )
-    src = [
-        n.removeprefix("frontend")
-        for n in names
-        if n.startswith("frontend/src/") and ".test." not in n and "/test/" not in n
-    ]
-    return [n for n in src if n.endswith((".ts", ".tsx", ".css"))]
+    out = []
+    for name in names:
+        if name.startswith("frontend/public/"):
+            out.append(urllib.parse.quote(name.removeprefix("frontend/public")))
+        elif (
+            name.startswith("frontend/src/")
+            and ".test." not in name
+            and "/test/" not in name
+            and name.endswith(READ_ALONE)
+        ):
+            out.append(urllib.parse.quote(name.removeprefix("frontend")))
+    return out
 
 
 def _same_words(body: str, root: str) -> str:
-    """A served file without what differs between two servers of the same commit: folder, time marks, and the map back to the source."""
+    """A served file without what differs between two servers of the same commit: folder, time marks, the server's own settings (they are not in
+    the commit and do not change with it), and the map back to the source."""
+    body = re.sub(r"import\.meta\.env = \{[^\n{}]*\};", "", body, count=1)
     body = re.sub(
         r"\n?/[/*]# sourceMappingURL=[^\n]*",
         "",
@@ -141,7 +160,9 @@ def _same_words(body: str, root: str) -> str:
 
 def _read(url: str) -> str:
     with urllib.request.urlopen(url, timeout=30) as answer:
-        return answer.read().decode()
+        return answer.read().decode(
+            "latin-1"
+        )  # every byte is one sign: a picture can be compared too
 
 
 def look(
@@ -157,7 +178,7 @@ def look(
     bad = []
     said = ""
     for _ in range(40):
-        with contextlib.suppress(OSError, urllib.error.URLError):
+        with contextlib.suppress(OSError, http.client.HTTPException):
             said = (
                 urllib.request.urlopen(url + "/app-version", timeout=5)
                 .read()
@@ -169,21 +190,20 @@ def look(
         time.sleep(0.25)
     else:
         return [f"the page server says {said or 'nothing'}, not {commit[:12]}"]
-    for address in ["/", "/src/main.tsx", *addresses]:
+    for address in ["/", "/src/main.tsx", "/src/App.tsx", *addresses]:
         for left in range(20, -1, -1):
             try:
                 body = _read(url + address)
                 wrong = "" if body else "empty"
+                seen_words = _same_words(body, root)
                 if seen is not None:
-                    seen[address] = _same_words(body, root)
-                if (
-                    wanted is not None
-                    and address in addresses
-                    and _same_words(body, root) != wanted.get(address)
-                ):
+                    seen[address] = seen_words
+                if wanted is not None and TWICE.search(body):
+                    wrong = "the page server has not started anew"
+                elif wanted and address in wanted and seen_words != wanted[address]:
                     wrong = "not the words that were checked"
-            except (OSError, ValueError) as exc:
-                wrong = str(exc)
+            except (OSError, ValueError, http.client.HTTPException) as exc:
+                wrong = str(exc) or type(exc).__name__
             if not wrong or wanted is None or not left:
                 break
             time.sleep(0.25)  # the page server needs a moment to see a changed file
@@ -207,7 +227,7 @@ def beside(repo: str, new: str, folder: str, port: int = 5189) -> None:
     # Each package is a link, their folder is not: a page server keeps its cache in there, and live's cache must not be touched.
     (pages / "node_modules").mkdir()
     for package in (pathlib.Path(repo).resolve() / "frontend/node_modules").iterdir():
-        if package.name not in {".vite", ".vite-temp"}:
+        if package.name not in CACHES:
             (pages / "node_modules" / package.name).symlink_to(package)
     if (own := pathlib.Path(repo) / "frontend/.env").is_file():
         shutil.copyfile(
@@ -275,24 +295,27 @@ def _write(record: str, **line) -> None:
         os.fsync(f.fileno())
 
 
-def _move(repo: str, old: str, new: str) -> None:
-    """The live folder from `old` to `new`. `--keep` changes only the files in which the two differ, and refuses if one of them was changed by hand."""
+def _move(repo: str, old: str, new: str, *, undo: bool = False) -> None:
+    """The live folder from `old` to `new`. `--keep` changes only the files in which the two differ, and refuses if one of them was changed by hand.
+    A way back does not stop at other files that somebody put there meanwhile: they stay as they are."""
     if _head(repo) != old:
         raise Stop("live has moved meanwhile: nothing was changed")
-    if _git(
-        repo,
-        "status",
-        "--porcelain",
-        "-z",
-        "--",
-        "frontend/src",
-        "frontend/public",
-        "frontend/index.html",
-    ):
-        raise Stop("a page file in live was changed by hand: nothing was changed")
+    if not undo and _git(repo, "status", "--porcelain", "-z", "--", "frontend"):
+        raise Stop(
+            "a file of the pages in live was changed by hand: nothing was changed"
+        )
     _git(repo, "reset", "-q", "--keep", new)
     if _head(repo) != new:
         raise Stop("live did not arrive at the asked commit")
+
+
+def _anew(repo: str) -> None:
+    """The page server starts itself anew when the time of its settings file changes (under a second, the same program); the file stays as it is."""
+    os.utime(pathlib.Path(repo) / "frontend/vite.config.ts")
+
+
+def _stopped(signum: int, _frame: object) -> None:
+    raise KeyboardInterrupt(f"stopped by signal {signum}")
 
 
 def swap(
@@ -307,39 +330,86 @@ def swap(
         raise Stop(
             "the checks beside live were made for another pair of commits: nothing was changed"
         )
+    if missing := set(_served(repo, old, new)) - set(good["served"]):
+        raise Stop(
+            f"not looked at beside live: {sorted(missing)[:5]}: nothing was changed"
+        )
     began = time.monotonic()
     _write(record, lane="pages", state="started", old=old, new=new)
-    _move(repo, old, new)
-    if bad := look(
-        url,
-        new,
-        _served(repo, old, new),
-        str((pathlib.Path(repo) / "frontend").resolve()),
-        wanted=good["served"],
-    ):
-        _move(repo, new, old)
-        _write(record, lane="pages", state="undone", old=old, new=new)
-        raise Stop("the pages of before are back: " + "; ".join(bad[:5]))
-    seconds = time.monotonic() - began
-    _write(
-        record, lane="pages", state="live", old=old, new=new, seconds=round(seconds, 2)
-    )
+    try:
+        _move(repo, old, new)
+        _anew(repo)
+        root = str((pathlib.Path(repo) / "frontend").resolve())
+        if bad := look(url, new, _served(repo, old, new), root, wanted=good["served"]):
+            raise Stop("; ".join(bad[:5]))
+        seconds = time.monotonic() - began
+        _write(
+            record,
+            lane="pages",
+            state="live",
+            old=old,
+            new=new,
+            seconds=round(seconds, 2),
+        )
+    except BaseException as exc:  # whatever happened, also a full disk or a stop from outside: unchecked pages never stay
+        _undo(repo, old, new, record, exc)
+        raise Stop(
+            f"the pages of before are in place: {str(exc) or type(exc).__name__}"
+        ) from exc
     return seconds
+
+
+@contextlib.contextmanager
+def _not_disturbed():
+    """No signal may cut off a way back that has begun. Only the main thread can set this, and only there a signal could come in between."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    before = {
+        sig: signal.signal(sig, signal.SIG_IGN)
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    }
+    try:
+        yield
+    finally:
+        for sig, then in before.items():
+            signal.signal(sig, then)
+
+
+def _undo(repo: str, old: str, new: str, record: str, exc: BaseException) -> None:
+    with _not_disturbed():
+        try:
+            if _head(repo) != old:
+                _move(repo, new, old, undo=True)
+                _anew(repo)
+        except Exception as again:
+            with contextlib.suppress(OSError):
+                _write(record, lane="pages", state="undo failed", old=old, new=new)
+            raise Stop(
+                f"THE NEW PAGES ARE STILL LIVE, and not checked to the end: {exc}; the way back failed: {again}"
+            ) from again
+        with contextlib.suppress(
+            OSError
+        ):  # the pages are back; a full disk must not hide that
+            _write(record, lane="pages", state="undone", old=old, new=new)
 
 
 def back(repo: str, record: str, url: str = "http://127.0.0.1:5173") -> str:
     """Undo the last swap. Only while live still stands on it, and only page files move."""
     lines = [json.loads(x) for x in pathlib.Path(record).read_text().splitlines()]
     last = lines[-1] if lines else {}
-    if last.get("state") not in {"started", "live"} or last.get("new") != _head(repo):
+    if last.get("state") not in {"started", "live", "undo failed"} or last.get(
+        "new"
+    ) != _head(repo):
         raise Stop(
             "live does not stand on a swap that can be undone: nothing was changed"
         )
     if why := reasons_for_the_full_way(repo, last["old"], last["new"]):
         raise Stop("the way back would touch more than pages: " + "; ".join(why[:5]))
-    _move(repo, last["new"], last["old"])
+    _move(repo, last["new"], last["old"], undo=True)
+    _anew(repo)
     _write(record, lane="pages", state="back", old=last["old"], new=last["new"])
-    if bad := look(url, last["old"], []):
+    if bad := look(url, last["old"], [], wanted={}):
         raise Stop("the pages of before are in place, but: " + "; ".join(bad))
     return last["old"]
 
@@ -350,6 +420,8 @@ def _run(argv: list[str]) -> int:
             beside(repo, new, folder)
             print("BESIDE LIVE: types, page tests and pages are good")
         case ["swap", repo, new, record, checked]:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, _stopped)
             print(
                 f"PAGES ARE LIVE: {new[:12]}, {swap(repo, new, record, checked):.1f} s"
             )
@@ -365,7 +437,14 @@ def main(argv: list[str]) -> int:
     if len(argv) != 4 or argv[0] != "decide":
         try:
             return _run(argv)
-        except (Stop, subprocess.SubprocessError, OSError, ValueError) as exc:
+        except (
+            Stop,
+            subprocess.SubprocessError,
+            OSError,
+            ValueError,
+            KeyError,
+            http.client.HTTPException,
+        ) as exc:
             print(f"STOP: {exc}")
             return ERROR
     try:

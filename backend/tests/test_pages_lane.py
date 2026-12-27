@@ -3,6 +3,7 @@
 import io
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 
@@ -54,6 +55,7 @@ def repo(tmp_path):
             "frontend/src/old.css": "a",
             "backend/app/main.py": "a",
             "frontend/package.json": "{}",
+            "frontend/vite.config.ts": "v",
         }
     )
     return tmp_path, git, commit, first
@@ -157,9 +159,12 @@ def test_the_exit_code_and_that_nothing_from_outside_turns_it(repo):
     assert run().returncode == 1
 
 
+SERVED = {"/": "good", "/src/App.tsx": "good", "/src/new.ts": "good"}
+
+
 def _good(folder, first, pages):
     (folder / lane.GOOD).write_text(
-        lane.json.dumps({"commit": pages, "stood_on": first, "served": {}})
+        lane.json.dumps({"commit": pages, "stood_on": first, "served": SERVED})
     )
     return folder / "record.jsonl"
 
@@ -182,8 +187,8 @@ def live(repo, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(
         lane,
         "look",
-        lambda _url, commit, addresses, *_a, **_k: (
-            seen.append((commit, addresses)) or list(wrong)
+        lambda _url, commit, addresses, *_a, **k: (
+            seen.append((commit, addresses, k.get("wanted"))) or list(wrong)
         ),
     )
     return (
@@ -208,7 +213,7 @@ def test_the_swap_moves_the_pages_and_the_way_back_returns_them(live):
     assert git("rev-parse", "HEAD") == pages
     assert (path / "frontend/src/App.tsx").read_text() == "b"
     assert not (path / "frontend/src/old.css").exists()
-    assert seen == [(pages, ["/src/App.tsx", "/src/new.ts"])]
+    assert seen == [(pages, ["/src/App.tsx", "/src/new.ts"], SERVED)]
     assert lane.back(str(path), str(record)) == first
     assert git("rev-parse", "HEAD") == first
     assert (
@@ -227,7 +232,7 @@ def test_the_swap_moves_the_pages_and_the_way_back_returns_them(live):
 def test_pages_that_do_not_answer_are_undone_at_once(live):
     path, git, first, pages, _server, record, _seen, wrong = live
     wrong.append("empty")
-    with pytest.raises(lane.Stop, match="are back"):
+    with pytest.raises(lane.Stop, match="before are in place"):
         lane.swap(str(path), pages, str(record), str(record.parent))
     assert (
         git("rev-parse", "HEAD"),
@@ -276,6 +281,7 @@ def test_an_older_copy_from_the_page_servers_memory_is_noticed(monkeypatch):
     body = {
         "/": "x",
         "/src/main.tsx": "x",
+        "/src/App.tsx": "x",
         "/src/A.tsx": 'from "/two/src/b.ts?t=99" old\n//# sourceMappingURL=data:1',
     }
     monkeypatch.setattr(lane, "_read", lambda url: body[url.removeprefix("u")])
@@ -284,12 +290,247 @@ def test_an_older_copy_from_the_page_servers_memory_is_noticed(monkeypatch):
     )
     monkeypatch.setattr(lane.time, "sleep", lambda _s: None)
     wanted = {
+        "/": lane._same_words("x", ""),
         "/src/A.tsx": lane._same_words(
             'from "/one/src/b.ts" new\n//# sourceMappingURL=data:2', "/one"
-        )
+        ),
     }
     assert lane.look("u", "a" * 40, ["/src/A.tsx"], "/two", wanted=wanted) == [
         "/src/A.tsx: not the words that were checked"
     ]
     body["/src/A.tsx"] = body["/src/A.tsx"].replace("old", "new")
     assert lane.look("u", "a" * 40, ["/src/A.tsx"], "/two", wanted=wanted) == []
+
+
+@pytest.mark.parametrize("where", ["look", "record"])
+def test_any_error_after_the_move_brings_the_old_pages_back(live, monkeypatch, where):
+    path, git, first, pages, _server, record, _seen, _wrong = live
+    write = lane._write
+
+    def breaks(*_a, **_k):
+        raise lane.http.client.IncompleteRead(b"")
+
+    def full_disk(record, **line):
+        if line["state"] != "started":
+            raise OSError("no space")
+        write(record, **line)
+
+    monkeypatch.setattr(
+        lane, *(("look", breaks) if where == "look" else ("_write", full_disk))
+    )
+    with pytest.raises(lane.Stop, match="before are in place"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert (git("rev-parse", "HEAD"), (path / "frontend/src/App.tsx").read_text()) == (
+        first,
+        "a",
+    )
+    assert _states(record) == (
+        ["started", "undone"] if where == "look" else ["started"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "state"), [("other.ts", "undone"), ("App.tsx", "undo failed")]
+)
+def test_a_file_put_there_meanwhile_never_gets_lost_and_the_message_is_true(
+    live, monkeypatch, name, state
+):
+    path, git, first, pages, _server, record, _seen, _wrong = live
+
+    def meanwhile(*_a, **_k):
+        (path / "frontend/src" / name).write_text("mine")
+        return ["empty"]
+
+    monkeypatch.setattr(lane, "look", meanwhile)
+    with pytest.raises(
+        lane.Stop, match="before are in place" if state == "undone" else "STILL LIVE"
+    ):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert git("rev-parse", "HEAD") == (first if state == "undone" else pages)
+    assert (path / "frontend/src" / name).read_text() == "mine"
+    assert _states(record) == ["started", state]
+    assert (
+        signal.getsignal(signal.SIGTERM) is not signal.SIG_IGN
+    )  # programs started later must be stoppable
+
+
+def test_a_stop_from_outside_in_the_middle_leaves_the_old_pages(live):
+    path, git, first, pages, _server, record, _seen, _wrong = live
+    code = (
+        "import os, signal, sys, pages_lane as l\n"
+        "l.look = lambda *a, **k: os.kill(os.getpid(), signal.SIGTERM) or []\n"
+        "sys.exit(l.main(sys.argv[1:]))"
+    )
+    env = {**os.environ, "PYTHONPATH": str(pathlib.Path(lane.__file__).parent)}
+    args = ["swap", str(path), pages, str(record), str(record.parent)]
+    ran = subprocess.run(
+        [sys.executable, "-c", code, *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (ran.returncode, git("rev-parse", "HEAD"), _states(record)) == (
+        1,
+        first,
+        ["started", "undone"],
+    )
+    assert "before are in place" in ran.stdout
+
+
+def test_the_way_back_after_a_cut_off_and_its_own_guards(live):
+    path, git, first, pages, server, record, _seen, _wrong = live
+    git("reset", "-q", "--keep", pages)
+    lane._write(str(record), state="undone", old=first, new=pages)
+    with pytest.raises(lane.Stop, match="can be undone"):
+        lane.back(str(path), str(record))
+    lane._write(str(record), state="started", old=first, new=pages)
+    assert lane.back(str(path), str(record)) == first
+    (path / "backend/app/main.py").write_text("a")
+    git("reset", "-q", "--hard", server)
+    lane._write(str(record), state="live", old=first, new=server)
+    with pytest.raises(lane.Stop, match="more than pages"):
+        lane.back(str(path), str(record))
+    assert git("rev-parse", "HEAD") == server
+
+
+def test_a_move_starts_only_where_it_was_asked_to_and_not_over_settings_changed_by_hand(
+    live,
+):
+    path, git, first, pages, server, _record, _seen, _wrong = live
+    with pytest.raises(lane.Stop, match="moved meanwhile"):
+        lane._move(str(path), pages, server)
+    (path / "frontend/package.json").write_text("by hand")
+    with pytest.raises(lane.Stop, match="by hand"):
+        lane._move(str(path), first, pages)
+    assert git("rev-parse", "HEAD") == first
+
+
+def test_the_start_page_is_never_removed(repo):
+    assert _why(repo, {"frontend/index.html": None}) == ["the start page is removed"]
+
+
+def test_what_is_compared_after_the_swap(repo):
+    path, _git, commit, first = repo
+    new = commit(
+        {
+            "frontend/src/a b.json": "{}",
+            "frontend/public/x.svg": "x",
+            "frontend/src/A.test.tsx": "t",
+            "frontend/src/p.png": "p",
+            "frontend/index.html": "b",
+        }
+    )
+    assert lane._served(str(path), first, new) == ["/x.svg", "/src/a%20b.json"]
+
+
+def _server(monkeypatch, body, version="a" * 12):
+    def read(url):
+        if isinstance(body[url.removeprefix("u")], Exception):
+            raise body[url.removeprefix("u")]
+        return body[url.removeprefix("u")]
+
+    monkeypatch.setattr(lane, "_read", read)
+    monkeypatch.setattr(
+        lane.urllib.request,
+        "urlopen",
+        lambda _url, timeout: io.BytesIO(version.encode()),
+    )
+    monkeypatch.setattr(lane.time, "sleep", lambda _s: None)
+
+
+def test_a_look_finds_another_version_an_empty_page_a_cut_answer_and_an_old_start_page(
+    monkeypatch,
+):
+    page = {"/": "x", "/src/main.tsx": "x", "/src/App.tsx": "x"}
+    _server(monkeypatch, page, "b" * 12)
+    assert "not aaaa" in lane.look("u", "a" * 40, [])[0]
+    _server(monkeypatch, page, "")
+    assert "nothing" in lane.look("u", "a" * 40, [])[0]
+    _server(monkeypatch, {**page, "/": ""})
+    assert lane.look("u", "a" * 40, []) == ["/: empty"]
+    _server(monkeypatch, {**page, "/": lane.http.client.IncompleteRead(b"")})
+    assert len(lane.look("u", "a" * 40, [])) == 1
+    _server(monkeypatch, page)
+    assert lane.look("u", "a" * 40, [], wanted={"/": lane._same_words("new", "")}) == [
+        "/: not the words that were checked"
+    ]
+
+
+@pytest.mark.parametrize("fails", ["", "tsc", "vitest", "look"])
+def test_only_good_checks_of_every_kind_allow_a_swap(live, tmp_path_factory, fails):
+    path, _git, first, pages, _server, _record, _seen, wrong = live
+    tools = path / "frontend/node_modules/.bin"
+    tools.mkdir(parents=True)
+    for cache in lane.CACHES:
+        (tools.parent / cache).mkdir()
+    (tools.parent / "react").mkdir()
+    for tool in ("tsc", "vitest", "vite"):
+        (tools / tool).write_text(
+            f"#!/bin/sh\n{'exec sleep 30' if tool == 'vite' else f'exit {int(tool == fails)}'}\n"
+        )
+        (tools / tool).chmod(0o755)
+    if fails == "look":
+        wrong.append("empty")
+    folder = tmp_path_factory.mktemp("w") / "beside"
+    if fails:
+        with pytest.raises(lane.Stop, match="beside live"):
+            lane.beside(str(path), pages, str(folder))
+    else:
+        lane.beside(str(path), pages, str(folder))
+        assert lane.json.loads((folder / lane.GOOD).read_text())["stood_on"] == first
+    assert (folder / lane.GOOD).exists() is not bool(fails)
+    assert {x.name for x in (folder / "frontend/node_modules").iterdir()} == {
+        ".bin",
+        "react",
+    }
+
+
+def test_parts_exchanged_in_a_running_page_server_are_not_accepted(monkeypatch):
+    page = {
+        "/": "x",
+        "/src/main.tsx": "x",
+        "/src/App.tsx": 'from "/src/api/core.ts?t=1798340000000"',
+    }
+    _server(monkeypatch, page)
+    assert lane.look("u", "a" * 40, [], wanted={}) == [
+        "/src/App.tsx: the page server has not started anew"
+    ]
+    _server(monkeypatch, {**page, "/src/App.tsx": 'from "/src/api/core.ts"'})
+    assert lane.look("u", "a" * 40, [], wanted={}) == []
+
+
+def test_the_page_server_is_asked_to_start_anew_after_every_move(live):
+    path, git, _first, pages, _server_change, record, _seen, wrong = live
+    settings = path / "frontend/vite.config.ts"
+    for step in ("swap", "back", "undone"):
+        os.utime(settings, (1, 1))
+        if step == "undone":
+            wrong.append("empty")
+            with pytest.raises(lane.Stop):
+                lane.swap(str(path), pages, str(record), str(record.parent))
+        elif step == "swap":
+            lane.swap(str(path), pages, str(record), str(record.parent))
+        else:
+            lane.back(str(path), str(record))
+        assert settings.stat().st_mtime > 1, step
+    assert git("status", "--porcelain", "frontend") == ""
+
+
+def test_a_changed_file_nobody_looked_at_stops_the_swap(live):
+    path, git, first, pages, _server_change, record, _seen, _wrong = live
+    (record.parent / lane.GOOD).write_text(
+        lane.json.dumps({"commit": pages, "stood_on": first, "served": {"/": "good"}})
+    )
+    with pytest.raises(lane.Stop, match="not looked at"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert git("rev-parse", "HEAD") == first
+
+
+def test_only_what_is_not_in_the_commit_is_left_out_of_the_comparison():
+    one = 'import.meta.env = {"DEV": true, "VITE_X": "1"};const a = "/one/src/a.ts";\nimport "/node_modules/.vite/deps/react.js?v=16268e13";\n//# sourceMappingURL=a'
+    two = 'import.meta.env = {"DEV": true, "VITE_X": "2"};const a = "/two/src/a.ts";\nimport "/node_modules/.vite/deps/react.js?v=a60d3bb7";\n//# sourceMappingURL=b'
+    assert lane._same_words(one, "/one") == lane._same_words(two, "/two")
+    assert lane._same_words(one, "/one") != lane._same_words(
+        two.replace("const a", "const b"), "/two"
+    )
