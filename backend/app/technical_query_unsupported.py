@@ -65,11 +65,13 @@ _REQUEST = re.compile(r"\b(?i:company)\s+(?:hereby\s+)?requires\s+(?:the\s+)?(?i
 #: A sentence that only points at the source of the one before ("See [S1].", "Refer to [S2].", "[S1]").
 _SOURCE_LEAD = re.compile(r"^[ \t*(]{0,4}(?:(?:see|refer(?:\s+to)?|ref\.?|reference|source|as\s+per|per|cf\.?)\b[^.\n]{0,40}?)?\[S\d{1,4}",
                           re.IGNORECASE)  # fmt: skip
-#: COMPANY refuses: the one kind of position that may take its source from the sentence that gives the reason right after it. An acceptance or a
-#: requirement never does: it needs the source behind itself.
-_REFUSES = re.compile(r"\b(?i:company)\s+(?:hereby\s+)?(?:rejects|does\s+not\s+(?:accept|agree|approve)|cannot\s+accept|is\s+not\s+in\s+agreement)\b")
+#: A sentence that refuses one thing and says nothing else: the one kind of position that may take its source from the sentence that gives the reason
+#: right after it. One clause, few words, no joining word, no comparison: "does not accept 40 mm and grants 5 days" and "does not accept less than
+#: 60 mm" also grant or require, and need the source behind themselves.
+_ONLY_REFUSES = re.compile(r"[ \t*]{0,4}(?i:company)\s+(?:does\s+not\s+accept|cannot\s+accept|does\s+not\s+approve)((?:\s+[\w./%\u00b0\"\u2019'-]+){1,14}?)\s*[.*]{1,3}[ \t]*")
+_SAYS_MORE = re.compile(r"\b(?:and|or|nor|but|as|so|if|when|while|where|until|unless|except|only|just|that|which|because|than|less|more|below|above|under|over|fewer|lower|higher|without|need|any|"
+                        r"no|not|is|are|was|were|be|has|have|will|shall|must|may|can|should|grants?|pays?|accept\w*|requir\w*|allow\w*|permit\w*|agree\w*|provides?)\b", re.IGNORECASE)  # fmt: skip
 _ANSWERS_BACK = re.compile(r"^[ \t*]{0,4}(?:however|but|nevertheless|still|yet|if|unless|where|otherwise|except|instead|for|on|in)\b", re.IGNORECASE)
-_AND_MORE = re.compile(r"\b(?:accepts|agrees|approves|confirms|requires|allows|permits|may|shall|must|is\s+to|but|except|unless|only|instead)\b", re.IGNORECASE)
 REASON_NEXT = "Refused by COMPANY, with the source only in the next sentence. See that the page gives this reason: {said}"
 #: Short connecting words of a meaning ("Fire and Gas") that carry no initial.
 _SMALL = frozenset({"and", "of", "the", "for", "in", "to", "on", "or", "a", "an", "&"})
@@ -164,7 +166,7 @@ def refusals_with_reason(answer: str) -> list[tuple[int, int]]:
     direct way): such a refusal is said beside the reply, not labelled inside it (15 of 99 replies, 24 to 27 Dec 2026)."""
     spans = sentences(answer)
     return [(s, e) for (s, e), (a, b) in itertools.pairwise(spans)
-            if "\n" not in answer[e:a] and _is_position(answer[s:e]) and len(_POSITION.findall(answer[s:e])) == 1 and _REFUSES.search(answer[s:e]) and not _AND_MORE.search(answer[s:e])
+            if "\n" not in answer[e:a] and (said := _ONLY_REFUSES.fullmatch(answer[s:e])) and not _SAYS_MORE.search(said.group(1))
             and _TAG.search(answer[a:b]) and not _ANSWERS_BACK.match(answer[a:b]) and not _POSITION.search(answer[a:b])]  # fmt: skip
 
 
@@ -227,12 +229,12 @@ def label(answer: str, unsupported: list[str], known: list[str], backed: list[st
         s = (sentence or "").strip()
         if not s:
             continue
-        found = text.find(s, at)
-        if found < 0:
-            found = text.find(s)
-        if found < 0:
+        begin = text.find(s, at)
+        if begin < 0:
+            begin = text.find(s)
+        if begin < 0:
             continue
-        end = _sentence_end_of(spans, found + len(s) - 1) or found + len(s)
+        end = _sentence_end_of(spans, begin + len(s) - 1) or begin + len(s)
         at = end
         if _labelled_right_after(text, end, UNSUPPORTED_LOOSE) or UNSUPPORTED_LABEL in adds.get(end, []):
             continue
