@@ -272,11 +272,11 @@ def _body(part: dict[str, Any]) -> str:
 
 
 def _hides(plain: str, rich: str) -> bool:
-    """COMPANY's own answer, pasted into the mail, can be told from the rest in the plain version and not in the other one: then the plain
-    one is read, for that answer never reaches the AI that writes."""
-    from .technical_query_company_words import mail
+    """COMPANY's own answer, pasted into the mail, would stay in the other version and not in the plain one: then the plain one is read,
+    for that answer never reaches the AI that writes."""
+    from .technical_query_company_words import shows_answer
 
-    return mail(plain) != plain and mail(rich) == rich
+    return shows_answer(rich) and not shows_answer(plain)
 
 
 _VOID = {"br", "hr", "img", "input", "meta", "link", "col", "area", "base", "wbr", "source", "embed", "param", "track"}

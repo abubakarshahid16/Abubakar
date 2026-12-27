@@ -325,21 +325,52 @@ def test_a_text_box_after_companys_answer_with_signs_in_it_stays_out(store, answ
     assert "which lid is needed" in given and "purple" not in given
 
 
-def test_companys_answer_beside_its_title_in_a_table_is_not_given():
+HEAD = f"Code: {PRE}CFC-00908\nPlease confirm which lid is needed?\n"
+
+
+@pytest.mark.parametrize("rows", [
+    "| COMPANY Response | Agreed, use the purple lid. |",
+    "| COMPANY Evaluation | \u2612 Accepted purple \u2610 Rejected |",
+    "| 4 | COMPANY Response: | Purple. |",
+    "| COMPANY Response |  |  | \u2612 purple \u2610 Rejected |",
+    "| COMPANY Evaluation | \u2610 purple \u2713 \u2610 Rejected |",
+    "| COMPANY Evaluation | \u2610 Accepted | \u2612 purple |",
+    "| COMPANY Evaluation | \u2610 Accepted \u2610 Rejected | Agreed, purple lid |",
+    "| CONTRACTOR Query | Blue lid | COMPANY Response | Agreed, purple lid |",
+    "| CONTRACTOR Query | COMPANY Response |\n| Blue lid | Agreed, purple lid |\n| Green lid | \u2612 purple \u2610 Rejected |",
+    "| COMPANY Response |  |\n| Decision | Agreed, purple lid |",
+    "| COMPANY Response: Agreed, purple lid |  |",
+])
+@pytest.mark.parametrize("numbered", [True, False])
+def test_companys_answer_in_a_table_is_not_given_and_the_rest_is(rows, numbered):
     from app import technical_query_company_words as W
 
-    head = f"Code: {PRE}CFC-00908\nPlease confirm which lid is needed?\n"
-    for row in ("| COMPANY Response | Agreed, use the purple lid. |", "| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| 4 | COMPANY Response: | Purple. |",
-                "| COMPANY Response |  |  | \u2612 Accepted \u2610 Rejected |", "| COMPANY Evaluation | \u2610 Accepted \u2713 \u2610 Rejected |"):
-        pages = [head + row]
-        assert W.separate("x.docx", pages, f"{PRE}CFC-908") is None
-        assert W.separate("Query form.docx", [pages[0].split("\n", 1)[1]], f"{PRE}CFC-908") is None  # no number anywhere
-        assert "urple" not in (cut := W.before_the_boxes(pages)[0]) and "Accepted" not in cut and "which lid" in cut
-    for row in ("| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |", "| COMPANY Evaluation | \u2610 Accepted \u2610 Not accepted |",
-                "| COMPANY Evaluation | \u2610 Approved \u2610 Approved as noted \u2610 Rejected |", "| 6 | COMPANY Response | \u2610 For information only \u2610 Not accepted, to be resubmitted |",
-                "| COMPANY Response |  |  |", "| COMPANY Evaluation | " + "\u2610 Accepted with comments " * 40 + "|",
-                "| No | CONTRACTOR Query | COMPANY Response | Status |\n| 1 | Which lid is needed? | | Open |"):
-        assert W.separate("x.docx", [head + row], f"{PRE}CFC-908") == [head + row], row
+    page = (HEAD if numbered else HEAD.split("\n", 1)[1]) + rows + "\nQuery Closed: Yes / No"
+    (given,) = W.separate("Query form.docx", [page], f"{PRE}CFC-908")
+    assert "urple" not in given and "which lid is needed" in given and ("left out here" in given or "not shown here" in given)
+    assert all(word in given for word in ("Blue lid", "Green lid") if word in rows)
+
+
+@pytest.mark.parametrize("rows", [
+    "| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |",
+    "| COMPANY Evaluation | \u2610 Accepted \u2610 Not accepted |", "| COMPANY Evaluation | \u2610 | Accepted | \u2610 | Rejected |",
+    "| No | CONTRACTOR Query | COMPANY Response | Status |\n| 1 | Which lid is needed? | | Open |", "| # | COMPANY Response | Status |\n| 1 | | Open |",
+    "| COMPANY Evaluation | \u2610 Approved \u2610 Approved as noted \u2610 Rejected |", "| 6 | COMPANY Response | \u2610 For information only \u2610 Not accepted, to be resubmitted |",
+    "| COMPANY Response |  |  |\nQuery Closed: Yes / No\n| CONTRACTOR note | The lid is blue. |",
+])
+def test_a_table_without_an_answer_stays_whole(rows):
+    from app import technical_query_company_words as W
+
+    assert W.separate("x.docx", [HEAD + rows], f"{PRE}CFC-908") == [HEAD + rows]
+
+
+@pytest.mark.parametrize("answer", ["<table><tr><td>COMPANY Response</td><td>Agreed, use the purple lid.</td></tr></table>", "<p>COMPANY Response: Agreed, use the purple lid.</p>",
+                                    "<p>COMPANY Response:</p><p>Agreed, use the purple lid.</p>"])
+def test_companys_answer_in_the_html_version_alone_is_not_given(answer):
+    from app.technical_query_company_words import mail
+
+    body = _read(_part("multipart/alternative", "", _part("text/plain", "This message is in HTML."), _part("text/html", "<p>Which lid is needed for the invented tank in the yard?</p>" + answer))).body
+    assert "purple" not in mail(body)
 
 
 def test_companys_answer_in_a_mail_is_still_taken_out_when_the_html_version_crosses_a_word_out():
