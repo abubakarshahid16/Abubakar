@@ -386,8 +386,8 @@ def _signature(body: str | None) -> set[str]:
     out: set[str] = set()
     signed = False
     for line in str(body or "").replace("\r", "").splitlines():
-        if signed and line.strip().startswith(">"):
-            break
+        if re.match(r"\s*(?:>|-{2,}|_{5,}|\*{0,2}(?:from|von|de|van)\s*:)", line, re.IGNORECASE) or _WROTE.match(line.strip()):
+            break  # an older mail is quoted from here on, in whatever way: its questions are no signature
         if signed:
             out.add(_as_it_stands(line))
         signed = signed or bool(_REGARDS.match(line.strip()))

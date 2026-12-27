@@ -498,4 +498,8 @@ def test_under_a_sign_off_only_what_stood_under_one_before_is_passed_over(below,
 
     first = ("Option 2: steel, 10 mm\nGrade 316 is acceptable?\nTemperature is -5 C\nYes\n\nRegards,\nAli Person\nLead Engineer\n+00 123 456 789\n"
              "This message is confidential.")  # fmt: skip
-    assert adds_nothing("RE: Pipe", f"Noted, thank you.\n\nRegards,\n{below}", [("Pipe", first)]) is idle
+    later = f"Noted, thank you.\n\nRegards,\n{below}"
+    assert adds_nothing("RE: Pipe", later, [("Pipe", first)]) is idle
+    # a second mail that quotes the first below its own sign-off makes none of its questions a signature
+    for head in ("From: A\nSent: Monday\nTo: B\nSubject: Pipe\n\n", "-----Original Message-----\n", "On Mon, 1 Dec 2026, A wrote:\n", "Von: A\nGesendet: Montag\n"):
+        assert adds_nothing("RE: Pipe", later, [("Pipe", first), ("RE: Pipe", f"Please expedite.\n\nRegards,\nAli Person\n\n{head}{first}")]) is idle
