@@ -100,6 +100,22 @@ def _skipped(value: Any) -> int:
 
 
 #: Beside a search that could not see every held paper.
+OTHER_WORDS = "Try other words or another spelling before you write that the papers do not say it."
+#: One plain form of a page, for the second look of `find_words`: dashes, quotation marks and small figures of one shape, joined letters apart.
+_ONE_SHAPE = str.maketrans({**dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"), **dict.fromkeys("\u2032\u2018\u2019", "'"), **dict.fromkeys("\u2033\u201c\u201d", '"'), **{chr(0x2080 + n): str(n) for n in range(10)},
+                            "\u00a0": " ", "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl", "\u2265": ">=", "\u2264": "<=", "\u00ba": "\u00b0", "\u00d7": "x"})  # fmt: skip
+
+#: How a page breaks a word: a hyphen at the line's end, or a soft one. Only such pages are looked through for halves of a word (8 of 100 pages, counted on 28 Dec 2026).
+_BREAKS = ("-\n", "- \n", "-\r\n", "\u00ad")
+
+
+def _plain_form(text: str) -> str:
+    if not text.isascii():
+        text = text.replace("\u00ad\n", "").replace("\u00ad", "").translate(_ONE_SHAPE)
+    text = re.sub(r"(?<=[^\W\d_]{2})-[ \r]?\n\s*(?=[^\W\d_]{2})", "", text) if "\n" in text else text
+    return re.sub(r"(?<![\d.,])(\d{1,3}),(\d{3})(?![\d,])", r"\1\2", text) if "," in text else text  # "2,500" and "2500"
+
+
 NOT_ALL_SEARCHED = "{n} held paper(s) could not be searched or shown here{names}: when what you look for could stand there, never write as a fact that it is not in the papers held."
 
 
@@ -231,8 +247,31 @@ class Reader:
         with connect() as conn:
             out = [self._head(conn, d) for d in ranked[:most] if d in given]
         if not out:
-            return "No document has these words in its name, title or number. Try the number alone, or find_words."
+            return "\n".join(["No document has these words in its name, title or number. Try the number alone, or find_words.", *self._missed()])
         return "\n".join([*out, *([f"({len(ranked) - most} more: give the number, or fewer and rarer words)"] if len(ranked) > most else [])])
+
+    def _missed(self, n: int = 0) -> list[str]:
+        """The line on papers a search did not see."""
+        return [NOT_ALL_SEARCHED.format(n=n or len(self.unread), names=self.unread_called())] if n or self.unread else []
+
+    @staticmethod
+    def _joined_up(asked: str) -> tuple[list[str], str, re.Pattern[str]]:
+        """The same for pages in one plain form (`_plain_form`): a word broken at a line's end or by a soft hyphen, a joined letter, a small figure, a sign beside its
+        number. (For SQL, pages with a broken word: only the ends of one longer word at a time; for SQL, every other page: the words whole; the pattern that finds them.)"""
+        asked = _plain_form(asked)
+        parts = [re.findall(r"[^\W_]+|[^\w\s]|_", w) for w in asked.split()]
+        # the figures and the letters go to SQL, signs and what may be one joined letter are left open
+        words = [x for w in parts for y in w for x in ([y] if y.isdigit() or y.isalpha() else re.findall(r"[^\W\d_]{2,}", y))]
+        whole = [f"{x[:-3]}%{x[-3:]}" if x.isdigit() and len(x) > 3 else x for x in words]
+        halves = [n for n, x in enumerate(words) if x.isalpha() and len(x) > 4][:8]  # a page breaks one word of a phrase, hardly ever two
+        some = [whole, *([*whole[:n], f"{words[n][:2]}%{words[n][-2:]}", *whole[n + 1:]] for n in halves)]
+        unbroken, *broken = ("%" + "%".join(re.sub(r"f[fil]|(?<=^)[fil](?=%)|f%|%f", "%", x, flags=re.IGNORECASE) for x in one) + "%" for one in some)
+        between = [r"\s*".join("-?" if x == "-" and 0 < n < len(w) - 1 and (w[n - 1] + w[n + 1]).isalpha() else re.escape(x) for n, x in enumerate(w)) for w in parts]  # "cross-section", broken at its own hyphen
+        pattern = ""
+        for n, w in enumerate(between):  # "40 \u00b0C" and "40\u00b0C", ">= 50" and ">=50"
+            loose = n and not (parts[n - 1][-1][-1:].isalnum() and parts[n][0][:1].isalnum())
+            pattern += (r"\s*" if loose else r"\s+" if n else "") + w
+        return broken, unbroken, re.compile(pattern, re.IGNORECASE)
 
     @staticmethod
     def _spelled(asked: str) -> tuple[str, re.Pattern[str]]:
@@ -270,6 +309,17 @@ class Reader:
                         found += 1
                         if found > before and len(rows) < most:
                             rows.append((d, n, _one_line(words_there[max(0, at.start() - 100) : at.end() + 200])))
+            if not found:  # nothing in the words as they stand: once more on pages in one plain form, so that "0 pages" says something
+                broken, unbroken, exact = self._joined_up(asked)
+                hits = rows_at_once(conn, f"SELECT r FROM (SELECT p.rowid AS r, p.document_id AS d, p.page_no AS n, {text} AS t FROM {pages} WHERE p.document_id IN (SELECT value FROM json_each(?))) "
+                                    f"WHERE t LIKE ? OR (({' OR '.join('instr(t, ?)' for _ in _BREAKS)}) AND ({' OR '.join('t LIKE ?' for _ in broken) or '0'})) ORDER BY d, n", (json.dumps(within), unbroken, *_BREAKS, *broken))  # fmt: skip
+                for i in range(0, len(hits), PAGES_A_TIME):
+                    for d, n, there in rows_at_once(conn, f"SELECT p.document_id AS d, p.page_no AS n, {text} AS t FROM {pages} "
+                                                    "WHERE p.rowid IN (SELECT value FROM json_each(?)) ORDER BY p.document_id, p.page_no", (json.dumps([r for (r,) in hits[i : i + PAGES_A_TIME]]),)):  # fmt: skip
+                        if at := exact.search(there := _plain_form(there)):
+                            found += 1
+                            if found > before and len(rows) < most:
+                                rows.append((d, n, _one_line(there[max(0, at.start() - 100) : at.end() + 200])))
         given = self._may_go(d for d, _n, _t in rows)
         lines, room, end = [], MAX_CHARS, before
         for d, n, text in rows:  # what does not fit is read with the next `skip`, never cut away
@@ -281,7 +331,7 @@ class Reader:
         rest = f" (go on with skip={end}, or name one document, or use rarer words)" if rows and end < found else ""
         here = f", none after number {before}." if found and not rows else f", numbers {before + 1} to {end}{rest}:" if before else f", the first {end}{rest}:" if rest else ":"
         out_of_reach = len(self.unread) + len({d for d, _n, _t in rows} - given) if not document_id else 0
-        gap = [NOT_ALL_SEARCHED.format(n=out_of_reach, names=self.unread_called())] if out_of_reach else []
+        gap = [*([] if found else [OTHER_WORDS]), *(self._missed(out_of_reach) if out_of_reach else [])]
         return "\n".join([f"{found} page(s) have these words{here}", *lines, *gap])
 
     def unread_called(self) -> str:

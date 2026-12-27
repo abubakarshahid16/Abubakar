@@ -262,3 +262,36 @@ def test_w8_dashes_that_stand_alone_are_found_in_no_time(library):
     begun = time.monotonic()
     assert not exact.search("Sight glass   " + ("-" + " " * 24) * 6 + "No") and exact.search("Sight glass - -  \u2013 - -\n- Yes")
     assert Reader._spelled("fail-safe")[1].search("fail-\nsafe") and time.monotonic() - begun < 1
+
+
+ROWS_OUT = [(1, "Table of notes\n" + "\n".join(f"DN-000{n} {t}" for n, t in enumerate(("Deletion of the foam extinguishing unit in the invented hall", "New doors for the hall", "Fans of the kitchen", "Pumps of the yard", "Gates to the road", "Lamps in the hall"), 1)))]
+
+
+@pytest.mark.parametrize("order, seen", [("Install the foam extinguishing unit in the hall.", 1), ("Install the lamps in the hall.", 0), ("The foam extinguishing unit in the hall is deleted.", 0), ("Order new doors for the hall.", 0)])
+def test_w9_an_order_for_a_deleted_item_is_named(order, seen):
+    notes = W.split_notes(ROWS_OUT)
+    assert len(W.deleted_items(notes, ["Hand in the drawings.", order], order)) == seen
+    assert W.deleted_items(notes, [order], order + " See DN-0001.") == []
+
+
+def test_w9_the_engineer_is_warned_and_a_paper_he_may_not_open_says_nothing(library, on, monkeypatch):
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: [{**n, "document_id": d} for n in W.split_notes(ROWS_OUT)])
+    for d, warned in (("spec", True), ("secret", False)):
+        run = sessions(full(choice()).replace("CONTRACTOR shall supply Plan 53B", "Install the foam extinguishing unit in the hall"), "[]")
+        assert any("DN-0001" in x for x in notes_of(draft(*library, run))) is warned
+
+
+def test_w9_the_frame_of_the_table_and_a_long_row_hide_no_deletion():
+    row = "DN-0001 Deletion of the foam extinguishing unit\nCommercial proposal\nBidder optimisation\nAttachment 7 Page 12 of 90 Rev 3 INV-77-X"
+    long = "DN-0002 " + "The doors get new paint and other handles and locks in the whole yard. " * 20 + "The ladder behind the tower is deleted. The fans stay."
+    notes = [{"name": r[:7], "row": r} for r in (row, long, "DN-0003 Fans of the kitchen", "DN-0004 Pumps of the yard", "DN-0005 Gates to the road", "DN-0006 Lamps")]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Install the foam extinguishing unit."], "x")] == ["DN-0001"]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Paint the ladder behind the tower."], "x")] == ["DN-0002"]
+    assert W.deleted_items(notes, ["Paint the doors in the yard and set new locks.", "Hand in the commercial proposal of the bidder."], "x") == []
+
+
+def test_w9_the_writer_hears_of_a_deleted_item_before_it_follows_a_reader(library, on, monkeypatch):
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: [{**n, "document_id": "spec"} for n in W.split_notes(ROWS_OUT)])
+    run = sessions(full(choice()), json.dumps([point(better="Order the foam extinguishing unit for the hall")]), full(choice()))
+    draft(*library, run)
+    assert "BEFORE YOU FOLLOW THE OTHER POINTS" in run.seen[2]["task"] and "DN-0001" in run.seen[2]["task"]

@@ -32,6 +32,16 @@ _NOTE = re.compile(r"^\s{0,12}(DN-\d{3,5})\b")
 _NOTE_SHEET = re.compile(r"attachments?\s+to\s+design\s+note(?:\s+(?:number|no\.?))?[\s:]*(DN-\d{3,5})", re.IGNORECASE)
 _NOTES: dict[tuple[str, str], tuple[tuple, list[dict[str, Any]]]] = {}
 
+#: Words of a note that takes something out, and the part of its row's rare words an order must share to be about the same thing.
+_DELETES = re.compile(r"\b(?:delet\w*|removed|omit(?:ted)?|omission|cancel\w*|withdrawn|no longer (?:required|needed|in scope)|(?:not|out of) (?:in |the )?scope)\b", re.IGNORECASE)
+SAME_ITEM, DELETING = 0.3, 20
+#: Words of the table and its frame, numbers and marks: they name no item.
+_FORM_WORDS = re.compile(r"\b(?:\w*\d\w*|[ivx]{1,5}|proposals?|commercial|technical|bidders?|optimi[sz]ation|attach(?:ed|ments?)|pages?|rev(?:ision)?|contract\w*|company|project|design|notes?|schedules?|documents?|drawings?|refer|see|table|items?|description|scope|work|of|from|the|yes|info(?:rmation)?|updated?|all|costs?|pass|comments?)\b", re.IGNORECASE)
+#: The same to the writer, beside the readers' points.
+OUT_OF_WORK = "BEFORE YOU FOLLOW THE OTHER POINTS: "
+OUT = "a design note of COMPANY seems to take out of the work what one of them asks for. Open document {document_id}, page {page}, note {name}, and its own pages. Where the thing is out of the work, order nothing for it, take out what the reply says of it and name the note; where the note is about something else, go on as the point says. The point: {order}"
+DELETED = "a design note of COMPANY takes something out of the work, and the letter orders something in like words. Open the note before you approve. Note: {name}, page {page}. Order: {order}"
+
 _HEADING = re.compile(r"^\s{0,12}(\d{1,2}(?:\.\d{1,3}){1,6})\.?(?=\s+\S|\s*$)")
 _CHAPTER = re.compile(r"^\s{0,12}(\d{1,2})\.?\s{1,8}[A-Z][A-Za-z ,/&()-]{2,70}$")
 #: A date in a page's frame has the shape of a clause number, but two digits in each part.
@@ -251,6 +261,36 @@ def nearest(notes: list[dict[str, Any]], answers: list[dict[str, Any]], question
     return [*out, *(Record(answers).found_for(asked, EACH, NEAREST - len(out)) if answers else [])]
 
 
+def _deleting(row: str) -> list[str]:
+    """The words round each place of a note's row that takes something out: a long row says it in one sentence, and the page's frame hangs on it."""
+    row, out = _NOTE.sub(" ", row, count=1), []
+    for m in _DELETES.finditer(row):
+        before, after = re.split(r"[.;](?=\s)", row[:m.start()])[-1], re.split(r"[.;](?=\s)", row[m.end():])[0]
+        out.append(" ".join([*before.split()[-DELETING:], *after.split()[:DELETING]]))
+    return out
+
+
+def _same_item(order: set[str], about: dict[str, float]) -> bool:
+    shared = [w for w in order & set(about) if about[w] > 0]
+    return len(shared) >= 2 and sum(about[w] for w in shared) >= SAME_ITEM * sum(about.values())
+
+
+def deleted_items(notes: list[dict[str, Any]], orders: list[str], letter: str) -> list[tuple[dict[str, Any], str]]:
+    """(a design note that takes something out of the work, the order of the letter that asks for the same thing), found by the rare words round
+    the place that says so. A note the letter names is known to it, and an order that says itself that the thing is out needs no warning."""
+    from .technical_query_bid_answers import Record, _words
+
+    record, out = Record([{**n, "text": n["row"]} for n in notes]), []
+    for n in notes:
+        if not _DELETES.search(n["row"]) or n["name"] in letter.upper():
+            continue
+        told = [{w: record.weight(w) for w in set(_words(_FORM_WORDS.sub(" ", _DELETES.sub(" ", part))))} for part in _deleting(n["row"])]
+        hit = next((order for order in orders if not _DELETES.search(order) and any(_same_item(set(_words(order)), about) for about in told)), None)
+        if hit:
+            out.append((n, hit))
+    return out
+
+
 def first_those_of(points: list[dict[str, Any]], sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The points' own places, then the letter's sources a point touches (its page or the next), then the others: what falls out at the limit is what
     no point speaks of."""
@@ -316,7 +356,7 @@ def _lines(entries: list[dict[str, Any]], had: str, room: int) -> list[str]:
 NOT_THERE = "the second writing added a value that the app did not find on the page its sentence names. Check it before you approve. Value: {values}. Sentence: {sentence}"
 _MARK = re.compile(r"\[[^\[\]]{0,80}\]")
 _UNITS = ((r"per ?cent", "%"), (r"deg(?:rees?)?", "\u00b0"), (r"milli(?=met)", "m"), (r"centi(?=met)", "c"), (r"kilo(?=met)", "k"), (r"met(?:er|re)s?", "m"), (r"\u00b2", "2"), (r"\u00b3", "3"),
-          (r"(?<=bar)[ag]|(?<=psi)[agd]|(?<=pa)[ag]", ""), (r"inch(?:es)?", "in"), (r"feet", "ft"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
+          (r"(?<=bar)[ag]|(?<=psi)[agd]|(?<=pa)[ag]", ""), (r"inch(?:es)?", "in"), (r"db\w*", "db"), (r"feet", "ft"), (r"tonn?es?|tons?", "t"), (r"hours?|hrs?", "h"), (r"minutes?", "min"), (r"sec\w*", "s"), (r"lit(?:er|re)s?", "l"), (r"(?<=[a-z]{3})s$", ""))  # fmt: skip
 
 
 #: {a unit: (its size in the base unit, the base unit)}
@@ -394,9 +434,9 @@ def added(first: list[str], second: list[str], asked: str, page_of: Callable[[in
         counts = {k: v for k, v in _counts(bare).items() if not _counted(*v, had) and not v[1] & _OF_THE_LETTER}
         if not (new or counts) or bare in old:
             continue
-        for look in ([int(n) for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark)], every):  # its own page, then the others
+        for own, look in ((True, [int(n) for mark in _MARK.findall(sentence) for n in re.findall(r"\bS(\d{1,4})\b", mark)]), (False, every)):  # its own page, then the others
             pages = [p for n in look if (p := page_of(n))]
-            pairs, plain = {k for p in pages for k in values_of(p)}, {n for p in pages for n in R._figures(p)}  # a table keeps the unit in its heading
+            pairs, plain = {k for p in pages for k in values_of(p)}, {n for p in pages for n in R._figures(p) if own or "." in n}  # a table keeps the unit in its heading; on another page a bare "6" proves no 6 mm
             new = {k: v for k, v in new.items() if k not in pairs and not any(_rounded(f, plain) for f in R._figures(v))}
             counts = {k: v for k, v in counts.items() if not any(_counted(*v, p) for p in pages)}
         if missing := [*new.values(), *counts]:

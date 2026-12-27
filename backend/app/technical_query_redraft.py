@@ -210,8 +210,8 @@ def _put_back(query_id: str, prev_status: str | None, previous_draft_id: str | N
         conn.execute("UPDATE technical_queries SET status=? WHERE id=? AND status='drafting'", (prev_status, query_id))
 
 
-def left_drafting() -> int:
-    """At server start: a query a stop or a failed search left in "drafting" beside a finished reply waits for its engineer again (audit of
+def left_drafting(only: str | None = None) -> int:
+    """At server start, or for one query when its search ends beside a finished reply: a query a stop or a failed search left in "drafting" beside a finished reply waits for its engineer again (audit of
     28 Dec 2026). Not where a preparation or a reply is still to come, a new e-mail came, or the question was changed since. Returns how many."""
     from . import technical_query_auto, technical_query_follow_up, technical_query_jobs
     from .technical_query_app_draft import WAITING_NOTE
@@ -224,6 +224,8 @@ def left_drafting() -> int:
             f"AND COALESCE(q.draft_note,'')<>? AND NOT EXISTS (SELECT 1 FROM {technical_query_jobs.TABLE} j WHERE j.query_id=q.id AND j.state IN ('queued','running'))",
             (WAITING_NOTE,)).fetchall()  # fmt: skip
         for row in rows:
+            if (only is not None and row["id"] != only) or technical_query_jobs.is_drafting(row["id"]):  # a person's press writes the next reply just now
+                continue
             if (row["answered"] or "") != technical_query_auto.working(dict(row))[0]:
                 continue
             if technical_query_follow_up.KEPT in (row["notes"] or "") or technical_query_follow_up.came_after(conn, row["id"], row["written"]):

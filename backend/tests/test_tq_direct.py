@@ -130,7 +130,8 @@ def test_not_found_is_held_when_a_paper_was_out_of_reach(library):
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status = 'failed' WHERE id = 'std'")
         conn.execute("INSERT OR REPLACE INTO document_classification (document_id, document_role, suggested_by) VALUES ('std', 'COMPANY_STANDARD', 'x')")
-    assert "1 held paper(s) could not be read" in draft(*library, played(lost))["result"]["answer"]
+    said_so = draft(*library, played(lost))["result"]["answer"]
+    assert "1 held paper(s) could not be read" in said_so and "(not read in: " not in said_so  # counted, never named: another person may open the reply
     assert "held paper(s) could not be read" not in draft(*library, played(letter([PLAN, TESTED])))["result"]["answer"]
 
 
@@ -1115,3 +1116,18 @@ def test_no_sign_of_a_table_is_lost(cell, quote):
 def test_only_a_search_in_the_papers_counts_as_not_found():
     assert D._not_found("No clause on this was found in the contract.") and D._not_found("The value is not stated in the specification.") and D._not_found("The standard is silent on it.")
     assert not D._not_found("No defect was found. The contract applies.") and not D._not_found("The pump is not included in CONTRACTOR's scope.")
+
+
+def test_cells_are_joined_as_they_stand_and_an_inch_is_no_foot():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE pages (document_id, page_no, tables_json)")
+    conn.execute("INSERT INTO pages VALUES ('d', 1, ?)", (json.dumps([[["Invented flow", None, "20 m3/h"], ["Water\twith much salt", 'a size of 5"']]]),))
+    assert D.in_table(conn, "Invented flow 20 m3/h", "d", 1) and D.in_table(conn, "Water with much salt", "d", 1)
+    assert D.in_table(conn, 'a size of 5"', "d", 1) and not D.in_table(conn, "a size of 5'", "d", 1)
+
+
+@pytest.mark.parametrize("text", ["No later edition was found.", "No other notice on this subject was found among the project letters held.", "We could not find a clause on this.", "The contract does not state this."])
+def test_a_search_among_letters_and_editions_counts_too(text):
+    assert D._not_found(text)
