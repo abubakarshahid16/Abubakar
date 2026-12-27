@@ -47,6 +47,7 @@ YOUR REPLY:
 {reply}"""
 
 NOT_READ = "The second AI reading of the decisions did not finish. Compare each decision with its page before you approve, or have the reply written again."
+NOT_AGAIN = "A second AI reader raised the points below, and the second writing did not finish. This is the first letter: none of these points is repaired in it."
 NOT_COMPARED = "The letter was written a second time, and the app could not compare its answers with the first ones. Read each decision before you approve."
 WRITTEN_AGAIN = " The letter was written again after this point: see whether it now settles it."
 _GO = re.compile(r"\W*(?:yes|conditional)\b", re.IGNORECASE)
