@@ -46,6 +46,8 @@ from functools import lru_cache
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import docx_signs
+
 log = logging.getLogger(__name__)
 
 SOURCE_PDF_TEXT = "pdf_text"
@@ -383,9 +385,15 @@ def refuse_doctype(zf: zipfile.ZipFile) -> None:
 def _run_text(elem: ET.Element) -> str:
     """A paragraph's text: w:t runs, w:tab as a cell break, w:br as a space."""
     parts: list[str] = []
+    run = elem
+    gone = {id(node) for deleted in elem.iter(_W + "del") for node in deleted.iter()}  # a sign tracked as deleted is not on the paper
     for node in elem.iter():
-        if node.tag == _W + "t" and node.text:
-            parts.append(node.text)
+        if id(node) in gone:
+            continue
+        if node.tag == _W + "r":
+            run = node
+        elif said := docx_signs.piece(run, node, "".join(parts[-3:])):
+            parts.append(said)
         elif node.tag == _W + "tab":
             parts.append("\t")
         elif node.tag in (_W + "br", _W + "cr") and node.get(_W + "type") != "page":
@@ -408,10 +416,10 @@ def _table_rows(tbl: ET.Element, notes: list[str]) -> list[tuple[str, ...]]:
     """
     rows: list[tuple[str, ...]] = []
     above: dict[int, str] = {}
-    for tr in tbl.findall(_W + "tr"):
+    for tr in docx_signs.rows(tbl):
         cells: list[str] = []
         grid_col = 0
-        for tc in tr.findall(_W + "tc"):
+        for tc in docx_signs.cells(tr):
             props = tc.find(_W + "tcPr")
             span = 1
             vmerge = None

@@ -7,6 +7,7 @@ fake transport; no real Gmail request is made by the test suite.
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from . import docx_signs
 from .technical_queries import require_enabled
 
 BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -235,49 +237,137 @@ def _decode(data: str | None) -> str:
     )
 
 
+#: A plain version that holds less than this share of the words of the other version is not the same text ("please view this in HTML").
+SAME_TEXT = 0.6
+
+
+def _holds(plain: str, rich: str) -> bool:
+    words = set(re.findall(r"\w+", rich.casefold()))
+    return len(words & set(re.findall(r"\w+", plain.casefold()))) >= SAME_TEXT * len(words)
+
+
 def _body(part: dict[str, Any]) -> str:
-    mime = part.get("mimeType", "")
+    """The words of an e-mail. Of two versions of one text (multipart/alternative) the plain one, unless the other says clearly more or
+    crosses words out, which plain text cannot show. Parts that stand one after the other are all read: a scanner's plain footer once
+    replaced the whole question, which was in HTML."""
+    mime = str(part.get("mimeType", "")).lower()
     if mime == "text/plain":
         return _decode((part.get("body") or {}).get("data"))
-    return "".join(_body(child) for child in part.get("parts", []))
+    if mime == "text/html":
+        return "" if part.get("filename") else visible(_decode((part.get("body") or {}).get("data")))
+    children = part.get("parts", [])
+    if mime != "multipart/alternative":
+        said = [text for child in children if (text := _body(child)).strip()]
+        return "".join(text if n == 0 or said[n - 1].endswith("\n") else "\n" + text for n, text in enumerate(said))
+    plain = rich = ""
+    for child in children:
+        text = _body(child)
+        if str(child.get("mimeType", "")).lower() == "text/plain":
+            plain = plain or text
+        else:
+            rich = text or rich  # the last version is the fullest one
+    if plain.strip() and ((_holds(plain, rich) and docx_signs.STRUCK not in rich) or _hides(plain, rich)):
+        return plain
+    return rich or plain
 
 
-class _VisibleHTML(HTMLParser):
+def _hides(plain: str, rich: str) -> bool:
+    """COMPANY's own answer, pasted into the mail, would stay in the other version and not in the plain one: then the plain one is read,
+    for that answer never reaches the AI that writes."""
+    from .technical_query_company_words import shows_answer
+
+    return shows_answer(rich) and not shows_answer(plain)
+
+
+_VOID = {"br", "hr", "img", "input", "meta", "link", "col", "area", "base", "wbr", "source", "embed", "param", "track"}
+_LINES = {"p", "div", "br", "li", "table", "blockquote", "hr", "h1", "h2", "h3", "h4", "h5", "h6"}
+_UNSEEN = {"script", "style", "head", "title"}
+#: Tags inside tags are followed this deep; what stands deeper is kept, beside the others.
+_DEEPEST = 200
+
+
+class _Tree(HTMLParser):
+    """An e-mail's HTML as nested [tag, attributes, children]; a forgotten end tag of a cell or row is made good."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.fragments: list[str] = []
-        self.hidden = 0
+        self.root: list[Any] = ["", {}, []]
+        self.open = [self.root]
 
-    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"script", "style", "head"}:
-            self.hidden += 1
-        elif tag in {"p", "div", "br", "li", "tr"}:
-            self.fragments.append("\n")
+    def _close(self, tags: set[str], within: set[str]) -> None:
+        for n in range(len(self.open) - 1, 0, -1):
+            if self.open[n][0] in tags:
+                del self.open[n:]
+                return
+            if self.open[n][0] in within:
+                return
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"td", "th"}:
+            self._close({"td", "th"}, {"tr", "table"})
+        elif tag == "tr":
+            self._close({"tr"}, {"table"})
+        node = [tag, dict(attrs), []]
+        self.open[-1][2].append(node)
+        if tag not in _VOID and len(self.open) < _DEEPEST:
+            self.open.append(node)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.open[-1][2].append([tag, dict(attrs), []])
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in {"script", "style", "head"} and self.hidden:
-            self.hidden -= 1
-        elif tag in {"p", "div", "li", "tr"}:
-            self.fragments.append("\n")
+        self._close({tag}, {"table"} if tag != "table" else set())
 
     def handle_data(self, data: str) -> None:
-        if not self.hidden:
-            self.fragments.append(data)
+        self.open[-1][2].append(data)
 
 
-def _html_body(part: dict[str, Any]) -> str:
-    if part.get("mimeType") == "text/html":
-        parser = _VisibleHTML()
-        parser.feed(_decode((part.get("body") or {}).get("data")))
-        return " ".join(" ".join(parser.fragments).split())
-    return " ".join(
-        value for child in part.get("parts", []) if (value := _html_body(child))
-    )
+def _tidy(text: str) -> str:
+    """A line's spaces to one, no empty lines."""
+    return "\n".join(line for raw in text.split("\n") if (line := " ".join(raw.split())))
+
+
+def _said(node: list[Any]) -> str:
+    tag, attrs, children = node
+    if tag in _UNSEEN:
+        return ""
+    if tag == "tr":
+        return "\n" + _row([_tidy(c if isinstance(c, str) else _said(c)) for c in children if not isinstance(c, str) or c.strip()]) + "\n"
+    text = ""
+    for child in children:
+        if isinstance(child, str):
+            text += " ".join(child.split("\n")) if tag != "pre" else child
+        elif child[0] == "sup":  # a raised number after a digit is a power, never one more digit
+            up = _said(child)
+            text += docx_signs.power(up, text)
+        else:
+            text += _said(child)
+    if (tag in {"s", "strike", "del"} or "line-through" in str(attrs.get("style") or "").lower()) and docx_signs.STRUCK not in text:
+        text = "\n".join(docx_signs.crossed_out(line) if line.strip() else line for line in text.split("\n"))
+    return f"\n{text}\n" if tag in _LINES else text
+
+
+def _row(cells: list[str]) -> str:
+    """The cells of a row side by side, an empty one in between kept. A table that only lays out the page holds whole texts: one under the other."""
+    while cells and not cells[-1]:
+        cells.pop()
+    if sum(bool(c) for c in cells) < 2 or any(c.count("\n") > 5 or " | " in c for c in cells):
+        return "\n".join(c for c in cells if c)
+    return " | ".join(" ".join(c.split()) for c in cells)
+
+
+def visible(html: str) -> str:
+    """What a reader sees of an e-mail in HTML: a line for each paragraph and table row, crossed-out words said to be so."""
+    tree = _Tree()
+    tree.feed(html)
+    tree.close()
+    return _tidy(_said(tree.root))
 
 
 def inline_picture(part: dict[str, Any]) -> bool:
     """A picture shown INSIDE the mail body (a signature logo, a banner): it has a Content-ID the body refers to as "cid:" and is not
-    sent as an attachment. Counted apart on the query ("N signature pictures, not attachments"), never uploaded or read."""
+    sent as an attachment. Counted apart on the query, never uploaded or read; which of them may be a sketch and not a signature is said by
+    `technical_query_unread.sketches`."""
     headers = _headers(part)
     disposition = headers.get("content-disposition", "").strip().lower()
     return (
@@ -294,10 +384,12 @@ def normalize_message(payload: dict[str, Any]) -> GmailMessage:
     while stack:
         part = stack.pop()
         body = part.get("body") or {}
-        if part.get("filename"):
+        # a picture pasted into the text may have no file name: it is named here, or nobody would know of it
+        name = part.get("filename") or ("picture in the e-mail" if inline_picture(part) else "")
+        if name:
             attachments.append(
                 {
-                    "filename": part["filename"],
+                    "filename": name,
                     "media_type": part.get("mimeType", "application/octet-stream"),
                     "size_bytes": int(body.get("size", 0)),
                     "attachment_id": body.get("attachmentId"),
@@ -330,8 +422,7 @@ def normalize_message(payload: dict[str, Any]) -> GmailMessage:
         to_addresses=[x.strip() for x in headers.get("to", "").split(",") if x.strip()],
         cc_addresses=[x.strip() for x in headers.get("cc", "").split(",") if x.strip()],
         subject=headers.get("subject", "(no subject)"),
-        body=_body(payload.get("payload") or {})
-        or _html_body(payload.get("payload") or {}),
+        body=_body(payload.get("payload") or {}),
         received_at=received_at,
         attachments=attachments,
         label_ids=tuple(payload.get("labelIds") or []),
