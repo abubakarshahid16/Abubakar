@@ -23,7 +23,8 @@ import type { LoginRequest, Me } from "../types/api";
 import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 import "../components/kit/kitInsight.css"; // the band's colours
-import { SIGN_IN_PICTURE } from "../api/projectView";
+import { Film } from "../components/kit/Film";
+import { PROJECT_FILM, SIGN_IN_PICTURE } from "../api/projectView";
 import { useProjectName } from "../hooks/useProjectName";
 import "./login.css";
 
@@ -131,6 +132,7 @@ export function LoginView({
         {/* a still picture of the project where this computer holds one (owner, 27 Dec 2026): no names or figures in it. It lies behind
             the words and comes in when it is loaded, so nothing moves; without it the page stays as it is */}
         <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
+        {photo ? <Film src={PROJECT_FILM} className="sign-in__photo" /> : null}
         <div className="sign-in__words">
           <h1>{APP_NAME}</h1>
           <p className="sign-in__line">{APP_LINE}</p>

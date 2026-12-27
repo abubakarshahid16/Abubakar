@@ -4,6 +4,7 @@
     GET /api/project-view/page          the visual itself, as text for the page's closed frame; 404 for who may not open it.
     GET /api/project-view/card-picture  the still picture of the Dashboard card; 404 for who may not open the view, or when there is none.
     GET /api/project-view/sign-in-picture   the still picture behind the sign-in page: open to everybody, it is shown before sign-in.
+    GET /api/project-view/film          the short silent film over both pictures: as open as the picture behind the sign-in page.
     GET /api/project-view/name          the project's name, for the same page and as open: that one line and nothing else.
     PUT /api/project-view/people/{id}   an administrator lets one person open it, or takes it back.
 """
@@ -92,6 +93,20 @@ def project_view_sign_in_picture(request: Request):
     if picture is None:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
     return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.get(
+    "/api/project-view/film",
+    response_class=FileResponse,
+    responses={200: {"content": {"video/mp4": {}}}, 204: {"description": "there is no film"}},
+)
+def project_view_film(request: Request):
+    """Answers without a sign-in, like the picture it plays over, and in parts, as a browser asks for a film. 204: there is none."""
+    reject_unknown_params(request, set())
+    film = project_view.film()
+    if film is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return FileResponse(film, media_type="video/mp4", headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/project-view/name", response_model=ProjectNameOut)
