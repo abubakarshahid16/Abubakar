@@ -259,3 +259,16 @@ def test_a_long_text_is_quick():
         start = time.perf_counter()
         ai_words.plain(text)
         assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize(("said", "shown"), [
+    ("I'm built on Claude, a model made by Anthropic.", "I'm built on an AI model."),
+    ("I am Sanad, powered by Anthropic's Claude.", "I am Sanad, powered by an AI model."),
+    ("I'm based on Claude Opus 5.6, an AI model developed by Anthropic, and I read your papers.", "I'm based on an AI model, and I read your papers."),
+    ("I'm Claude, an AI assistant made by Anthropic.", "I'm Sanad."),
+    ("I run on Claude, made by Anthropic, and I read.", "I run on an AI model, and I read."),
+    ("I'm an AI assistant made by Anthropic.", "I'm an AI assistant."),
+])  # fmt: skip
+def test_the_assistant_speaks_of_itself_in_plain_words(said, shown):
+    """Live, 27 Dec 2026: "I'm built on the AI, a model made by The AI service." """
+    assert plain(said) == shown

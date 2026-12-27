@@ -21,6 +21,7 @@ import json
 import re
 from typing import Any
 
+from . import brand
 from .config import settings
 
 _NAME = re.compile(r"claude|anthropic", re.IGNORECASE)
@@ -51,6 +52,14 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(a), b)
     for a, b in (
         (r"\bAI reviewer on Claude\b", "AI reviewer"),
+        # Chat about itself: "I'm built on Claude, a model made by Anthropic" became "built on the AI, a model made by The AI service" (live, 27 Dec 2026)
+        (
+            r"(?:, (?:which is )?(?:(?:a|an|the)(?: \w+){0,3} )?| )(?:made|built|developed|created|trained) by Anthropic\b",
+            "",
+        ),
+        (rf"\b(I(?:['\u2019]m| am)) Claude\b(?: {_MODEL})?(?!')", rf"\1 {brand.APP_NAME}"),
+        (r"\bAnthropic['\u2019]s (?=Claude\b)", ""),
+        (rf"\b(built on|based on|powered by|running on|run on) Claude(?: {_MODEL})?(?! (?:API|app|MCP)\b)", r"\1 an AI model"),
         (r"^claude_\w+: ", ""),
         (
             rf"\bClaude \((?:{_ID}|[^()]*(?:not recorded|not reported)[^()]*|{_MODEL})\)(?:,? through the Claude (?:app|API))?",
