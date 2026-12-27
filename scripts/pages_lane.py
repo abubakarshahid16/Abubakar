@@ -295,15 +295,20 @@ def _write(record: str, **line) -> None:
         os.fsync(f.fileno())
 
 
-def _move(repo: str, old: str, new: str, *, undo: bool = False) -> None:
-    """The live folder from `old` to `new`. `--keep` changes only the files in which the two differ, and refuses if one of them was changed by hand.
-    A way back does not stop at other files that somebody put there meanwhile: they stay as they are."""
+def _untouched(repo: str, old: str) -> None:
+    """Asked before anything begins: a refusal must never reach the way back, which would take somebody's own work for a leftover."""
     if _head(repo) != old:
         raise Stop("live has moved meanwhile: nothing was changed")
-    if not undo and _git(repo, "status", "--porcelain", "-z", "--", "frontend"):
+    if _git(repo, "status", "--porcelain", "-z", "--", "frontend"):
         raise Stop(
             "a file of the pages in live was changed by hand: nothing was changed"
         )
+
+
+def _move(repo: str, old: str, new: str) -> None:
+    """The live folder from `old` to `new`. `--keep` changes only the files in which the two differ, and refuses if one of them was changed by hand."""
+    if _head(repo) != old:
+        raise Stop("live has moved meanwhile")
     _git(repo, "reset", "-q", "--keep", new)
     if _head(repo) != new:
         raise Stop("live did not arrive at the asked commit")
@@ -339,9 +344,10 @@ def _busy(url: str) -> bool:
     ):
         raise Stop("no page server found: nothing was changed")
     ask = ["lsof", "-nP", "-a", "-p", server[0], "-iTCP", "-sTCP:ESTABLISHED", "-Fn"]
-    said = subprocess.run(
-        ask, capture_output=True, text=True, timeout=30
-    ).stdout.splitlines()
+    ran = subprocess.run(ask, capture_output=True, text=True, timeout=30)
+    if ran.stderr.strip():
+        return True  # no answer is not the answer "nobody"
+    said = ran.stdout.splitlines()
     return any(
         line[0] == "n" and not line.split("->")[0].endswith(f":{port}") for line in said
     )
@@ -350,12 +356,14 @@ def _busy(url: str) -> bool:
 def _wait_for_a_quiet_moment(url: str, seconds: float = 180) -> None:
     """The fresh start would cut off an answer that is on its way: three looks in a row must find none."""
     quiet, end = 0, time.monotonic() + seconds
-    while quiet < 3:
+    while True:
+        quiet = 0 if _busy(url) else quiet + 1
+        if quiet == 3:
+            return
         if time.monotonic() > end:
             raise Stop(
                 "somebody is working in the app (an answer or an upload is on its way): nothing was changed, try again later"
             )
-        quiet = 0 if _busy(url) else quiet + 1
         time.sleep(0.3)
 
 
@@ -382,10 +390,11 @@ def swap(
     _wait_for_a_quiet_moment(url)
     if not (token := _token(url)):
         raise Stop("the page server does not answer: nothing was changed")
+    _untouched(repo, old)
     began = time.monotonic()
     _write(record, lane="pages", state="started", old=old, new=new)
     try:
-        with _not_disturbed():  # a stop from outside waits these milliseconds
+        with _not_disturbed():  # a stop from outside is not heard in these milliseconds; the swap then goes on to its end
             _move(repo, old, new)
         _anew(repo, url, token)
         root = str((pathlib.Path(repo) / "frontend").resolve())
@@ -401,7 +410,7 @@ def swap(
             seconds=round(seconds, 2),
         )
     except BaseException as exc:  # whatever happened, also a full disk or a stop from outside: unchecked pages never stay
-        _undo(repo, old, new, record, url, token, exc)
+        _undo(repo, old, new, record, url, exc)
         raise Stop(
             f"the pages of before are in place: {str(exc) or type(exc).__name__}"
         ) from exc
@@ -462,11 +471,30 @@ def _mixed(repo: str, old: str, new: str) -> tuple[list[str], list[str]]:
     ]
 
 
+def _from_the_move(repo: str, name: str, new: str) -> bool:
+    """Is this file the work of a move that was cut off: gone, or the new version's text or the beginning of it? Anything else is somebody's own."""
+    file = pathlib.Path(repo, name)
+    if not os.path.lexists(file):
+        return True
+    if file.is_symlink() or not file.is_file():
+        return False
+    try:
+        return _git(repo, "cat-file", "blob", f"{new}:{name}").startswith(
+            file.read_bytes()
+        )
+    except (
+        subprocess.CalledProcessError
+    ):  # the new version has no such file: git would only have removed it
+        return False
+
+
 def _return(repo: str, old: str, new: str) -> None:
     """The page files of `old`, whether the move to `new` was finished or cut off."""
     if _head(repo) != old:
-        _move(repo, new, old, undo=True)
+        _move(repo, new, old)
     differ, only_new = _mixed(repo, old, new)
+    if own := [n for n in [*differ, *only_new] if not _from_the_move(repo, n, new)]:
+        raise Stop(f"changed by hand and left as it is: {own[:5]}")
     for name in only_new:
         pathlib.Path(repo, name).unlink()
     if differ:
@@ -485,9 +513,12 @@ def _return(repo: str, old: str, new: str) -> None:
 
 
 def _undo(
-    repo: str, old: str, new: str, record: str, url: str, token: str, exc: BaseException
+    repo: str, old: str, new: str, record: str, url: str, exc: BaseException
 ) -> None:
     with _not_disturbed():
+        token = _token(
+            url
+        )  # of now: the fresh start of the swap itself must not count for this one
         try:
             _return(repo, old, new)
         except Exception as again:

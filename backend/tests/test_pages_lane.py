@@ -409,10 +409,12 @@ def test_a_move_starts_only_where_it_was_asked_to_and_not_over_settings_changed_
 ):
     path, git, first, pages, server, _record, _seen, _wrong = live
     with pytest.raises(lane.Stop, match="moved meanwhile"):
+        lane._untouched(str(path), pages)
+    with pytest.raises(lane.Stop, match="moved meanwhile"):
         lane._move(str(path), pages, server)
     (path / "frontend/package.json").write_text("by hand")
     with pytest.raises(lane.Stop, match="by hand"):
-        lane._move(str(path), first, pages)
+        lane._untouched(str(path), first)
     assert git("rev-parse", "HEAD") == first
 
 
@@ -673,6 +675,56 @@ def test_a_connection_to_the_apps_server_means_work_an_open_tab_does_not(
     monkeypatch.setattr(
         lane.subprocess,
         "run",
-        lambda *_a, **_k: subprocess.CompletedProcess([], 0, next(said)),
+        lambda *_a, **_k: subprocess.CompletedProcess([], 0, next(said), ""),
     )
     assert lane._busy("http://127.0.0.1:5173") is busy
+
+
+def test_lsof_without_an_answer_counts_as_work(monkeypatch):
+    said = iter([("7\n", ""), ("", "lsof: no permission")])
+    monkeypatch.setattr(
+        lane.subprocess,
+        "run",
+        lambda *_a, **_k: subprocess.CompletedProcess([], 1, *next(said)),
+    )
+    assert lane._busy("http://127.0.0.1:5173")
+
+
+@pytest.mark.parametrize(
+    "name", ["App.tsx", "new.ts"]
+)  # changed by the update, and added by it
+def test_somebodys_own_work_survives_a_refused_swap_and_a_way_back(live, name):
+    path, git, first, pages, _server_change, record, _seen, _wrong = live
+    own = path / "frontend/src" / name
+    own.write_text("my own work")
+    with pytest.raises(lane.Stop, match="by hand: nothing was changed"):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert own.read_text() == "my own work"
+    assert not record.exists()
+    lane._write(str(record), state="started", old=first, new=pages)
+    with pytest.raises(lane.Stop, match="left as it is"):
+        lane.back(str(path), str(record))
+    assert (own.read_text(), git("rev-parse", "HEAD")) == ("my own work", first)
+
+
+def test_a_file_cut_off_in_the_middle_is_a_leftover_and_is_put_right(repo):
+    path, git, commit, first = repo
+    new = commit({"frontend/src/App.tsx": "the new text"})
+    git("reset", "-q", "--hard", first)
+    (path / "frontend/src/App.tsx").write_text("the new")
+    lane._return(str(path), first, new)
+    assert (path / "frontend/src/App.tsx").read_text() == "a"
+
+
+def test_the_undo_asks_for_a_fresh_start_of_its_own(live, monkeypatch):
+    path, _git, _first, pages, _server_change, record, _seen, wrong = live
+    wrong.append("empty")
+    anew, tokens = lane._anew, []
+    monkeypatch.setattr(
+        lane,
+        "_anew",
+        lambda repo, url, before: tokens.append(before) or anew(repo, url, before),
+    )
+    with pytest.raises(lane.Stop):
+        lane.swap(str(path), pages, str(record), str(record.parent))
+    assert len(set(tokens)) == 2
