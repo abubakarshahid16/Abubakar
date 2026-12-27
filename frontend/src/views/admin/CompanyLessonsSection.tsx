@@ -73,6 +73,7 @@ export function CompanyLessonsSection() {
         {failure && <Notice tone="problem" title="Not saved">{failure}</Notice>}
         {now.lessons.length > 0 ? <ul>{now.lessons.map((l) => <One key={`${l.source}-${l.source_id}-${l.version}`} of={l} busy={busy} onWish={(wish) => void decide(l, wish)} />)}</ul>
           : !now.missing && <p>No corrected reply is approved yet. A short remark on a wrong reply helps most.</p>}
+        {!now.missing && <Small>{now.kept_out} test {now.kept_out === 1 ? "question is" : "questions are"} kept out, so that a test stays fair.</Small>}
         {now.unchanged > 0 && <Small>{now.unchanged} approved {now.unchanged === 1 ? "reply was" : "replies were"} not changed in {now.unchanged === 1 ? "its" : "their"} decision, so there is nothing to learn from {now.unchanged === 1 ? "it" : "them"}.</Small>}
         {now.hidden > 0 && <Small>{now.hidden} more corrected {now.hidden === 1 ? "reply is" : "replies are"} left out: the app does not know all their papers, or you may not open one of them.</Small>}
       </Stack>

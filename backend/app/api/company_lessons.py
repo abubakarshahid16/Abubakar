@@ -55,6 +55,8 @@ class CompanyLessonsOut(BaseModel):
     #: Why nothing is listed.
     missing: str | None = None
     #: Replies approved as the app wrote them: counted, never an example.
+    #: Questions on the list for a fair test: none of them is ever an example.
+    kept_out: int
     unchanged: int
     #: Replies that rest on a paper this administrator may not open, or whose papers are not all known: counted, never named.
     hidden: int

@@ -12,7 +12,7 @@ const serve = (...answers: Array<Partial<CompanyLessons> | number>) => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     sent.push([`${init?.method ?? "GET"} ${url}`, init?.body ? JSON.parse(init.body as string) : undefined]);
     const a = answers[Math.min(n++, answers.length - 1)]!;
-    return new Response(JSON.stringify(typeof a === "number" ? { detail: { code: "conflict", message: "Another answer is being checked just now." } } : { on: true, missing: null, unchanged: 0, hidden: 0, lessons: [], ...a }), { status: typeof a === "number" ? a : 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(typeof a === "number" ? { detail: { code: "conflict", message: "Another answer is being checked just now." } } : { on: true, missing: null, kept_out: 2, unchanged: 0, hidden: 0, lessons: [], ...a }), { status: typeof a === "number" ? a : 200, headers: { "Content-Type": "application/json" } });
   }));
 };
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); sent.length = 0; });

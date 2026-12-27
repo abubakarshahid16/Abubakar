@@ -56,11 +56,14 @@ Your last message is only one JSON object, nothing before or after it:
 
 NO_LIST = "The list of the test questions is missing on this computer or cannot be read. Until it is there, no reply is used as an example."
 UNKNOWN = "The app does not know every paper this answer rests on, so it cannot be used as an example."
-HELD = "A paper behind this answer may not be given to the AI, or a newer one replaced it, so it cannot be used as an example."
+HELD = "The app may not give the AI every paper behind this answer, or a newer one replaced it, so it cannot be used as an example."
 NOT_DONE = "The check did not finish. Press the button again later."
 NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named in the contract or a standard. Read the clause yourself."
 OFF = "The AI is switched off for this on this computer, so the answer cannot be checked now."
 IDLE = "Not given to the AI at the moment: a paper behind it was replaced by a newer one, was blocked or is gone."
+NO_FILE = "The file with COMPANY's earlier decisions is missing on this computer or cannot be read. It also says which query must not see which answer, so until it is there no corrected reply is given to the AI."
+IN_FILE = "Not given to the AI: COMPANY's earlier decision with this number is already an example, and that one is used."
+TWICE = "Not given to the AI: a newer corrected reply with the same number is used."
 OWN_CASE = "This reply speaks of cost, time, a claim or a person. Such an answer often fits only its own case."
 
 _SCHEMA = """CREATE TABLE IF NOT EXISTS company_lessons (
@@ -276,6 +279,30 @@ def _idle(conn, c: dict[str, Any], clauses: list[dict[str, Any]]) -> bool:
         return True
 
 
+def _not_given(conn, found: list[dict[str, Any]], kept: dict[tuple[str, str, int], Any]) -> dict[tuple[str, str, int], str]:
+    """{a reply in use that no writer gets now: why}. One number gives one example: COMPANY's own earlier decision first, then the newest reply."""
+    from . import company_way_of_deciding as way
+
+    file = way._held() if (Path(settings.data_dir) / way.FILE_NAME).is_file() else None
+    out: dict[tuple[str, str, int], str] = {}
+    taken: set[str] = set()
+    for c in found:  # the newest first
+        row = kept.get(_key(c))
+        if row is None or row["state"] != IN_USE:
+            continue
+        if file is None:
+            out[_key(c)] = NO_FILE
+        elif c["rests"] is None or _idle(conn, c, json.loads(row["clauses"])):
+            out[_key(c)] = IDLE
+        elif c["name"] in file[0]:
+            out[_key(c)] = IN_FILE
+        elif c["name"] in taken:
+            out[_key(c)] = TWICE
+        else:
+            taken.add(c["name"])
+    return out
+
+
 def in_use() -> dict[str, dict[str, Any]]:
     """{the number or letter: its decision with the papers behind it}, as `company_way_of_deciding` gives them. A fault here gives none: the reply is written without."""
     if not enabled():
@@ -288,15 +315,13 @@ def in_use() -> dict[str, dict[str, Any]]:
             if not rows:
                 return {}
             found, _n = candidates(conn, {s: frozenset(i for t, i, _v in rows if t == s) for s in (QUERY, LETTER)})
-            out = {}
+            out, idle = {}, _not_given(conn, found, rows)
             for c in found:
                 row = rows.get(_key(c))
-                if row is None or c["rests"] is None:
+                if row is None or _key(c) in idle:
                     continue
                 clauses = json.loads(row["clauses"])
                 papers = c["rests"] | c["cites"] | {x["document_id"] for x in clauses}
-                if _idle(conn, c, clauses):
-                    continue
                 # settled by a person: the page the check named may say otherwise, so it is not given as the ground
                 behind = "" if row["settled"] else "\n".join(f"{x['paper']}: {x['quote']}" for x in clauses)
                 out[c["name"]] = {"asks": c["asks"], "evaluation": c["theirs"], "resolution": f"The clause behind it, as found on its page:\n{behind}" if behind else "", "rests": papers}
@@ -332,11 +357,11 @@ def _open_to(c: dict[str, Any], scope, clauses: list[dict[str, Any]] | None = No
 def shown(scope) -> dict[str, Any]:
     """The list for an administrator."""
     if not enabled():
-        return {"on": False, "missing": None, "unchanged": 0, "hidden": 0, "lessons": []}
+        return {"on": False, "missing": None, "kept_out": 0, "unchanged": 0, "hidden": 0, "lessons": []}
     with connect() as conn:
         found, unchanged = candidates(conn)
         kept = {(r["source"], r["source_id"], r["version"]): dict(r) for r in conn.execute("SELECT * FROM company_lessons")} if _tables(conn, "company_lessons") else {}
-        idle = {_key(c) for c in found if (row := kept.get(_key(c))) and row["state"] == IN_USE and _idle(conn, c, json.loads(row["clauses"]))}
+        idle = _not_given(conn, found, kept)
     out, hidden = [], 0
     for c in found:
         row = kept.get(_key(c)) or {"state": WAITS, "why": None, "clauses": "[]", "settled": 0}
@@ -346,9 +371,10 @@ def shown(scope) -> dict[str, Any]:
         state, why = row["state"], row["why"]
         if state == CHECKING and _key(c) not in _running:  # the app was closed while it was checked
             state, why = WAITS, NOT_DONE
-        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"], "state": state, "why": why, "idle": IDLE if _key(c) in idle else None,
+        out.append({**{k: c[k] for k in ("source", "source_id", "version", "name", "ours", "theirs", "reason", "at")}, "asks": c["asks"], "state": state, "why": why, "idle": idle.get(_key(c)),
                     "settled": bool(row["settled"]), "clauses": json.loads(row["clauses"]), "own_case": OWN_CASE if _OWN_CASE.search(c["theirs"]) else None})  # fmt: skip
-    return {"on": True, "missing": NO_LIST if exam() is None else None, "unchanged": unchanged, "hidden": hidden, "lessons": out}
+    away = exam()
+    return {"on": True, "missing": NO_LIST if away is None else None, "kept_out": sum(map(len, away or ())), "unchanged": unchanged, "hidden": hidden, "lessons": out}
 
 
 def change(source: str, source_id: str, version: int, wish: str, scope) -> None:

@@ -13,6 +13,7 @@ export interface CompanyLesson {
 }
 export interface CompanyLessons {
   on: boolean; /** Why nothing is listed. */ missing: string | null;
+  /** Questions kept for a fair test. */ kept_out: number;
   /** Approved as the app wrote them. */ unchanged: number;
   /** They rest on a paper this reader may not open, or their papers are not all known. */ hidden: number;
   lessons: CompanyLesson[];

@@ -31,6 +31,7 @@ def ready(storage, library, monkeypatch):  # noqa: F811 - the database and the p
     monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
     monkeypatch.setattr(L, "_running", set())
     (settings.data_dir / L.EXAM_FILE).write_text(json.dumps({"queries": ["CFC-77"], "letters": [8]}))
+    (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": []}))
 
 
 def query(number="501", *, qid="q501", subject="Invented seal", drafts=((OURS, "Claude app claude-x"), (THEIRS, None)), remark=None, status="approved", approve=-1, cites=("spec",)):
@@ -195,6 +196,21 @@ def test_a_paper_the_owner_blocks_later_stops_the_example_and_the_page_says_so(m
     assert given()[1] == frozenset() and one()["idle"] == L.IDLE and one()["state"] == L.IN_USE
 
 
+def test_one_number_gives_one_example_and_the_page_says_which():
+    """COMPANY's own earlier decision stands before a corrected reply, and the newest of two replies before the older one."""
+    query()
+    query(qid="q502")
+    with db.connect() as conn:
+        conn.execute("UPDATE query_decisions SET created_at='2031-02-01' WHERE query_id='q502'")
+        for qid in ("q501", "q502"):
+            L._keep(conn, (L.QUERY, qid, 2), L.IN_USE, None)
+    idle = {x["source_id"]: x["idle"] for x in L.shown(ALL())["lessons"]}
+    assert given()[1] == {"CFC-501"} and idle == {"q502": None, "q501": L.TWICE}
+    assert L.shown(ALL())["kept_out"] == 2
+    (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": [{"number": "CFC-501", "asks": ASKS, "evaluation": "The invented earlier one."}]}))
+    assert "The invented earlier one." in given()[0] and {x["idle"] for x in L.shown(ALL())["lessons"]} == {L.IN_FILE}
+
+
 @pytest.mark.parametrize("exam", [{"number": "77"}, {"number": "90501"}, {"subject": "Invented seal TEST EXAM"}])
 def test_an_exam_question_is_never_listed_or_given(monkeypatch, exam):
     query(**exam)
@@ -221,7 +237,9 @@ def test_it_stops_when_the_approval_goes_a_newer_paper_comes_or_the_file_cannot_
     assert given()[1]
     (settings.data_dir / W.FILE_NAME).write_text("{")  # it says who must not see which answer
     assert given()[1] == frozenset()
-    (settings.data_dir / W.FILE_NAME).unlink()
+    (settings.data_dir / W.FILE_NAME).unlink()  # then nobody knows it either
+    assert given()[1] == frozenset() and one()["idle"] == L.NO_FILE
+    (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": []}))
     with db.connect() as conn:
         conn.execute("UPDATE document_classification SET superseded_by='std' WHERE document_id='spec'")
     assert given()[1] == frozenset() and one()["idle"]
@@ -301,7 +319,7 @@ def test_the_switch_takes_all_of_it_back(monkeypatch):
     says(monkeypatch)
     press()
     monkeypatch.setattr(settings, "company_lessons_enabled", False)
-    assert given()[1] == frozenset() and L.shown(ALL()) == {"on": False, "missing": None, "unchanged": 0, "hidden": 0, "lessons": []}
+    assert given()[1] == frozenset() and L.shown(ALL()) == {"on": False, "missing": None, "kept_out": 0, "unchanged": 0, "hidden": 0, "lessons": []}
 
 
 def test_only_an_administrator_reads_and_changes_the_list(monkeypatch):
