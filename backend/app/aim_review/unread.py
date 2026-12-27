@@ -274,12 +274,7 @@ def _read_pictures(conn, path) -> dict[int, str]:
 
 def _page_of(before: str, paper, start: int) -> int | None:
     """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
-    if paper is None:
-        return None
-    for n in sorted(paper.pages):
-        if n >= start and docx_signs.page_holds(str(paper.pages[n] or ""), str(before or "")):
-            return n
-    return None
+    return None if paper is None else docx_signs.page_of(before, paper.pages, start)
 
 
 # ------------------------------------------------------------------ the record and its words

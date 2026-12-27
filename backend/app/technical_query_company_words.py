@@ -60,8 +60,13 @@ def names_box(line: str) -> bool:
     return kind == T.EVALUATION or (kind == T.RESOLUTION and "resolution" in low) or (kind == T.REPLY and not re.match(r"\W*\d+\.\d", low))
 
 
-#: "\u2610 Accepted \u2610 Rejected": choices of one or two words, none of them ticked.
-_NOT_TICKED = re.compile(r"(?:\W*\u2610\W*\w+(?:[ -]\w+)?\W*)+$")
+#: The words of a form's own choices beside its tick boxes ("\u2610 Accepted \u2610 Accepted with comments").
+_CHOICES = frozenset(["accepted", "acceptable", "approved", "agreed", "rejected", "refused", "not", "as", "noted", "with", "without", "comment", "comments", "condition", "conditions", "conditionally", "partially", "yes", "no", "n", "a", "na", "and", "or", "to", "be", "required", "resubmit", "revise", "closed", "open"])  # fmt: skip
+
+
+def _not_ticked(said: str) -> bool:
+    """Boxes nobody ticked with nothing but the form's own choices beside them."""
+    return "\u2610" in said and not re.search(r"[\u2611-\u2613]", said) and set(re.findall(r"\w+", said.casefold())) <= _CHOICES
 
 
 def _beside(line: str) -> bool:
@@ -77,7 +82,7 @@ def _beside(line: str) -> bool:
         cells = cells[1:]
     said = cells[1] if len(cells) > 1 else ""
     return bool(said and names_box(cells[0])) and not (
-        C._PLACEHOLDER.match(said) or T.is_prompt(said) or T.is_foot(said) or _SAID_EMPTY.match(said) or T.label_kind(said) or _NOT_TICKED.match(said) or C._only_print([said]))
+        C._PLACEHOLDER.match(said) or T.is_prompt(said) or T.is_foot(said) or _SAID_EMPTY.match(said) or T.label_kind(said) or _not_ticked(said) or C._only_print([said]))
 
 
 def _titles(pages: list[str]) -> list[list[int]]:

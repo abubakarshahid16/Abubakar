@@ -290,7 +290,13 @@ UP = '<w:vertAlign w:val="superscript"/>'
 BOX = "<w:r><w:pict><v:shape><v:textbox><w:txbxContent>{}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
 
 
+TICK = '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:default w:val="1"/></w:checkBox></w:ffData></w:fldChar></w:r>'
+
+
 @pytest.mark.parametrize("answer", [
+    (_run("The invented lid stays blue."), "</w:p><w:p>", TICK),
+    (TICK,),
+    (_run("The invented lid stays blue."), "</w:p><w:p>", GE.replace("F0B3", "F057")),
     (_run("The invented lid shall be "), GE, _run(" 50 mm thick")),
     (_run("The invented gap is 5 "), GE.replace("F0B3", "F06D"), _run("m")),
     (_run("The invented lid holds 10"), _run("6", UP), _run(" cycles")),
@@ -323,12 +329,14 @@ def test_companys_answer_beside_its_title_in_a_table_is_not_given():
     from app import technical_query_company_words as W
 
     head = f"Code: {PRE}CFC-00908\nPlease confirm which lid is needed?\n"
-    for row in ("| COMPANY Response | Agreed, use the purple lid. |", "| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| 4 | COMPANY Response: | Purple. |"):
+    for row in ("| COMPANY Response | Agreed, use the purple lid. |", "| COMPANY Evaluation | \u2612 Accepted \u2610 Rejected |", "| 4 | COMPANY Response: | Purple. |",
+                "| COMPANY Evaluation | \u2610 Rejected Use purple |"):
         pages = [head + row]
         assert W.separate("x.docx", pages, f"{PRE}CFC-908") is None
         assert W.separate("Query form.docx", [pages[0].split("\n", 1)[1]], f"{PRE}CFC-908") is None  # no number anywhere
         assert "urple" not in (cut := W.before_the_boxes(pages)[0]) and "Accepted" not in cut and "which lid" in cut
     for row in ("| COMPANY Response | (blank) |", "| COMPANY Response | |", "| COMPANY Evaluation | COMPANY Resolution |", "| Lid | COMPANY shall respond |", "| COMPANY Evaluation | \u2610 Accepted \u2610 Not accepted |",
+                "| COMPANY Evaluation | \u2610 Approved \u2610 Approved as noted \u2610 Rejected |", "| COMPANY Evaluation | " + "\u2610 Accepted with comments " * 40 + "|",
                 "| No | CONTRACTOR Query | COMPANY Response | Status |\n| 1 | Which lid is needed? | | Open |"):
         assert W.separate("x.docx", [head + row], f"{PRE}CFC-908") == [head + row], row
 
@@ -360,6 +368,7 @@ def test_a_part_after_words_with_a_sign_is_still_placed_on_its_page(tmp_path):
     pages = {1: "The first invented page.", 2: "The invented lid is \u2265 50 mm and holds 10^6 cycles", 3: "End"}
     assert part_reading.page_of("The invented lid is  50 mm and holds 106 cycles", pages) == 2
     assert part_reading.page_of("Size: ............", {1: "The oversized lid", 2: "Size: ............"}) == 2
+    assert part_reading.page_of("Item 1.1 Design pressure of it", {1: "Item 11 Design pressure of it", 2: "Item 1.1 Design pressure of it"}) == 2
     assert unread._page_of("The invented lid is  50 mm and holds 106 cycles", SimpleNamespace(pages=pages), 1) == 2
 
 

@@ -171,10 +171,7 @@ def read_file_parts(
 
 def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
     """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
-    for n in sorted(pages or {}):
-        if n >= start and docx_signs.page_holds(str(pages[n] or ""), str(before or "")):
-            return n
-    return None
+    return docx_signs.page_of(before, pages, start)
 
 
 def _format_reason(reason) -> bool:

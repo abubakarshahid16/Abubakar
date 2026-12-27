@@ -125,11 +125,16 @@ def squash(text: str) -> str:
     return "".join(c for c in text.replace(STRUCK, "").replace(UNKNOWN, "").casefold() if c.isalnum() and not "\u0370" <= c <= "\u03ff")
 
 
-def page_holds(page: str, before: str) -> bool:
-    """The page holds these words of the file (the words before a part), whichever reader read the page; a few letters prove nothing."""
-    key = " ".join(before.split())[:80]
-    short = squash(before)[:80]
-    return len(key) >= 12 and (key in " ".join(page.split()) or (len(short) >= 12 and short in squash(page)))
+def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
+    """The first page, from `start` on, that holds these words of the file (the words before a part): as they stand, else by their letters and
+    numbers alone, for a page read by another reader. A few letters prove nothing."""
+    key, short = " ".join(str(before or "").split())[:80], squash(str(before or ""))[:80]
+    if len(key) < 12:
+        return None
+    after = [n for n in sorted(pages or {}) if n >= start]
+    exact = (n for n in after if key in " ".join(str(pages[n] or "").split()))
+    alike = (n for n in after if len(short) >= 12 and short in squash(str(pages[n] or "")))
+    return next(exact, None) or next(alike, None)
 
 
 def in_wrappers(parent: ET.Element, tag: str):

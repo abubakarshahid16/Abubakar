@@ -90,7 +90,8 @@ def parts(path: str | os.PathLike) -> list[Part]:
     ] = {}  # (note kind, its id) -> the words before its reference mark
 
     def before() -> str:
-        return " ".join("".join(here).split()) or last[0]
+        said = " ".join("".join(here).split())
+        return said if docx_signs.squash(said) else last[0]  # a paragraph of signs alone tells no place
 
     def add(kind: str, why: str, text: str = "", target: str = "") -> None:
         count[kind] = count.get(kind, 0) + 1
