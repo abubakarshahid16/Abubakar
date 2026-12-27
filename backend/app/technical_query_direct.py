@@ -329,6 +329,19 @@ def checked_source(conn, source: dict, reader) -> dict:
     return out
 
 
+_DOTTED = r"\d{1,3}(?:\.\d{1,3}){1,6}"
+_LISTED = rf"{_DOTTED}(?:(?:\s*(?:,|&|-|\u2013)\s*(?:(?:and|or)\s+)?|\s+(?:and|or|to)\s+){_DOTTED}){{0,20}}"
+#: Clause numbers one after another, behind their word or before their page: "clauses 12.2 and 12.3", "12.2 and 12.3, page 16".
+_CLAUSES = re.compile(rf"\b(?:clauses?|sections?|paragraphs?|articles?|tables?)\s+({_LISTED})|(?<![\w.])({_LISTED}),?\s+pages?\s+\d", re.IGNORECASE)
+
+
+def clause_numbers(letter: str) -> set[str]:
+    """The numbers the letter gives as clauses: where to look, not what is asked. One with a unit behind it is a value."""
+    letter = _MARK.sub("", letter)
+    values = {re.match(r"[\d.,]*", raw).group(0) for raw in technical_query_whole_clause.values_of(letter).values()}
+    return {n for m in _CLAUSES.finditer(letter) for n in re.findall(_DOTTED, m.group(1) or m.group(2))} - values
+
+
 def lone_numbers(letter: str, texts: str) -> list[str]:
     """The letter's numbers of two digits or more, and its values of one digit with their unit, that stand on no opened page and not in the query itself."""
     held = numparse.number_keys(texts)
@@ -1008,12 +1021,16 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(TABLE_NOTE.format(names="; ".join(dict.fromkeys(tables))))
     if context:
         beside.append(CONTEXT_NOTE.format(names="; ".join(dict.fromkeys(context))))
-    if unseen_clauses:
-        beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
     if lost:
         beside.append(LOST_QUOTE_NOTE.format(names="; ".join(dict.fromkeys(lost))))
     if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
+        places = clause_numbers("\n".join(letter_lines))
+        unseen_clauses += [n for n in lone if n in places]
+        lone = [n for n in lone if n not in places]
+    if lone:
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
+    if unseen_clauses:
+        beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
               "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows, "page_texts": page_texts}  # fmt: skip
     return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "named": frozenset(papers), "opened": frozenset(d for d, _p in reader.opened) | own}

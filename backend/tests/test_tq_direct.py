@@ -1075,3 +1075,9 @@ def test_the_querys_own_form_is_read_without_what_only_the_picture_reading_saw(l
         conn.execute("DELETE FROM page_ocr WHERE document_id = 'spec'")
         conn.execute("INSERT INTO page_ocr(document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at, batch_no) VALUES ('spec', 1, 'The purple lid.', 9, 'x', 'x', 300, 1, 1, '2026-01-01', 1)")
     assert "purple" in L.Reader({"spec"}).read_pages("spec", 1) and "purple" not in L.Reader({"spec"}, bare={"spec"}).read_pages("spec", 1)
+
+
+def test_a_clause_number_is_no_value_found_on_no_page():
+    text = "The standard, 12.2 and 12.3, page 16, asks for 12.4 mm. Clauses 4.1, 4.2 and 4.3 apply; section 5.5 and 2.5 m of cover."
+    assert D.clause_numbers(text) == {"12.2", "12.3", "4.1", "4.2", "4.3", "5.5"}
+    assert D.clause_numbers("The gap is 12.5 and the level 13.5.") == set()
