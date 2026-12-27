@@ -187,14 +187,13 @@ export function ClosedFrame({ title, page }: { title: string; page: string }) {
 }
 /** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
  *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
-export function Scene({ title, note, picture, film, action, testId }: { title: string; note: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
+export function Scene({ title, picture, film, action, testId }: { title: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
   const id = useId();
   return (
     <section className="kit-scene" aria-labelledby={id} data-testid={testId}>
       {picture ? <img className="kit-scene__picture" src={picture} alt="" /> : null}
       <div className="kit-scene__words">
         <h2 id={id}>{title}</h2>
-        <p>{note}</p>
         {action}
       </div>
       {film ? <Film src={film} className="kit-scene__picture" /> : null}
