@@ -83,11 +83,17 @@ def _load(page, name: str, text: str | bytes) -> str:
 def _ready(name: str) -> str:
     until = time.monotonic() + 40
     while time.monotonic() < until:
-        row = db.connect().execute("SELECT id, status FROM documents WHERE filename=?", (name,)).fetchone()
-        if row and row["status"] == "ready":
+        row = db.connect().execute("SELECT id, status, claimed_by FROM documents WHERE filename=?", (name,)).fetchone()
+        if row and row["status"] == "ready" and row["claimed_by"] is None:  # the reading line has let go of it: its last steps come after "ready"
             return row["id"]
         time.sleep(0.05)
     raise AssertionError(f"{name} was not read: {row and row['status']}")
+
+
+def _being_read(conn, *papers: str) -> None:
+    """Not read yet, and in another line's hands: the app's own line would take a paper that is only marked and read it to the end."""
+    for x in papers:
+        conn.execute("UPDATE documents SET status='processing', claimed_by='another line', claimed_at='2099-01-01T00:00:00Z' WHERE id=?", (x,))
 
 
 def _paper(name: str, text: str) -> str:
@@ -143,7 +149,7 @@ def test_every_warning_reaches_the_page_and_outlives_a_restart(ai, second):  # n
         row = _row(page)
         assert row["subject"] == "REQUEST FOR PUMP DATA SHEETS" and len(json.loads(_facts(KEY))["answers"]) >= 9  # L9
         with db.connect() as conn:
-            conn.execute("UPDATE documents SET status='processing' WHERE id IN (?,?)", (twelve, late))
+            _being_read(conn, twelve, late)
             conn.execute("INSERT INTO document_classification(document_id, document_role, suggested_by) VALUES (?, 'CONTRACT_DOCUMENT', 'rule')"
                          " ON CONFLICT(document_id) DO UPDATE SET document_role='CONTRACT_DOCUMENT'", (late,))  # fmt: skip
         source = [_source(doc=contract)]
@@ -195,7 +201,7 @@ def test_a_later_file_or_letter_marks_a_written_text_after_a_restart_and_a_perso
         assert refused.status_code == 409 and "Something new" in refused.text  # L10
         assert page.post(f"/api/letters/{KEY}/draft/approve", json={**tick, "points_key": now["points_key"]}).json()["text"]["approved_at"]
         with db.connect() as conn:
-            conn.execute("UPDATE documents SET status='processing' WHERE id=?", (other,))
+            _being_read(conn, other)
         ai[0].clear()
         _write(page, remark="Shorter.")
         assert "A person's words" in ai[0][0][1]  # L7
