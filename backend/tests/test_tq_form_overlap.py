@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import fitz
 import pytest
 
@@ -79,18 +81,23 @@ def test_slanted_text_and_words_on_a_line_are_not_named(tmp_path):
     assert _view(tmp_path, doc.tobytes())["overlap"] == []
 
 
-@pytest.mark.parametrize(("why", "kept"), [(R.PDF_BUSY, False), (R.PDF_NOT_SAFE, True)])
-def test_a_failed_measure_never_takes_the_pages_away_and_a_busy_computer_measures_again(tmp_path, monkeypatch, why, kept):
+@pytest.mark.parametrize("why", [R.FormError(R.PDF_BUSY), OSError("gone"), sqlite3.OperationalError("database is locked")])
+def test_a_failed_measure_never_takes_the_pages_away_and_the_next_look_measures_again(tmp_path, monkeypatch, why):
     data = _pdf([*_lines(), (62, 203, "Label Company")])
 
-    def fails(*_data):
-        raise R.FormError(why)
+    def fails(_document):
+        raise why
 
     with monkeypatch.context() as m:
-        m.setattr(R, "_overlap", fails)
-        shown = _view(tmp_path, data)
+        m.setattr(R, "_stored_bytes", fails)
+        shown = _view(tmp_path, data, document_id="d1")
     assert len(shown["pages"]) == 1 and "overlap" not in shown and shown["note"] is None
-    assert ("overlap" not in _view(tmp_path, data)) is kept
+    assert _view(tmp_path, data)["overlap"] == [1]
+
+
+def test_an_own_form_that_cannot_be_read_takes_nothing_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "_stored_bytes", lambda _document: b"%PDF-1.7 nothing")
+    assert _view(tmp_path, _pdf([*_lines(), (62, 203, "Label Company")]), document_id="d1")["overlap"] == [1]
 
 
 def test_the_sentence_names_every_page_and_joins_the_other_note():

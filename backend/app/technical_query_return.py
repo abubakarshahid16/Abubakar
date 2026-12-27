@@ -1691,11 +1691,10 @@ def _view(result: dict[str, Any]) -> dict[str, Any]:
         try:
             own = _stored_bytes(result["document_id"]) if path.suffix == ".pdf" and result.get("document_id") else None
             shown["overlap"] = _overlap(pdf, own or b"")
-        except (FormError, OSError) as exc:  # it only adds a sentence: the pages are shown all the same
+        except Exception as exc:  # noqa: BLE001 - it only adds a sentence: the pages are shown all the same
             log.info("technical query: words over words not measured (%s)", type(exc).__name__)
-            if str(exc) == PDF_BUSY:
-                return shown  # not kept: the next look measures again
-        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown.get("overlap") or []), shown["note"]) if x) or None
+            return shown  # not kept: the next look measures again
+        shown["note"] = " ".join(x for x in (tq_form_overlap.words(shown["overlap"]), shown["note"]) if x) or None
     else:
         shown["html"] = _word_text_html(data)
         shown["note"] = "This computer cannot draw the Word pages, so only the words are shown. Download the file to see the layout."

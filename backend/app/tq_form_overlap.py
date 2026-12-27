@@ -75,12 +75,18 @@ def _pairs(letters: list[Letter]) -> list[tuple[int, int]]:
 
 
 @pdf_guard.guarded
-def pages(filled, own, most_pages: int) -> list[int]:
-    """The pages (from 1) of the filled form on which letters lie over others. `own`: the contractor's PDF as it came, or None."""
+def known(own, most_pages: int) -> set[Pair]:
+    """The letters that lie over each other in the contractor's PDF as it came."""
     theirs: set[Pair] = set()
-    for n in range(min(own.page_count, most_pages) if own is not None else 0):
+    for n in range(min(own.page_count, most_pages)):
         letters = _letters(own[n])
         theirs |= {_pair(letters[i], letters[j]) for i, j in _pairs(letters)}
+    return theirs
+
+
+@pdf_guard.guarded
+def pages(filled, theirs: set[Pair], most_pages: int) -> list[int]:
+    """The pages (from 1) of the filled form on which letters lie over others, those of the contractor's own form (`known`) left out."""
     found = []
     for n in range(min(filled.page_count, most_pages)):
         letters = _letters(filled[n])

@@ -5,13 +5,13 @@ settings, database or secrets: only `technical_query_return` and `tq_word_copy`,
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 
 
 def _limit() -> None:
-    import contextlib
     import resource
 
     memory = int(os.environ.get("TQ_PDF_WORKER_MEMORY", "0") or 0)
@@ -44,12 +44,12 @@ def main() -> int:
             from app import pdf_guard, tq_form_overlap
 
             first = int(job["own"])  # the contractor's own PDF stands before the filled one; 0: none
+            theirs = None
+            if first:
+                with contextlib.suppress(Exception), pdf_guard.open_pdf(stream=data[:first], filetype="pdf") as own:
+                    theirs = tq_form_overlap.known(own, R.MAX_VIEW_PAGES)  # one that cannot be read takes nothing off
             with pdf_guard.open_pdf(stream=data[first:], filetype="pdf") as filled:
-                if first:
-                    with pdf_guard.open_pdf(stream=data[:first], filetype="pdf") as own:
-                        found = tq_form_overlap.pages(filled, own, R.MAX_VIEW_PAGES)
-                else:
-                    found = tq_form_overlap.pages(filled, None, R.MAX_VIEW_PAGES)
+                found = tq_form_overlap.pages(filled, theirs or set(), R.MAX_VIEW_PAGES)
             reply = {"ok": True, "overlap": found}
         elif job.get("op") == "word":
             from app import tq_word_copy
