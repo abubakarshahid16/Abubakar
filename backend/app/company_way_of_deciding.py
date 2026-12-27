@@ -35,6 +35,8 @@ log = logging.getLogger(__name__)
 FILE_NAME = "company_decisions.json"
 #: Examples given with one query, and the longest text of one part of an example.
 MOST, PART_CHARS = 5, 2500
+#: Corrected replies among them: COMPANY's own earlier decisions keep most places.
+CORRECTED = 2
 
 WAY = """HOW COMPANY DECIDES (its way in the answers it approved; a clear clause of the contract comes first, always, and so does safety):
 - Cost and time are refused, in one sentence where the ground covers both, when an opened page shows one of these grounds and none shows that a clause's condition for a change is met. The evaluation gives the ground: the work is part of the contractor's own design duty or scope; the stricter requirement was already in the contract; or a written bid answer settled it. Refusing without a ground on a page is not COMPANY's way, and neither is leaving it open because a doubt remains: the doubt is the engineer's note.
@@ -127,7 +129,8 @@ def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = froze
     if own is not None and not numbers_in(own):  # nobody can say which answer is its own
         return []
     away = mine.union(*(apart.get(n, ()) for n in mine))
-    usable = {n: d for n, d in held.items() if n not in away}
+    # a corrected reply that speaks of this very query or letter could carry its answer
+    usable = {n: d for n, d in held.items() if n not in away and (n in file[0] or not _speaks_of(f"{d['asks']}\n{d['evaluation']}", away))}
     words = {n: Counter(key_terms(d["asks"])) for n, d in usable.items()}
     rare = Counter(w for ws in words.values() for w in ws)
     asked = set(key_terms(question))
@@ -136,7 +139,7 @@ def nearest(question: str, own: str | None, *, leave_out: frozenset[str] = froze
     out: list[tuple[str, dict[str, str]]] = []
     for n in best:
         behind = frozenset(usable[n].get("rests") or ())
-        if len(out) < most and (n in file[0] or (may is not None and behind and may(behind) == behind)):
+        if len(out) < most and (n in file[0] or (may is not None and sum("rests" in d for _n, d in out) < CORRECTED and behind and may(behind) == behind)):
             one = {k: _clean(usable[n][k]) for k in ("asks", "evaluation", "resolution")}
             out.append((n, one if n in file[0] else {**one, "rests": ""}))
     return out
@@ -158,6 +161,10 @@ def _letter_in(name: str, text: str) -> bool:
     """The letter's number stands in the text, with more or fewer zeros ("L-0014" is "L-14", never "L-141")."""
     parts = [f"0*{int(p)}" if p.isdigit() else re.escape(p) for p in name.split("-")]
     return bool(re.search(rf"(?<![\w-]){'-'.join(parts)}(?!\d|-\d)", text, re.IGNORECASE))
+
+
+def _speaks_of(text: str, names: frozenset[str]) -> bool:
+    return bool(numbers_in(text) & names) or any(_letter_in(n, text) for n in names if not numbers_in(n))
 
 
 def named_in(text: str, given: frozenset[str], known: str) -> str | None:

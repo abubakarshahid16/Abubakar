@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from app import access, claude_session, db
 from app import company_lessons as L
 from app import company_way_of_deciding as W
+from app import letters
 from app import technical_query_remark as remarks
 from app.config import settings
 from app.main import app
@@ -145,7 +147,7 @@ def test_the_app_does_not_learn_from_itself_or_from_a_typing_correction():
     assert got["lessons"] == [] and got["unchanged"] == 2
 
 
-@pytest.mark.parametrize(("was", "now"), [("5 mm", "6 mm"), ("is accepted", "is not accepted"), ("COMPANY shall", "CONTRACTOR shall"), ("before the test", "after the test"), ("acceptable", "unacceptable"), ("minimum", "maximum")])
+@pytest.mark.parametrize(("was", "now"), [("5 mm", "6 mm"), ("is accepted", "is not accepted"), ("COMPANY shall", "CONTRACTOR shall"), ("before the test", "after the test"), ("acceptable", "unacceptable"), ("minimum", "maximum"), ("should be", "shouldn't be"), ("sulphide", "sulphite"), ("-29 C", "29 C"), ("≤ 5 mm", "≥ 5 mm")])
 def test_one_word_can_be_another_decision(was, now):
     text = "For this one pump and for the other pump that stands beside it in the same shed near the long road, {}, as the invented seal paper of the vendor says in its own table of the seals."
     assert L._differs(text.format(was), text.format(now)) and not L._differs(text.format(was), text.format(was).replace("vendor", "vendors").replace("the seals", "seals"))
@@ -209,6 +211,38 @@ def test_one_number_gives_one_example_and_the_page_says_which():
     assert L.shown(ALL())["kept_out"] == 2
     (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": [{"number": "CFC-501", "asks": ASKS, "evaluation": "The invented earlier one."}]}))
     assert "The invented earlier one." in given()[0] and {x["idle"] for x in L.shown(ALL())["lessons"]} == {L.IN_FILE}
+
+
+def test_a_reply_that_names_a_test_question_or_the_writers_own_teaches_nothing_there(monkeypatch):
+    query(drafts=((OURS, "claude"), (f"{THEIRS} As decided under CFC-0077.", None)))
+    query("502", qid="q502", drafts=((OURS, "claude"), (f"{THEIRS} See also CFC No. 503.", None)))
+    query("504", qid="q504", drafts=((OURS, "claude"), (f"{THEIRS} See XYZ-AB-PKG9-L-0008.", None)))
+    with db.connect() as conn:
+        conn.executescript(letters._SCHEMA)
+        conn.execute("INSERT INTO letter_files(document_id,letter,facts,reader,read_at) VALUES ('note','XYZ-AB-PKG9-L-8-31','{}',1,'x')")
+    (found,) = L.shown(ALL())["lessons"]
+    says(monkeypatch)
+    L.change(L.QUERY, "q502", 2, "use", ALL())
+    while L._running:
+        time.sleep(0.01)
+    assert found["name"] == "CFC-502" and given()[1] == {"CFC-502"} and given(own="CFC-503")[1] == frozenset()
+
+
+def test_a_clause_number_that_is_not_there_is_for_a_person(monkeypatch):
+    query()
+    monkeypatch.setattr(claude_session, "run", lambda *a, **k: claude_session.Answer(text=json.dumps({"carried": "yes", "why": "x", "clauses": [{"document_id": "spec", "page": 1, "clause": "99.9", "quote": QUOTE}]}), ended=claude_session.FINISHED, model="claude-x"))
+    assert press()["state"] == L.TO_CHECK and given()[1] == frozenset()
+
+
+def test_the_earlier_decisions_keep_most_places():
+    (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": [{"number": f"CFC-{n}", "asks": ASKS + " with other invented words", "evaluation": "x"} for n in range(10, 15)]}))
+    with db.connect() as conn:
+        for n in ("501", "502", "503"):
+            query(n, qid=f"q{n}")
+            L._keep(conn, (L.QUERY, f"q{n}", 2), L.IN_USE, None)
+            conn.commit()
+    got = given()[1]
+    assert len(got) == W.MOST and len(got & {"CFC-501", "CFC-502", "CFC-503"}) == W.CORRECTED
 
 
 @pytest.mark.parametrize("exam", [{"number": "77"}, {"number": "90501"}, {"subject": "Invented seal TEST EXAM"}])
@@ -276,7 +310,7 @@ def test_the_writer_of_a_query_gets_it_through_its_send_gate_and_it_proves_nothi
 
 
 def _letter(name, n, text, *, by_person=0, remark=None, approved=None, kind="reply", rests=("spec",)):
-    from app import letter_reply, letters
+    from app import letter_reply
 
     with db.connect() as conn:
         letters.ensure(conn) if hasattr(letters, "ensure") else None

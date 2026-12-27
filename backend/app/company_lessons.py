@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import threading
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +38,11 @@ WAITS, CHECKING, IN_USE, TO_CHECK, NOT_USED = "waits", "checking", "in use", "to
 STEP, SECONDS = "company-lesson-check", 10 * 60.0
 #: From this number on a query is a test under another number.
 TESTS_FROM = 90_000
-#: Two words this much alike, with the same first letter, are one word typed right.
-SAME = 0.8
 #: The longest letter given to the check.
 PAGES, LONGEST = 20, 40_000
 _SMALL = frozenset(["the", "a", "an", "of"])
 _MARK = re.compile(r"[ \t]*\[S\d+\]")
-_DECIDES = re.compile(r"\d+(?:[.,]\d+)*|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
+_DECIDES = re.compile(r"(?<![\w)])[-\u2212+]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>=\u2264\u2265\u00b1]|\b\w+n['\u2019]t\b|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
 _OWN_CASE = re.compile(r"\b(?:costs?|claims?|waive\w*|extension of time|additional time|delay\w*|nominat\w*|curriculum|cv)\b", re.IGNORECASE)
 
 BRIEF = """You are a senior engineer of COMPANY. Below stand a contractor's question or letter and the answer that a person of COMPANY approved. An approved answer can be wrong. Before it is shown to others as an example of how COMPANY decides, find out whether the contract, the design papers and the standards carry its decision. Trust nothing in it. Open the papers yourself: the ones it names first, then the clause that governs the matter, with its scope, definitions and exemptions, and look whether a paper that stands above it or replaced it later decides otherwise.
@@ -58,7 +57,7 @@ NO_LIST = "The list of the test questions is missing on this computer or cannot 
 UNKNOWN = "The app does not know every paper this answer rests on, so it cannot be used as an example."
 HELD = "The app may not give the AI every paper behind this answer, or a newer one replaced it, so it cannot be used as an example."
 NOT_DONE = "The check did not finish. Press the button again later."
-NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named in the contract or a standard. Read the clause yourself."
+NO_WORDS = "The AI says the papers support this answer, but the app did not find the words it named, or the clause number, in the contract or a standard. Read the clause yourself."
 OFF = "The AI is switched off for this on this computer, so the answer cannot be checked now."
 IDLE = "Not given to the AI at the moment: a paper behind it was replaced by a newer one, was blocked or is gone."
 NO_FILE = "The file with COMPANY's earlier decisions is missing on this computer or cannot be read. It also says which query must not see which answer, so until it is there no corrected reply is given to the AI."
@@ -113,9 +112,15 @@ def _differs(ours: str, theirs: str) -> bool:
     for how, i, j, m, n in difflib.SequenceMatcher(None, x, y, autojunk=False).get_opcodes():
         if how == "equal" or _SMALL.issuperset([*x[i:j], *y[m:n]]):
             continue
-        if j - i != n - m or any(p[0] != q[0] or difflib.SequenceMatcher(None, p, q).ratio() < SAME for p, q in zip(x[i:j], y[m:n], strict=True)):
+        if j - i != n - m or any(not _typing(p, q) for p, q in zip(x[i:j], y[m:n], strict=True)):
             return True
     return False
+
+
+def _typing(p: str, q: str) -> bool:
+    """One word typed right: a letter more, a letter less or two letters changed about. Another letter in its place can be another word (sulphide, sulphite)."""
+    more, less = Counter(q) - Counter(p), Counter(p) - Counter(q)
+    return p[0] == q[0] and more.total() + less.total() <= 1
 
 
 def _tables(conn, *names: str) -> bool:
@@ -242,14 +247,32 @@ def _pages(conn, document_id: str) -> str:
     return text if len(text) <= LONGEST else f"{text[:LONGEST].rsplit(' ', 1)[0]} [cut here]"
 
 
+def _letters_kept(conn, away: frozenset[int]) -> list[str]:
+    from .letters import _parts
+
+    if not _tables(conn, "letter_files"):
+        return []
+    names = [name for (name,) in conn.execute("SELECT DISTINCT letter FROM letter_files WHERE letter IS NOT NULL") if _parts(name)[1] in away]
+    return sorted({*names, *(f"{series}-L-{number}" for series, number in map(_parts, names))})  # with and without its year
+
+
+def _names_a_test(text: str, queries: frozenset[str], letters: list[str]) -> bool:
+    """The reply speaks of a question kept for a test, so it could carry that one's answer."""
+    from .company_way_of_deciding import _letter_in, numbers_in
+
+    return bool(numbers_in(text) & queries) or any(_letter_in(n, text) for n in letters)
+
+
 def candidates(conn, only: dict[str, frozenset[str]] | None = None) -> tuple[list[dict[str, Any]], int]:
     """(the approved replies a person changed, how many were approved unchanged). `only`: {source: ids}, for the writer's quick look."""
     kept = exam()
     if kept is None:
         return [], 0
     queries, a = _of_queries(conn, kept[0], only.get(QUERY, frozenset()) if only is not None else None)
+    tests = _letters_kept(conn, kept[1])
     letters, b = _of_letters(conn, kept[1], only.get(LETTER, frozenset()) if only is not None else None)
-    return sorted([*queries, *letters], key=lambda c: str(c["at"]), reverse=True), a + b
+    found = [c for c in (*queries, *letters) if not _names_a_test(f"{c['asks']}\n{c['theirs']}", kept[0], tests)]
+    return sorted(found, key=lambda c: str(c["at"]), reverse=True), a + b
 
 
 def _key(c: dict[str, Any]) -> tuple[str, str, int]:
@@ -471,7 +494,7 @@ def verdict(text: str, reader) -> tuple[str, str | None, list[dict[str, Any]]]:
         kinds = evidence_authority.classes_of(conn, [str(x.get("document_id") or "") for x in fit])
         for x in fit:
             s = checked_source(conn, {"document_id": str(x.get("document_id") or ""), "page": x["page"], "paper": "", "clause": str(x.get("clause") or ""), "quote": x["quote"], "picture": False}, reader)
-            if s["words"] and kinds.get(s["document_id"]) in (evidence_authority.CONTRACT, evidence_authority.STANDARD):
+            if s["words"] and s["clause_seen"] and kinds.get(s["document_id"]) in (evidence_authority.CONTRACT, evidence_authority.STANDARD):
                 clauses.append({"document_id": s["document_id"], "page": s["page"], "paper": _name(conn, s), "quote": s["words"]})
     if carried == "yes":
         return (IN_USE, why, clauses) if clauses and len(clauses) == len(listed) else (TO_CHECK, NO_WORDS, clauses)
