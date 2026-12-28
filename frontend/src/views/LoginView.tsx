@@ -15,7 +15,7 @@
  * Data flow is by props; this component calls no api.* function itself.
  */
 import { APP_LINE, APP_NAME } from "../brand";
-import { useId, useState, type CSSProperties, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 
 import { SIGN_IN_ENDED_LINE, clearSignInEnded, useSignInEndedOnStart } from "../components/review/workspace/startFailures";
 import type { SessionExpired } from "../hooks/useSessionExpiry";
@@ -24,6 +24,7 @@ import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 import "../components/kit/kitInsight.css"; // the band's colours
 import { Film } from "../components/kit/Film";
+import { ProjectName } from "../components/kit/ProjectName";
 import { PROJECT_FILM, SIGN_IN_PICTURE } from "../api/projectView";
 import { useProjectName } from "../hooks/useProjectName";
 import "./login.css";
@@ -125,25 +126,19 @@ export function LoginView({
 
   return (
     /* THE FIRST SCREEN A MANAGER SEES (owner, 28 Dec 2026: the film over the whole page, no white half, the project's name not alone at the
-       foot). The app's name with the project's name beside it, and the form on a frosted card. Nobody has signed in yet, so no client
+       foot). The app's name, the project's name in its steel letters, and the form on a frosted card. Nobody has signed in yet, so no client
        name and no figure stands here; of the project only its name (owner, 27 Dec 2026), where this computer holds one. */
     <main className="sign-in" data-photo={photo || undefined}>
-      {/* a still picture of the project where this computer holds one: no names or figures in it. It lies behind everything and comes in
-          when it is loaded, so nothing moves; without it the page stands on the band's dark colours */}
-      <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
-      {photo ? <Film src={PROJECT_FILM} className="sign-in__photo" /> : null}
       <div className="sign-in__words">
-        <div className="sign-in__names">
-          <h1>{APP_NAME}</h1>
-          {project ? <p className="sign-in__project" style={{ "--letters": Math.max(project.length, 10) } as CSSProperties}>{project}</p> : null}
-        </div>
+        <h1>{APP_NAME}</h1>
         <p className="sign-in__line">{APP_LINE}</p>
+        {project ? <p className="sign-in__project"><ProjectName name={project} /></p> : null}
         <p className="sign-in__what">Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
       </div>
       <div className="sign-in__side">
         <div className="sign-in__card">
           <header className="mb-6">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <h2>{resetOpen ? "Set or reset password" : "Sign in"}</h2>
               <ConnectionLine connected={connected} />
             </div>
@@ -298,6 +293,10 @@ export function LoginView({
           </div>
         </div>
       </div>
+      {/* a still picture of the project where this computer holds one: no names or figures in it. It lies behind everything and comes in
+          when it is loaded, so nothing moves; without it the page stands on the band's dark colours. Last, because the film's button stands at the foot */}
+      <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
+      {photo ? <Film src={PROJECT_FILM} className="sign-in__photo" /> : null}
     </main>
   );
 }
