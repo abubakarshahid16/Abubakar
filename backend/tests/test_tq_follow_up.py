@@ -393,6 +393,20 @@ def test_an_approved_reply_whose_paper_was_replaced_waits_for_a_person(monkeypat
     assert H.why({**_row("superseded", [event]), "drafts": [{"id": "d2", "citations_json": '[{"evidence_id": "e1"}]'}]}) is not None
     put = {"event": H.HELD_EVENT, "detail": "draft=d1; look at the size"}
     assert H.why(_row("superseded", [put])) == "look at the size"  # a person's own words first
+    H.put(None, _row("superseded", [put]), None, "u1")  # E11: what was shown is settled, and the replaced paper then asks by itself
+    assert "replaced by a newer one" in H.why(_row("superseded", [put, kept[-1]]))
+    H.put(None, _row("superseded", [put, kept[-1]]), None, "u1")
+    assert H.why(_row("superseded", [put, *kept[1:]])) is None
+
+
+@pytest.mark.parametrize(("first", "second", "one"), [
+    ('"Person, Ann" <ann@vendor.example>', "Ann Person <Ann@Vendor.example>", True), ("ann@vendor.example", "A. Person <ann@vendor.example>", True),
+    ("Ann Person <ann@vendor.example>", "Ann Person <ann@other.example>", False), ("Ann Person", "Bob Person", False),
+])  # fmt: skip
+def test_the_address_and_not_the_name_beside_it_says_who_corrects_a_query(store, first, second, one):  # noqa: F811  (E10)
+    ids = [tq.import_message({"provider": "gmail", "mailbox_id": "box", "provider_message_id": n, "provider_thread_id": "t9", "from_address": sender,
+                              "subject": "Invented line flange", "body": f"{n}: which rating?"}, *VISIBLE)[0]["id"] for n, sender in (("a", first), ("b", second))]  # fmt: skip
+    assert (ids[0] == ids[1]) is one
 
 
 IDLE = ["Thank you, noted.", "Well received, thank you.\n\nBest regards,\nA Person\n\nThis e-mail is confidential and intended only for the addressee.\nPlease notify the sender and delete it.",
