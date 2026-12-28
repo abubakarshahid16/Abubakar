@@ -138,6 +138,52 @@ function Notes({ notes }: { notes: LetterPiece[][] }) {
   );
 }
 
+/** What the server's notes on a decision name, in its own words (`technical_query_second_reader`): each part stands on its own line. */
+const PARTS = /\s+(?=(?:The letter|Better|Why|Used|Asks more|Ground given|Before|Now|Answer|In the second letter): )/;
+const SETTLE_FIRST = /^\W*decide\s+(?:this\s+)?first(?:, before the letter is approved)?\s*:\s*/i;
+/** What a note says at its end that the engineer must not have to open anything for: it stays beside the question. */
+const WEIGHT = /\s*(?:It is a matter of safety\.|It asks less of the contractor\.|Its words are nearer to an easier reading than to the answer before: see that it asks no less\.|It is about cost or time\.|A figure, a yes or no, or a direction in it is not the same as before\.|THIS WAS NOT FOUND IN THE LETTER(?:: .*?\.(?=\s|$)| in these words\.))/g;
+const capital = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
+export type ToDecide = { question: string | null; points: { what: string; parts: string[]; flag: boolean }[] };
+/** The points to settle, one entry per question: a reply can have twenty, and several of them speak of the same question (live check, 28 Dec 2026). */
+export function toDecide(notes: LetterPiece[][]): ToDecide[] {
+  const out: ToDecide[] = [];
+  for (const note of notes) {
+    const text = note.map((p) => p.t.trim()).join(" ").replace(SETTLE_FIRST, "");
+    const flag = note.some((p) => p.flag);
+    const at = text.indexOf(" Question: ");
+    if (at < 0) {
+      out.push({ question: null, points: [{ what: capital(text), parts: [], flag }] });
+      continue;
+    }
+    const [asked, ...parts] = text.slice(at + " Question: ".length).split(PARTS);
+    const question = capital(asked.trim().replace(/\?\.$/, "?"));
+    const weight = parts.flatMap((part) => part.match(WEIGHT) ?? []).map((w) => w.trim());
+    const point = { what: [capital(text.slice(0, at)), ...new Set(weight)].join(" "), parts: parts.map((part) => part.replace(WEIGHT, "").trim()), flag };
+    const same = out.find((d) => d.question === question);
+    if (same) same.points.push(point);
+    else out.push({ question, points: [point] });
+  }
+  return out;
+}
+
+/** The question and what is open on it in plain sight; the two readings with their reasons are one press away. */
+function Decide({ notes }: { notes: LetterPiece[][] }) {
+  return (
+    <ol className="mt-2 max-w-prose list-decimal space-y-2 pl-6">{toDecide(notes).map((d, i) => (
+      <li key={i}>
+        {d.question && <span className="block font-semibold"><Inline text={d.question} /></span>}
+        {d.points.map((p, j) => <span key={j} className="block"><Inline text={p.what} />{p.flag ? " (to be checked)" : ""}</span>)}
+        {d.points.some((p) => p.parts.length > 0) && (
+          <details data-testid="decide-readings" className="mt-1 text-sm">
+            <summary className="cursor-pointer">Show the answers to compare</summary>
+            {d.points.flatMap((p, j) => p.parts.map((part, k) => <p key={`${j}-${k}`} className={k ? "mt-1" : "mt-2"}><Inline text={part} /></p>))}
+          </details>
+        )}
+      </li>))}</ol>
+  );
+}
+
 /** The letter and, beside it on a wide screen (under it on a narrow one), its evidence panel. */
 export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   const [active, setActive] = useState<number | null>(null);
@@ -158,7 +204,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
           cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
           person who approves), and the marks with their evidence one click away */}
-      {first.decide.length > 0 && <div id={PLACES.decide} data-testid="decide-first" className="mt-3 scroll-mt-4"><Notice tone="warn" title="Decide this before you approve"><Notes notes={first.decide} /></Notice>{first.twice && <p data-testid="written-twice" className="mt-2 text-sm text-slateish-300">{WRITTEN_TWICE}</p>}</div>}
+      {first.decide.length > 0 && <div id={PLACES.decide} data-testid="decide-first" className="mt-3 scroll-mt-4"><Notice tone="warn" title="Decide this before you approve"><Decide notes={first.decide} /></Notice>{first.twice && <p data-testid="written-twice" className="mt-2 text-sm text-slateish-300">{WRITTEN_TWICE}</p>}</div>}
       <div className={`mt-4 grid gap-6${checking ? " lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
         <div className="min-w-0">
           <Letter letter={letter} active={active} onPick={pick} checking={checking} />
