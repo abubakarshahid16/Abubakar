@@ -41,10 +41,10 @@ const readStamp = (folder) => { try { return JSON.parse(fs.readFileSync(path.joi
 
 /** Makes the pages beside the ones in use and puts them in place only when they are complete. False: they could not be made; nothing has changed. */
 export function make(root, want, build = viteBuild) {
-  const next = path.join(root, "next"), now = path.join(root, "now"), before = path.join(root, "before");
+  const next = path.join(root, `next-${process.pid}`), now = path.join(root, "now"), before = path.join(root, "before");
   fs.rmSync(next, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
-  if (!build(next) || !fs.existsSync(path.join(next, "index.html"))) return false;
+  if (!build(next) || !fs.existsSync(path.join(next, "index.html"))) { fs.rmSync(next, { recursive: true, force: true }); return false; }
   for (const file of fs.readdirSync(next, { recursive: true })) {
     const whole = path.join(next, file);
     if (!SQUEEZED.test(file) || !fs.statSync(whole).isFile()) continue;
@@ -110,8 +110,9 @@ function squeezeAnswer(req, answer) {
 
 function passOn(req, res, target) {
   const without = (headers) => Object.fromEntries(Object.entries(headers).filter(([k]) => !CONNECTION_ONLY.includes(k)));
+  const sent = { ...without(req.headers), host: target.host, ...(req.headers["transfer-encoding"] ? { "transfer-encoding": "chunked" } : {}) }; // a body of unknown length says so
   // a new connection each time: a kept one can be closed by the app at the very moment it is used again
-  const asked = http.request({ host: target.hostname, port: target.port, method: req.method, path: req.url, headers: { ...without(req.headers), host: target.host }, agent: false }, (answer) => {
+  const asked = http.request({ host: target.hostname, port: target.port, method: req.method, path: req.url, headers: sent, agent: false }, (answer) => {
     const headers = without(answer.headers), small = squeezeAnswer(req, answer);
     if (/^application\/json\b/.test(headers["content-type"] ?? "")) headers.vary = headers.vary ? `${headers.vary}, Accept-Encoding` : "Accept-Encoding";
     if (small) {
@@ -176,7 +177,9 @@ const listening = (port) => new Promise((done) => { const s = net.connect(port, 
 
 async function main(args) {
   const say = (line) => console.log(`${new Date().toISOString()} ${line}`);
-  const port = Number(args[args.indexOf("--port") + 1 || args.length] ?? 5173), onlyMake = args.includes("--make");
+  const at = args.indexOf("--port"), port = at < 0 ? 5173 : Number(args[at + 1]), onlyMake = args.includes("--make");
+  const strange = args.filter((a, i) => a !== "--make" && !(at >= 0 && (i === at || i === at + 1)));
+  if (strange.length) { console.error("Only --port <number> and --make are known here."); return 1; }
   const root = path.join(HERE, ".served");
   if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error("--port wants a number"); return 1; }
   if (!onlyMake && (await listening(port))) { console.error(`Port ${port} is taken. Nothing was changed.`); return 1; }

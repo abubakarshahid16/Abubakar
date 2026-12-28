@@ -92,6 +92,7 @@ test("pages that could not be made change nothing", async () => {
   expect(make(root, { commit: "cccccccccccc" }, () => false)).toBe(false);
   expect(make(root, { commit: "cccccccccccc" }, (folder) => { fs.mkdirSync(folder); return true; })).toBe(false);
   expect((await ask(port, "/app-version")).body.toString()).toBe("aaaaaaaaaaaa");
+  expect(fs.readdirSync(root)).toEqual(["now"]);
 });
 
 test("a question goes to the app as it came, and its answer comes back smaller but the same", async () => {
@@ -105,6 +106,8 @@ test("a question goes to the app as it came, and its answer comes back smaller b
   expect(seen[0]).toMatchObject({ url: "/api/things?a=1&b=%20", headers: { authorization: "Bearer t", cookie: "c=1", host: `127.0.0.1:${app}` } });
   await ask(port, "/api/up", { method: "PUT", body: "x".repeat(300_000), headers: { "Content-Length": 300_000 } });
   expect([seen[1].method, seen[1].body.length]).toEqual(["PUT", 300_000]);
+  await ask(port, "/api/gone", { method: "DELETE", body: "unknown length", headers: { "Transfer-Encoding": "chunked" } });
+  expect([seen[2].method, seen[2].body]).toEqual(["DELETE", "unknown length"]);
 });
 
 test("a stream, a download, a part of a film, a refusal and a sign-in are passed on untouched", async () => {
