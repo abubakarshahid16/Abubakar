@@ -121,6 +121,7 @@ def enqueue(
             caller["follow_up"] = True
         if rulings_viewer:  # earlier rulings looked up only among the queries this person may see too (`technical_queries.rulings_as`)
             caller["rulings_viewer"] = {"user_id": rulings_viewer.get("user_id"), "is_admin": bool(rulings_viewer.get("is_admin"))}
+            caller["within"] = caller["allowed"]  # a reply that follows this preparation reads no more than it did (`technical_query_app_draft._scope`)
         conn.execute(
             f"INSERT INTO {TABLE}(id,query_id,state,label,caller_json,created_at,updated_at,question_rules) "
             "VALUES (?,?,'queued','queued',?,?,?,?)",
@@ -264,26 +265,34 @@ def _attachments_reading(query_id: str) -> bool:
 def papers_read_later() -> list[str]:
     """The queries prepared again because a paper of theirs was read, or linked, after their last preparation began (audit of 28 Dec 2026: a
     restart in the middle of an import, or a reading longer than READING_WAIT, left the reply without the form). Only a preparation that keeps what
-    was read then (`read`) is looked at, so no older query is prepared again; over a person's work nothing is written (`technical_query_follow_up`)."""
+    was read then (`read`) is looked at, so no older query is prepared again. Where a person has worked on it nothing is started: the page says it."""
     from . import access, technical_query_follow_up
 
     again = []
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT j.query_id, j.caller_json FROM {TABLE} j WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
+            f"SELECT j.id, j.query_id, j.caller_json, q.status, EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id) AS replied FROM {TABLE} j "
+            "JOIN technical_queries q ON q.id=j.query_id WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
             f"AND NOT EXISTS (SELECT 1 FROM {TABLE} n WHERE n.query_id=j.query_id AND (n.created_at>j.created_at OR (n.created_at=j.created_at AND n.rowid>j.rowid)))"
         ).fetchall()
         for row in rows:
             caller = json.loads(row["caller_json"])
-            if technical_query_follow_up.papers_read(conn, row["query_id"]) - set(caller["read"]) and not _attachments_reading(row["query_id"]):
-                again.append((row["query_id"], caller))
-    for query_id, caller in again:
-        scope = access.scope_for_user(caller["user_id"])
+            read = technical_query_follow_up.papers_read(conn, row["query_id"])
+            if read - set(caller["read"]) and not _attachments_reading(row["query_id"]):
+                again.append((row, caller, read))
+    for row, caller, read in again:
+        query_id = row["query_id"]
         with connect() as conn:
-            technical_queries._event(conn, query_id, technical_query_follow_up.PAPER_EVENT, None, "a paper was read after the preparation had begun: prepared again")
-        enqueue(query_id, scope.readable_with_attachments, scope.user_id, scope.is_admin, scope.unrestricted, start_thread=False, follow_up=True,
-                automatic=bool(caller.get("auto")), no_local_draft=bool(caller.get("no_local_draft")), rulings_viewer=caller.get("rulings_viewer"))  # fmt: skip
-    return [query_id for query_id, _caller in again]
+            technical_queries._event(conn, query_id, technical_query_follow_up.PAPER_EVENT, None, "a paper was read after the preparation had begun")
+            conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=?", (json.dumps({**caller, "read": sorted(read)}), row["id"]))  # told once
+        if row["status"] not in PREPARABLE if not row["replied"] else not technical_query_follow_up.to_write(query_id):
+            continue
+        allowed, viewer = access.scope_for_user(caller["user_id"]).readable_with_attachments, caller.get("rulings_viewer")
+        if viewer:  # written for another person: only from what that person may read too, as the first time (`technical_query_redraft.caller_for`)
+            allowed = allowed & access.scope_for_user(viewer.get("user_id")).readable_with_attachments
+        enqueue(query_id, allowed, caller["user_id"], caller["is_admin"], caller["unrestricted"], start_thread=False, follow_up=True,
+                automatic=bool(caller.get("auto")), no_local_draft=bool(caller.get("no_local_draft")), rulings_viewer=viewer)  # fmt: skip
+    return [row["query_id"] for row, _caller, _read in again]
 
 
 def run_job(job_id: str, *, wait_for_review: bool = True) -> None:

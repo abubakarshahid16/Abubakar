@@ -5,6 +5,7 @@ the reading, the preparation, a server start, the page out."""
 from __future__ import annotations
 
 import base64
+import json
 import time
 
 import pymupdf
@@ -157,7 +158,7 @@ def _queries_of() -> list[str]:
         return [r[0] for r in conn.execute("SELECT id FROM technical_queries")]
 
 
-@pytest.mark.parametrize("status, model", [("awaiting_review", None), ("approved", "claude-invented")])
+@pytest.mark.parametrize("status, model", [("awaiting_review", None), ("approved", "claude-invented"), ("changes_requested", "claude-invented")])
 def test_a_persons_reply_or_an_approved_one_stays_and_says_that_a_paper_came_later(line, status, model):
     query = _take(_Client(f"{PRE}TQ-00901 Flange", "form.pdf", _pdf(["x"])))
     document = _document(query)
@@ -166,14 +167,31 @@ def test_a_persons_reply_or_an_approved_one_stays_and_says_that_a_paper_came_lat
     tq.add_draft(query, "The reply.", [], [], None, *VISIBLE, model=model, question="x")
     with connect() as conn:
         conn.execute("UPDATE technical_queries SET status=?", (status,))
-        if status == "approved":
-            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) SELECT 'd1',query_id,id,'approve','2026-12-01T09:00:00Z' FROM query_drafts")
+        if model:
+            conn.execute("INSERT INTO query_decisions(id,query_id,draft_id,decision,created_at) SELECT 'd1',query_id,id,?,'2026-12-01T09:00:00Z' FROM query_drafts",
+                         ("approve" if status == "approved" else "request_changes",))  # fmt: skip
     _read(document)
-    assert J.papers_read_later() == [query]
-    _run()
+    assert J.papers_read_later() == [query] and _next() is None  # nothing is started
     item = tq.get(query, *VISIBLE)
     assert item["status"] == status and len(item["drafts"]) == 1 and line == [query] and U.PAPER_BEFORE in _marks(query)
     assert J.papers_read_later() == []
+
+
+def test_a_reply_written_for_another_person_is_written_again_only_from_what_both_may_read(line, monkeypatch):
+    class Scope:
+        def __init__(self, user):
+            self.readable_with_attachments, self.user_id = frozenset({"both", "secret"} if user == "u1" else {"both"}), user
+
+    query = _take(_Client(f"{PRE}TQ-00901 Flange", "form.pdf", _pdf(["x"])))
+    monkeypatch.setattr("app.access.scope_for_user", Scope)
+    with connect() as conn:
+        caller = {"allowed": ["both"], "user_id": "u1", "is_admin": True, "unrestricted": False, "no_local_draft": True, "rulings_viewer": {"user_id": "u2", "is_admin": False}, "read": []}
+        conn.execute(f"UPDATE {J.TABLE} SET state='done', caller_json=?", (json.dumps(caller),))
+    _read(_document(query))
+    assert J.papers_read_later() == [query]
+    with connect() as conn:
+        again = json.loads(conn.execute(f"SELECT caller_json FROM {J.TABLE} WHERE state='queued'").fetchone()[0])
+    assert again["allowed"] == ["both"] == again["within"] and again["unrestricted"] is False and again["rulings_viewer"]["user_id"] == "u2" and again["no_local_draft"] is True
 
 
 def test_a_query_prepared_before_the_record_was_kept_is_not_touched(line):
@@ -214,3 +232,7 @@ def test_a_correction_to_an_email_with_several_forms_is_said_at_each_form(line):
     assert said() == {0}
     later("m9", "Correction for the second form: the tank is 80 m3, not 50 m3.")
     assert said() == {1} and "(2026-12-09)" in " ".join(_marks(forms[0]))
+    with connect() as conn:  # it brought a form of its own too, which got its own query: its words still count
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,created_at,split_at) SELECT 'a9',id,'f.pdf','application/pdf',1,'x','x' "
+                     "FROM query_messages WHERE provider_message_id='m9'")  # fmt: skip
+    assert said() == {1}

@@ -50,12 +50,11 @@ def _of_the_reply(item: dict[str, Any], draft: dict[str, Any] | None) -> list[st
 
 def package_mail(conn, query_id: str) -> str | None:
     """The day of the newest e-mail that says something and came, after the e-mail this form was split from, into that e-mail's own query (audit of
-    28 Dec 2026: a correction joined the closed package and no form said so). One whose files all have their own query is no word on this form."""
+    28 Dec 2026: a correction joined the closed package and no form said so). Its files may have their own query: its words may still be about this form."""
     rows = conn.execute(
         "SELECT DISTINCT n.id, n.received_at FROM query_attachments p JOIN query_messages pm ON pm.id=p.message_id JOIN query_attachments w ON w.id=p.split_from "
         "JOIN query_messages m ON m.id=w.message_id JOIN query_messages n ON n.query_id=m.query_id WHERE pm.query_id=? AND m.query_id<>pm.query_id "
-        "AND n.rowid>m.rowid AND n.is_inbound=1 AND n.provider<>'library' "
-        "AND NOT EXISTS (SELECT 1 FROM query_attachments a WHERE a.message_id=n.id AND a.split_at IS NOT NULL) ORDER BY n.received_at DESC", (query_id,)).fetchall()  # fmt: skip
+        "AND n.rowid>m.rowid AND n.is_inbound=1 AND n.provider<>'library' ORDER BY n.received_at DESC", (query_id,)).fetchall()  # fmt: skip
     return next((str(r["received_at"])[:10] for r in rows if not adds_nothing(conn, r["id"])), None)
 
 
