@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         stops.append("changed-again")
         print("\n".join(again))
         print(
-            "CHANGED AGAIN AND AGAIN. Read what was tried, then put one line into a commit message of this branch (git commit --amend):"
+            "CHANGED AGAIN AND AGAIN. Read what was tried, then put one line into a commit message of this branch (a new commit will do):"
         )
         print(
             "  Tried before: <what was tried for this fault and why this way is another one; or: a new feature, no repair>"
