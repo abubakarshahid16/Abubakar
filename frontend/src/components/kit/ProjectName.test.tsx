@@ -2,7 +2,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 
-import { ProjectName } from "./ProjectName";
+import { ProjectName, widthOf } from "./ProjectName";
 import { toOutline } from "./steelLetters";
 
 it("is plain text once, as it was typed, and stays readable where the browser cannot draw", () => {
@@ -23,4 +23,9 @@ it("knows how far each point of a letter is from its outline", () => {
     for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) if (!inside[b * w + a]) near = Math.min(near, Math.hypot(a - x, b - y));
     expect(got[y * w + x]).toBeCloseTo(near, 3);
   }
+});
+
+it("counts wide letters as wide, so a name with many of them still fits its room", () => {
+  expect(widthOf("Momentum")).toBeGreaterThan(widthOf("Reliable"));
+  expect(widthOf("zorvo")).toBe(widthOf("ZORVO"));
 });
