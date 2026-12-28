@@ -46,7 +46,9 @@ _STAMP = re.compile(
 #: A contents line (dot leaders), a line holding an amount, a dotted section or item number ("1.1 ...", "2. ..."), or a
 #: number set apart by a column gap ("1    Design Personnel": a table row). "3 Phase Separator" and "11 kV Switchgear" are
 #: titles and stay.
-_NOT_TITLE = re.compile(r"\.{4,}|\d,\d{3}\.\d{2}\b|[$\u20ac\u00a3]\s?\d|\b\d+\.\d{2}\s*$|^\s*\d+(?:\.\d+)+\.?\s|^\s*\d+\.\s|^\s*\d+\s{2,}\S")
+_NOT_TITLE = re.compile(r"\.{4,}|\d,\d{3}\.\d{2}\b|[$\u20ac\u00a3]\s?\d|\b\d+\.\d{2}\s*$|^\s*\d+(?:\.\d+)+\.?\s|^\s*\d+\.\s|^\s*\d+\s{2,}\S"
+                         # a classification or security marking ("Classified as ...", "Company Confidential") is never a title
+                         r"|(?i:^\s*(?:classified\s+as\b|classification\b|security\s+classification\b|for\s+(?:internal|official)\s+use\b|(?:company\s+)?(?:confidential|restricted|proprietary)\s*$))")
 #: A line heading the first page of at least this many parts, and at least this share of them, is a running header.
 RUNNING_PARTS, RUNNING_SHARE = 3, 0.05
 
