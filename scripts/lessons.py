@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -33,6 +34,8 @@ GITHUB = "repos/abubakarshahid16/abubakar"
 SHARED = Path("/mnt/project-files/")
 #: Branches a test must have sent back, how long that counts, the pause between two readings, the red runs read at most in one go.
 BRANCHES, DAYS, PAUSE_HOURS, RUNS = 3, 45, 6, 300
+#: Seconds a push gives to GitHub; what was read by then is kept and the next push reads on.
+PATIENCE = 40
 #: Merged changes of one file in 7 days that make another one worth a second thought, and the files every feature adds a line to.
 AGAIN, LISTS = 8, frozenset({"settings_ext.py", "main.py", "api_tags.py", "config.py", "App.tsx"})
 KINDS = ("wrong-answer", "failed-repair", "unfair-test", "withdrawn-number", "wrong-time", "forgotten-decision", "said-without-looking", "install", "page", "other")
@@ -64,31 +67,35 @@ def _save(kept: dict) -> None:
     new.replace(place / "red-runs.json")
 
 
-def _gh(path: str) -> str:
-    done = subprocess.run(["gh", "api", path], capture_output=True, text=True, errors="replace", timeout=60)
+def _gh(path: str, until: float) -> str:
+    left = until - time.monotonic()
+    if left <= 0:
+        raise OSError("the time for GitHub is used up")
+    done = subprocess.run(["gh", "api", path], capture_output=True, text=True, errors="replace", timeout=min(left, 60))
     if done.returncode:
         raise OSError(f"GitHub did not answer ({path.split('?')[0]})")
     return done.stdout
 
 
-def _red_tests(run: int) -> list[str]:
+def _red_tests(run: int, until: float) -> list[str]:
     found: set[str] = set()
-    for job in json.loads(_gh(f"{GITHUB}/actions/runs/{run}/jobs?per_page=100"))["jobs"]:
+    for job in json.loads(_gh(f"{GITHUB}/actions/runs/{run}/jobs?per_page=100", until))["jobs"]:
         if job["conclusion"] == "failure" and "shard" in job["name"]:
-            found |= set(_TEST.findall(_gh(f"{GITHUB}/actions/jobs/{job['id']}/logs")))
+            found |= set(_TEST.findall(_gh(f"{GITHUB}/actions/jobs/{job['id']}/logs", until)))
     return sorted(found)
 
 
-def _repair(sha: str, branch: str, after: str, greens: list[dict]) -> list[str] | None:
-    """The files changed between a red run and the branch's next green one; None: there is none yet, or it was too much to say anything."""
+def _repair(sha: str, branch: str, after: str, greens: list[dict], until: float) -> list[str] | None:
+    """The files changed between a red run and the branch's next green one; []: too many to say anything; None: there is none yet."""
     later = [g for g in greens if g["head_branch"] == branch and g["created_at"] > after]
     if not later:
         return None
-    files = json.loads(_gh(f"{GITHUB}/compare/{sha}...{min(later, key=lambda g: g['created_at'])['head_sha']}")).get("files") or []
-    return [f["filename"] for f in files] if len(files) <= 30 else None
+    files = json.loads(_gh(f"{GITHUB}/compare/{sha}...{min(later, key=lambda g: g['created_at'])['head_sha']}", until)).get("files") or []
+    return [f["filename"] for f in files] if len(files) <= 30 else []
 
 
-def learn(now: dt.datetime | None = None) -> dict:
+def learn(now: dt.datetime | None = None, patience: float = 600) -> dict:
+    until = time.monotonic() + patience
     now = now or dt.datetime.now(dt.UTC)
     since = (now - dt.timedelta(days=DAYS)).date().isoformat()
     kept = load()
@@ -96,7 +103,7 @@ def learn(now: dt.datetime | None = None) -> dict:
     def runs(status: str) -> list[dict]:
         out: list[dict] = []
         for page in range(1, RUNS // 100 + 1):
-            got = json.loads(_gh(f"{GITHUB}/actions/workflows/tests.yml/runs?event=pull_request&status={status}&created=>{since}&per_page=100&page={page}"))["workflow_runs"]
+            got = json.loads(_gh(f"{GITHUB}/actions/workflows/tests.yml/runs?event=pull_request&status={status}&created=>{since}&per_page=100&page={page}", until))["workflow_runs"]
             out += got
             if len(got) < 100:
                 break
@@ -108,27 +115,32 @@ def learn(now: dt.datetime | None = None) -> dict:
     def one(r: dict) -> tuple[str, list] | None:
         try:
             old = kept["runs"].get(str(r["id"]))
-            tests = old[2] if old else _red_tests(r["id"])
-            return str(r["id"]), [r["head_branch"], r["created_at"][:10], tests, _repair(r["head_sha"], r["head_branch"], r["created_at"], green) if tests else None]
+            tests = old[2] if old else _red_tests(r["id"], until)
+            return str(r["id"]), [r["head_branch"], r["created_at"][:10], tests, _repair(r["head_sha"], r["head_branch"], r["created_at"], green, until) if tests else None]
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
             return None  # read again next time
 
     with ThreadPoolExecutor(12) as pool:
         kept["runs"].update(x for x in pool.map(one, todo) if x)
     kept["runs"] = {k: v for k, v in kept["runs"].items() if v[1] >= since}
-    kept["read_at"] = now.isoformat(timespec="seconds")
+    if time.monotonic() < until:
+        kept["read_at"] = now.isoformat(timespec="seconds")
     _save(kept)
     return kept
 
 
 def _source(test: str, root: Path) -> str:
-    """The test's own code; "" when it is gone."""
+    """The test's own code; "" when it is gone or stands in another class now."""
     name, _, rest = test.partition("::")
     try:
         text = (root / "backend" / name).read_text("utf-8")
     except OSError:
         return ""
-    found = re.search(rf"(?ms)^\s*(?:async )?def {re.escape(rest.split('::')[-1])}\(.*?(?=^(?:def|class|async|@)|\Z)", text)
+    group, _, own = rest.rpartition("::")
+    if group:
+        inside = re.search(rf"(?ms)^class {re.escape(group)}\b.*?(?=^\S|\Z)", text)
+        text = inside[0] if inside else ""
+    found = re.search(rf"(?ms)^{'[ ]+' if group else ''}(?:async )?def {re.escape(own)}\(.*?(?=^(?:def|class|async|@)|\Z)", text)
     return found[0] if found else ""
 
 
@@ -140,7 +152,7 @@ def lessons(kept: dict | None = None, root: Path = REPO) -> list[dict]:
         for t in tests:
             seen = branches.setdefault(t, {})
             seen[branch] = max(day, seen.get(branch, ""))
-            if files is not None:
+            if files:
                 repairs.setdefault(t, {}).setdefault(branch, set()).update(files)
     out = []
     for t, seen in branches.items():
@@ -157,7 +169,7 @@ def refresh() -> None:
     try:
         last = load().get("read_at")
         if last is None or dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(last) > dt.timedelta(hours=PAUSE_HOURS):
-            learn()
+            learn(patience=PATIENCE)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"  note: no new lessons were read ({type(exc).__name__})")
 
@@ -195,9 +207,17 @@ def again(files: list[str], root: Path = REPO) -> list[tuple[str, int]]:
 def mistakes() -> list[dict]:
     try:
         lines = (folder() / "mistakes.jsonl").read_text("utf-8").splitlines()
-        return [one for x in lines if x.strip() and isinstance(one := json.loads(x), dict) and one.get("kind") in KINDS]
-    except (OSError, ValueError):
+    except OSError:
         return []
+    out = []
+    for x in lines:
+        try:
+            one = json.loads(x)
+        except ValueError:
+            continue  # one half-written line hides no other
+        if isinstance(one, dict) and one.get("kind") in KINDS and one.get("what"):
+            out.append(one)
+    return out
 
 
 def mistake(kind: str, what: str, rule: str) -> str:

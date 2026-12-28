@@ -6,6 +6,7 @@ pushed without them and heard it from GitHub. Here they run; one that then reall
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -56,6 +57,8 @@ class Push:
 
 
 def main(fixed: list[str]) -> int:
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"):
+        os.environ.pop(name, None)  # git sets them for a hook; a test that makes its own small repository would write into ours
     backend = lessons.REPO / "backend"
     lessons.refresh()
     learned = [one["test"] for one in lessons.lessons() if one["test"] not in fixed]

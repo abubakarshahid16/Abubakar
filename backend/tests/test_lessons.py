@@ -56,7 +56,7 @@ def test_a_test_that_is_gone_or_measures_time_is_no_lesson(L, tmp_path):
 def test_it_learns_from_github_keeps_names_only_and_reads_a_run_once(L, monkeypatch):
     asked = []
 
-    def gh(path):
+    def gh(path, until):
         asked.append(path)
         if "status=failure" in path:
             return json.dumps({"workflow_runs": [{"id": 7, "head_branch": "b", "head_sha": "r", "created_at": "2026-12-20T01:00:00Z"}]})
@@ -77,8 +77,31 @@ def test_it_learns_from_github_keeps_names_only_and_reads_a_run_once(L, monkeypa
     assert not any("/logs" in a for a in asked)
 
 
+def test_a_slow_github_keeps_what_was_read_and_the_next_push_reads_on(L, monkeypatch):
+    monkeypatch.setattr(L, "_red_tests", lambda run, until: ["tests/test_a.py::test_list"])
+    monkeypatch.setattr(L, "_gh", lambda path, until: json.dumps({"workflow_runs": [{"id": 7, "head_branch": "b", "head_sha": "r", "created_at": "2026-12-20T01:00:00Z"}] if "failure" in path else []}))
+    now = dt.datetime(2026, 12, 21, tzinfo=dt.UTC)
+    late = L.learn(now, patience=0)
+    assert list(late["runs"]) == ["7"] and "read_at" not in late
+    assert "read_at" in L.learn(now)
+
+
+def test_a_test_in_another_class_now_is_no_lesson(L, tmp_path):
+    root = _root(tmp_path)
+    (root / "backend/tests/test_b.py").write_text("class TestNew:\n    def test_in(self):\n        pass\n")
+    assert L.lessons(_runs(3, "tests/test_b.py::TestNew::test_in"), root)
+    assert L.lessons(_runs(3, "tests/test_b.py::TestOld::test_in"), root) == [] == L.lessons(_runs(3, "tests/test_b.py::test_in"), root)
+
+
+def test_a_broken_line_hides_no_other_mistake(L):
+    L.mistake("page", "A button did nothing.", "Trace the click.")
+    with (L.folder() / "mistakes.jsonl").open("a") as f:
+        f.write('{"kind": "pa\n')
+    assert "NOT THE FIRST TIME" in L.mistake("page", "Another button.", "")
+
+
 def test_github_away_never_stops_a_push(L, monkeypatch, capsys):
-    def away(path):
+    def away(path, until):
         raise OSError("away")
 
     monkeypatch.setattr(L, "_gh", away)
