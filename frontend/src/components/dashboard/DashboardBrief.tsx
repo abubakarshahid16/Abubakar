@@ -15,8 +15,7 @@ import { usePoll } from "../../hooks/usePoll";
 import type { ManagementSummary, MissingStandard, ReviewDashboard } from "../../types/api";
 import { Button, Fold, LinkButton, Notice, OpenButton, Small, Stack } from "../kit/Kit";
 import { Band, BandPart, Columns, DayBars, DueList, Feed, Files, Horizon, Insight, NeedsBoard, PairBars, ProgressRows, RankBars, Reason, type DueRow, type HorizonDay, type HorizonMark } from "../kit/KitInsight";
-import { OnCard, Pair } from "../kit/KitManager";
-import { PagePart } from "../kit/KitStanding";
+import { JumpTo, OnCard, Pair } from "../kit/KitManager";
 import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
@@ -103,11 +102,11 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
     const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined };
     return (
       <>
-        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} />
+          <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money?.terms ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
         <div className="kit-manager">
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
-          <MoneyPart part={money} told={day.today !== null} />
-          <PagePart id="progress-title" title="Progress, and what comes next">
+          <DoorsPart brief={brief} work={work} onOpen={onOpen} figures={<>
             <Pair>
               <Late work={work} />
               <Trend brief={brief} />
@@ -115,15 +114,15 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
             {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
             <Pair>
               <WhoHasIt brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} />
-              <Changed brief={brief} onOpen={onOpen} />
+              {brief.changes.length > 0 ? <Changed brief={brief} onOpen={onOpen} /> : null /* the band says it */}
             </Pair>
-          </PagePart>
-          <NewsPart />
-          <DoorsPart brief={brief} work={work} onOpen={onOpen}>
+          </>}>
             <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
               <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />
             </Fold>
           </DoorsPart>
+          <MoneyPart part={money} told={day.today !== null} />
+          <NewsPart />
         </div>
       </>
     );

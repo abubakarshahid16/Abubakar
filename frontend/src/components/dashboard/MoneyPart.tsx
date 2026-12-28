@@ -102,9 +102,9 @@ export function MoneyPart({ part, told = false }: { part: ReturnType<typeof useM
             </Insight> : null}
           </WideAndNarrow>
           {terms.days.length + (held.length > 0 ? 0 : terms.limits.length) > 0 ? (
-            <Insight testId="money-days" title={daysTitle(terms)}>
+            <Insight testId="money-days" title={told ? "The contract\u2019s dates" : daysTitle(terms)}>
               <Stack gap={4}>
-                {next && meansRows(next.means).length > 0 ? told ? <Fold title={`What ${dayInWords(next.day)} means, and who acts`} testId="money-next-day">{meaning}</Fold> : meaning : null}
+                {next && meansRows(next.means).length > 0 && !told ? meaning : null /* told among the rights that run out */}
                 <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: <TimeWords lines={m.lines} source={m.at ? <Page at={m.at} /> : null} /> }))} />
                 {held.length > 0 ? null : limits}
               </Stack>

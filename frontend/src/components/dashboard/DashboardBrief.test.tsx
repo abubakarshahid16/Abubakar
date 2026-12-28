@@ -204,6 +204,9 @@ describe("the page", () => {
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
     const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
     const list = within(doors).getAllByRole("list")[0]!;
+    // the counts first, the drawn figures of the same work under them, in one part; the row of links leads there
+    expect(within(doors).getByRole("heading", { name: "What changed yesterday and today" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["What matters today", "Contractor work"]);
     fireEvent.click(within(list).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
     fireEvent.click(within(list).getByRole("button", { name: /Submittals/ }));
