@@ -381,6 +381,8 @@ def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
     with connect() as conn:
         if letter == reply or not known(conn, letter) or not known(conn, reply):
             raise LookupError(letter)
+        if agreed and _parts(letter)[0] == _parts(reply)[0]:
+            raise ValueError("a reply comes from the other side: this number is of the same series as the letter, so it was not linked")
         state = CONFIRMED if agreed else REFUSED
         conn.execute(
             "INSERT INTO letter_links(reply,letter,state,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(reply,letter) DO UPDATE"

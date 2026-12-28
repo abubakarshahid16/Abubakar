@@ -21,7 +21,8 @@ export function LetterStagePart({ letter: x, busy, onSay, onSigned }: { letter: 
     const r = await lettersApi.load(file);
     const held = r.ok && r.data.state !== "refused" ? r.data.letter : null;
     if (held && await onSigned(held)) setSaid(`Loaded and linked as the reply: ${held}`);
-    else setSaid(r.ok ? r.data.words : r.error.message);
+    else if (held) setSaid(`Not linked as the reply. The file says it is letter ${held}: see why above.`);
+    else setSaid(`Not loaded: ${r.ok ? r.data.words : r.error.message}`);
     setLoading(false);
   };
   const read = () => void lettersApi.history(x.letter).then((r) => { if (r.ok) setLines(r.data.lines); });

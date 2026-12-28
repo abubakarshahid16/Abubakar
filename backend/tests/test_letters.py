@@ -1129,3 +1129,31 @@ def test_the_register_as_excel_loads_back_with_the_same_values(monkeypatch):
     assert (again[1].status, again[1].reply_wanted) == ("Info", False)
     cells = [c for row in load_workbook(io.BytesIO(got.body))["Contractor IN"].iter_rows() for c in row]
     assert not [c for c in cells if c.data_type == "f"]
+
+
+def test_the_register_keeps_a_hold_of_the_stage_cell_and_a_reply_only_the_log_names(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    book = Workbook()
+    ws = book.active
+    ws.append(["Letter No.", "Date", "Subject", "Reply Required", "Due Date", "Reply Reference No.", "Stage", "Status"])
+    ws.append([MINE + "00015", date(2031, 1, 5), "PUMPS", "Yes", date(2031, 1, 15), None, "On Hold", "Open"])
+    ws.append([MINE + "00016", date(2031, 1, 5), "VALVES", "Yes", date(2031, 1, 15), B + "0014-31", None, "Open"])
+    out = io.BytesIO()
+    book.save(out)
+    rows, _ = letter_log.read(out.getvalue())
+    letters.load_log(rows, "u1")
+    was = [(_row(A + n)["state"], _row(A + n)["on_hold"], len(_row(A + n)["replies"])) for n in ("15", "16")]
+    again, _ = letter_log.read(api.get_register(scope=ALL()).body)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM letter_log")
+    letters.load_log(again, "u1")
+    assert [(_row(A + n)["state"], _row(A + n)["on_hold"], len(_row(A + n)["replies"])) for n in ("15", "16")] == was
+
+
+def test_a_letter_of_the_same_series_is_never_linked_as_the_reply():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d3", f"{MINE}00016.pdf", _in(number="00016"))
+    letters.read_files()
+    for other in (A + "16", A + "15"):
+        with pytest.raises((ValueError, LookupError)):
+            letters.link(A + "15", other, True, "u1")
