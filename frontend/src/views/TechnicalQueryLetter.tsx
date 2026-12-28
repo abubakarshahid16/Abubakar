@@ -139,10 +139,29 @@ function Notes({ notes }: { notes: LetterPiece[][] }) {
 }
 
 /** What the server's notes on a decision name, in its own words (`technical_query_second_reader`): each part stands on its own line. */
-const PARTS = /\s+(?=(?:The letter|Better|Why|Used|Asks more|Ground given|Before|Now|Answer|In the second letter): )/;
+const PARTS = /\s+(?=(?:The letter|Better|Why|Used|Asks more|Ground given|Before|Now|Answer|In the second letter|The first letter|Decided|Ground|Also possible): )/;
 const SETTLE_FIRST = /^\W*decide\s+(?:this\s+)?first(?:, before the letter is approved)?\s*:\s*/i;
-/** What a note says at its end that the engineer must not have to open anything for: it stays beside the question. */
-const WEIGHT = /\s*(?:It is a matter of safety\.|It asks less of the contractor\.|Its words are nearer to an easier reading than to the answer before: see that it asks no less\.|It is about cost or time\.|A figure, a yes or no, or a direction in it is not the same as before\.|THIS WAS NOT FOUND IN THE LETTER(?:: .*?\.(?=\s|$)| in these words\.))/g;
+/** The app's own warnings behind the readings, word for word as the server writes them: they never go behind the press, only the readings do.
+ *  A test on the server's side holds this list and its words together (`test_tq_decide_words.py`). */
+const WARNINGS = [
+  "It is a matter of safety.",
+  "It asks less of the contractor.",
+  "It asks less of the contractor, so it was not sent to the writer: the letter keeps its answer until a person decides.",
+  "Its words are nearer to an easier reading than to the answer before: see that it asks no less.",
+  "It is about cost or time.",
+  "A figure, a yes or no, or a direction in it is not the same as before.",
+  "Another answer asks more, so this is no proof: read the page before you approve.",
+  "The app did not find the words it rests on: read the page yourself.",
+  "It did not show that the rule covers this case: read the clause's scope and exemptions.",
+  "It says a later contract paper took the item out of the work: check that this paper is later and in force.",
+  "The letter was written again after this point was raised: see whether it now settles it.",
+];
+const NOT_IN_LETTER = /THIS WAS NOT FOUND IN THE LETTER(?:: .*?\.(?=\s|$)| in these words\.)/g;
+/** One part of a note without the app's warnings, and those warnings. */
+function warned(part: string): { rest: string; warnings: string[] } {
+  const warnings = [...WARNINGS.filter((w) => part.includes(w)), ...(part.match(NOT_IN_LETTER) ?? [])];
+  return { rest: warnings.reduce((left, w) => left.split(w).join(" "), part).replace(/\s+/g, " ").trim(), warnings };
+}
 const capital = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
 export type ToDecide = { question: string | null; points: { what: string; parts: string[]; flag: boolean }[] };
 /** The points to settle, one entry per question: a reply can have twenty, and several of them speak of the same question (live check, 28 Dec 2026). */
@@ -157,10 +176,10 @@ export function toDecide(notes: LetterPiece[][]): ToDecide[] {
       continue;
     }
     const [asked, ...parts] = text.slice(at + " Question: ".length).split(PARTS);
-    const question = capital(asked.trim().replace(/\?\.$/, "?"));
-    const weight = parts.flatMap((part) => part.match(WEIGHT) ?? []).map((w) => w.trim());
-    const point = { what: [capital(text.slice(0, at)), ...new Set(weight)].join(" "), parts: parts.map((part) => part.replace(WEIGHT, "").trim()), flag };
-    const same = out.find((d) => d.question === question);
+    const question = capital(asked.trim().replace(/\??\.$/, "?"));
+    const read = parts.map(warned);
+    const point = { what: [capital(text.slice(0, at)), ...new Set(read.flatMap((r) => r.warnings))].join(" "), parts: read.map((r) => r.rest), flag };
+    const same = out.find((d) => d.question === question && question !== "Not named?"); // two decisions without a question are not one
     if (same) same.points.push(point);
     else out.push({ question, points: [point] });
   }
