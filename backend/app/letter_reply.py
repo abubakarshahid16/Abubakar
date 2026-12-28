@@ -340,7 +340,7 @@ def _same_matter(conn, rows: list[dict[str, Any]], row: dict[str, Any], readable
             continue
         made, name = kept["made"], names[x]["reference"]
         # a person settled the open points before the approval; a doubt about a way to a claim is no doubt about the position
-        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, TYPED_LOST, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.NOT_ALL, letter_vendors.FAILED))))])
+        open_, doubts = ([], []) if kept["approved_at"] else ([x for x in made["decide"] if not x.startswith(_NAMED)], [f for f in made["faults"] if not f.startswith((letter_reply_checks.CLAIM_WAY, letter_reply_checks.NO_DATE, *(x.partition("{")[0] for x in (NOT_GIVEN, LATER_LETTER, LOST, TYPED_LOST, UNOPENED_PAGES, OUT_OF_REACH, letter_vendors.UNOPENED, letter_vendors.NOT_ALL, letter_vendors.FAILED))))])
         ours_sent = kept["kind"] == CHECK and letter_reply_checks.shown_as_sent(names[x])
         if ours_sent and made["result"] == letter_reply_checks.RIGHT and not kept["by_person"]:
             text = f"COMPANY letter {name} WAS SENT, and the app's check found it right: open it."
@@ -413,18 +413,21 @@ def _typed_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
             row = conn.execute("SELECT made FROM letter_replies WHERE letter=? AND version<? AND by_person=0 ORDER BY version DESC LIMIT 1", (before["letter"], before["version"])).fetchone()
         if row:
             typed += letter_sentences.differs(json.loads(row[0])["letter"], before["made"]["letter"])[1]
-    there = letter_sentences.differs("", made["letter"])[1]
-    if not (gone := [x for x in dict.fromkeys(typed) if x not in there]):
+    if not typed:
         return ""
-    made["typed"] = gone
-    return f"{TYPED_LOST}{' / '.join(gone)}"
+    made["typed"] = list(dict.fromkeys(typed))  # all of them, also those this text keeps: the next one can drop them
+    there = letter_sentences.differs("", made["letter"])[1]
+    gone = [x for x in made["typed"] if x not in there]
+    return f"{TYPED_LOST}{' / '.join(gone)}" if gone else ""
 
 
 def _unopened(document_id: str, opened: set[tuple[str, int]]) -> str:
     """The pages of the letter itself that hold words and that no AI session opened."""
     with connect() as conn:
-        held = [int(n) for (n,) in conn.execute("SELECT p.page_no FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no AND o.error IS NULL "
-                                                "WHERE p.document_id=? AND trim(COALESCE(p.text, '') || COALESCE(o.text, '')) <> '' ORDER BY p.page_no", (document_id,))]  # fmt: skip
+        # a page with words, or a scanned one that could not be read: that one a person has to look at most of all
+        held = [int(n) for (n,) in conn.execute("SELECT p.page_no FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id=? "
+                                                "AND (trim(COALESCE(p.text, '') || COALESCE(o.text, ''), ' ' || char(9) || char(10) || char(12) || char(13)) <> '' OR o.error IS NOT NULL "
+                                                "OR (p.needs_ocr AND o.page_no IS NULL)) GROUP BY p.page_no ORDER BY p.page_no", (document_id,))]  # fmt: skip
     missed = [n for n in held if (document_id, n) not in opened]
     return UNOPENED_PAGES.format(n=len(missed), pages=", ".join(map(str, missed[:30])) + (" and more" if len(missed) > 30 else "")) if missed else ""
 
@@ -796,6 +799,9 @@ def edit(row: dict[str, Any], version: int, subject: str, references: list[str],
         ensure(conn)
         old = _current(conn, row, version)
         made = letter_reply_checks.again({**old["made"], "subject": subject, "references": references, "letter": text}, rows)
+        was, now = (letter_sentences.differs("", x)[1] for x in (old["made"]["letter"], made["letter"]))
+        # settled by an approval, or taken out by the person's own hand: no longer asked about
+        made["typed"] = [] if old["approved_at"] else [x for x in made.get("typed") or [] if x in now or x not in was]
         _store(conn, row["letter"], old["kind"], old["document_id"], made, actor, remark="changed by a person", model=old["model"], by_person=True)
 
 
