@@ -45,6 +45,8 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
       {x.unread_dates?.length ? <Notice tone="warn" title="A date could not be read">{x.unread_dates.join(". ")}. Read it on the letter: it is not counted here.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
+        ...([["stage", "Stage in your log", x.log_stage], ["log", "Status in your log", x.log_status], ["theirs", "Contractor\u2019s status", x.their_status], ["sent", "Sent to departments", x.sent_to], ["back", "Came back", x.came_back]] as const)
+          .filter(([, , value]) => value).map(([key, name, value]) => ({ key, name, value: value! })),
         { key: "dated", name: "Dated", value: x.dated ? formatDay(x.dated) : "No date read", missing: !x.dated, from: x.date_doubt ? "check it on the letter" : undefined },
         ...(theirs ? [{ key: "due", name: "Reply asked for", value: `${dueDay(x)}${x.days_late > 0 ? `, ${daysLate(x)}` : ""}`, missing: !x.due, from: x.due_from ?? undefined }] : []),
         ...(x.document_id && !x.unread ? [] : [{ key: "file", name: "The letter itself", value: x.unread ? "Its file is here, but no letter could be read in it yet" : x.with_question ? "It came by an e-mail that stands among the TQs and CFCs: open it there" : "Not in the app", missing: true }]),

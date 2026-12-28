@@ -102,6 +102,12 @@ class LetterOut(BaseModel):
     attachments: int
     in_log: bool
     log_status: str | None = None
+    #: The office's own log: its stage, the contractor's side, the departments it went to and what came back. `on_hold`: never counted late.
+    log_stage: str | None = None
+    their_status: str | None = None
+    sent_to: str | None = None
+    came_back: str | None = None
+    on_hold: bool = False
     #: Its reply is written and not sent, and these later letters of the contractor on the matter came after it.
     newer: list[LetterNameOut] = []
     #: The e-mails kept with it, the newest first.

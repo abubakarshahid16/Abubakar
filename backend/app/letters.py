@@ -257,6 +257,10 @@ def load_log(rows: list, actor: str | None) -> int:
                 "replies": list(row.replies),
                 "replied_on": row.replied_on.isoformat() if row.replied_on else None,
                 "status": row.status,
+                "stage": row.stage,
+                "their_status": row.their_status,
+                "sent_to": row.sent_to,
+                "came_back": row.came_back,
             }
             # a letter with two lines: the later one goes before, but never empties what the first one says
             old = lines.get(key(row.reference), {})
@@ -466,6 +470,15 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
             x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
+#: Words of the log's status or stage that end a line, or park it. A parked letter is still unanswered, but no day of it counts as late.
+_DROPPED = re.compile(r"\b(?:cancel\w*|duplicate)\b")
+_HELD = re.compile(r"\bon[ -]?hold\b(?! lifted)|^\W*(?:\d+\W+)?(?:hold|held)\b")
+
+
+def _log_says(line: dict, words: re.Pattern) -> bool:
+    return any(words.search(str(line.get(k) or "").lower()) for k in ("status", "stage"))
+
+
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
     done = [r for r in replies if r["link"] == CONFIRMED and not r["step"]]
     closed = str(line.get("status") or "").lower() in (
@@ -473,7 +486,7 @@ def _state(facts: dict, line: dict, replies: list[dict]) -> str:
         "withdrawn",
         "info",
         "n/a",
-    )
+    ) or _log_says(line, _DROPPED)
     if done:
         return ANSWERED
     if closed:
@@ -699,6 +712,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             _step(line.get("status")) if where == OUT else _state(facts, line, replies)
         )
         due, due_from = _due(facts, line)
+        on_hold = _log_says(line, _HELD) and state in (*WAITING, WRITTEN)
         dated = facts.get("dated") or line.get("dated")
         # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
         due_doubt = bool(
@@ -708,7 +722,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         )
         late = (
             (today - date.fromisoformat(due)).days
-            if due and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
+            if due and not on_hold and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
             else 0
         )
         read_kind = facts.get("kind") or _kind_of_log(line)
@@ -747,6 +761,11 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "attachments": len(papers.get(x, [])) - (x in opened),
                 "in_log": x in log,
                 "log_status": line.get("status"),
+                "log_stage": line.get("stage"),
+                "their_status": line.get("their_status"),
+                "sent_to": line.get("sent_to"),
+                "came_back": line.get("came_back"),
+                "on_hold": on_hold,
                 "mails": mail if scope.is_admin else [],
             }
         )

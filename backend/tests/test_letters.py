@@ -928,3 +928,54 @@ def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():
     row = _row(A + "15")
     assert row["dated"] is None and row["unread_dates"] == ["Date: 05/12/2031", "Reply date: 05/01/2032"]
 
+
+
+def _office_log(*lines: tuple) -> bytes:
+    """A log as an office keeps it: its own stage, the contractor's status, and the departments a matter went to (invented values)."""
+    book = Workbook()
+    ws = book.active
+    ws.append(["SR", "Letter No.", "Date", "Subject", "Reply Required", "Due Date", "OUT", "IN", "Stage", "Status", "TR Status"])
+    for n, line in enumerate(lines, 1):
+        ws.append([n, *line])
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_the_log_stage_the_contractors_status_and_the_departments_are_read_and_y_and_n_count():
+    went, back = "To: AAA\nREF-1\n1 Dec 31", "REF-2\n4 Dec 31"
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Y", None, went, back, "3. In Evaluation - PMT", "Open", "Under sign"),
+            (MINE + "00016", date(2031, 12, 1), "VALVES", "N", None, None, None, None, "Open", None),
+            (MINE + "00017", date(2031, 12, 1), "PIPES", "maybe", None, None, None, None, "Open", None),
+        )
+    )
+    assert [r.reply_wanted for r in rows] == [True, False, None]
+    assert (rows[0].stage, rows[0].their_status) == ("3. In Evaluation - PMT", "Under sign")
+    assert rows[0].sent_to == "To: AAA REF-1 1 Dec 31" and rows[0].came_back == "REF-2 4 Dec 31"
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["log_stage"], line["their_status"], line["sent_to"], line["came_back"]) == (
+        "3. In Evaluation - PMT", "Under sign", "To: AAA REF-1 1 Dec 31", "REF-2 4 Dec 31")
+    assert _row(A + "16")["state"] == letters.NOTHING_ASKED
+
+
+@pytest.mark.parametrize(
+    ("stage", "status", "state", "on_hold"),
+    [
+        ("Cancelled", "Open", letters.CLOSED, False),
+        ("Duplicate Request", "Open", letters.CLOSED, False),
+        (None, "Cancelled", letters.CLOSED, False),
+        ("On Hold", "Open", letters.OPEN, True),
+        (None, "Hold", letters.OPEN, True),
+        (None, "On hold lifted, open", letters.OPEN, False),
+        ("2. In Evaluation - DOA", "Open", letters.OPEN, False),
+    ],
+)
+def test_a_cancelled_line_is_closed_and_a_line_on_hold_is_never_late(stage, status, state, on_hold):
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 1, 5), "PUMPS", "Yes", date(2031, 1, 15), None, None, stage, status, None)))
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["state"], line["on_hold"]) == (state, on_hold)
+    assert bool(line["days_late"]) is (state == letters.OPEN and not on_hold)
