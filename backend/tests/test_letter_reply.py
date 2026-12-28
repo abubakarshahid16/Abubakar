@@ -763,7 +763,8 @@ def test_a_scanned_page_that_nobody_could_read_is_named_also_among_the_first_ten
     assert letter_reply.UNOPENED_PAGES.format(n=1, pages="2") in _write()["text"]["faults"]
 
 
-def test_a_persons_sentence_that_stands_in_an_approved_text_is_still_watched(ai):
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_persons_sentence_that_stands_in_an_approved_text_is_still_watched(ai, edited):
     mine = "CONTRACTOR closes the gate at night."
     text = _write()["text"]
     api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter=f"{text['letter']}\n\n2. {mine}"), ALL())
@@ -771,6 +772,8 @@ def test_a_persons_sentence_that_stands_in_an_approved_text_is_still_watched(ai)
     ai[1][:] = [_said(f"COMPANY does not send the data sheets.\n\n1. {mine} [S1]")]
     text = _write()["text"]
     letter_reply.approve(_row_now(), text["version"], True, None)
+    if edited:  # only the subject, the sentence still stands
+        api.edit_draft(KEY, api.TextIn(version=text["version"], subject="Pump curves", references=text["references"], letter=text["letter"]), ALL())
     ai[0].clear()
     ai[1][:] = [_said()]
     assert f"{letter_reply.TYPED_LOST}{mine}" in _write(remark="Shorter.")["text"]["faults"]

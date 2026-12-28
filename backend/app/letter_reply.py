@@ -805,7 +805,7 @@ def edit(row: dict[str, Any], version: int, subject: str, references: list[str],
         made = letter_reply_checks.again({**old["made"], "subject": subject, "references": references, "letter": text}, rows)
         was, now = (letter_sentences.differs("", x)[1] for x in (old["made"]["letter"], made["letter"]))
         # settled by an approval, or taken out by the person's own hand: no longer asked about
-        made["typed"] = [] if old["approved_at"] else [x for x in made.get("typed") or [] if x in now or x not in was]
+        made["typed"] = [x for x in made.get("typed") or [] if x in now or (not old["approved_at"] and x not in was)]
         _store(conn, row["letter"], old["kind"], old["document_id"], made, actor, remark="changed by a person", model=old["model"], by_person=True)
 
 
