@@ -130,7 +130,7 @@ const point = (over: Partial<TodayCard>): Point => { const c: TodayCard = { ...c
 
 it("each point stands under the question it answers; one that names a saving too stands there as well, with its own sentence", () => {
   const money = [point({ title: "Not proven", side: "lose", proven: false }), point({ title: "Fence", side: "lose", short: "It costs.", save: "Ask for a credit.", proven: true }), point({ title: "Older money point" })];
-  const { questions, rest } = kjoQuestions([point({ title: "Yard", side: "delay", tone: "info" }), point({ title: "Older point" })], { points: money, rights: [{ key: "r", title: "Last day" }], late: [{ key: "l", title: "Late reply" }] }, true);
+  const { questions, rest } = kjoQuestions([point({ title: "Yard", side: "delay", tone: "info" }), point({ title: "Older point" })], { points: money, first: { of: "money", index: 1, title: "Fence" }, rights: [{ key: "r", title: "Last day" }], late: [{ key: "l", title: "Late reply" }] }, true);
   expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Older money point", "Not proven"], ["Ask for a credit"], ["Yard", "Late reply"], ["Last day"]]);
   expect(questions[1]!.points[0]).toMatchObject({ stake: "Goes with: Fence.", when: undefined });
   expect(questions[0]!.points[0]!.when).toBe("Decide first");
@@ -141,7 +141,7 @@ it("one matter is told as one: a saving is folded into its own card, no saving i
   const on = (letter: string, over: Partial<TodayCard>): Point => ({ ...point({ proven: true, ...over }), ids: [`letter-${letter}`] });
   const money = [on("74", { title: "Fence", side: "lose" }), on("12", { title: "Credit for two gates", side: "save" }), on("9", { title: "Promise", side: "lose" })];
   const day = [on("12", { title: "Gates again", side: "delay", save: "Two gates may bring a credit" }), on("12", { title: "Crane", side: "delay", save: "No crane is needed" }), on("5", { title: "Road", side: "delay", save: "Less road" }), on("6", { title: "Roof", side: "delay", save: "Less road" }), on("9", { title: "Promise again", side: "right" })];
-  const { questions, first } = kjoQuestions(day, { points: money, rights: [{ key: "r", title: "Last day" }] }, true);
+  const { questions, first } = kjoQuestions(day, { points: money, first: { of: "money", index: 0, title: "Fence" }, rights: [{ key: "r", title: "Last day" }] }, true);
   expect(questions.map((x) => x.points.map((p) => p.title))).toEqual([["Fence", "Promise"], ["Credit for two gates", "Less road"], ["Gates again", "Road", "Roof"], ["Last day", "Promise again"]]);
   expect(questions[1]!.points[0]!.also?.map((p) => p.title)).toEqual(["Two gates may bring a credit", "No crane is needed"]);
   expect([questions[3]!.points[1]!.known, first?.title, first?.known]).toEqual(["The same matter as \u201cPromise\u201d above.", "Fence", undefined]);
@@ -154,19 +154,19 @@ it("a question without a point says so, and never that there is nothing", () => 
   expect(none(true)[3]).toBe("No contract day that the app can prove is shown now.");
 });
 
-it("says \"none found\" only after both readings are whole and sorted, and lets neither an unproven point nor an old reading lead", () => {
+it("says \"none found\" only after both readings are whole and sorted, and lets the matter lead that the server names", () => {
   const card = { title: "A", text: "T.", tone: "risk", proven: true, questions: [], papers: [], side: "delay" } as unknown as TodayCard;
   const t = { allowed: true, state: "ready", made_at: "2026-03-10T05:00:00+00:00", cards: [card], dropped: 0, headline: "H" } as unknown as Today;
   const sure = (day: Partial<Today>, money: boolean | undefined) => dayOf({ ...t, ...day }, "2026-03-10", { points: [], sure: money }, vi.fn()).sure;
   expect(sure({}, true)).toBe(true);
   expect([sure({}, false), sure({}, undefined), sure({ dropped: 1 }, true), sure({ trouble: "x" }, true), sure({ cards: [{ ...card, side: undefined }] }, true), sure({ made_at: "2026-03-01T05:00:00+00:00" }, true)]).toEqual(Array(6).fill(false));
   const point = (title: string, proven: boolean, tone = "risk") => ({ ids: [title], by: `by ${title}`, card: { ...card, title, proven, tone } as TodayCard, shown: { key: title, title } });
-  const first = (day: Point[], money: Point[], old = false) => { const got = kjoQuestions(day, { points: money, old }, true); return [got.first?.title, got.by]; };
-  expect(first([point("day", true)], [point("money", true)])).toEqual(["money", "by money"]);
-  expect(first([point("day", true)], [point("money", true)], true)).toEqual(["day", "by day"]);
-  expect(first([], [point("money", true)], true)).toEqual([undefined, undefined]);
-  expect(first([point("day", true, "calm")], [point("money", false)])).toEqual(["day", "by day"]);
-  expect(first([], [point("money", false)])).toEqual([undefined, undefined]);
+  // which one leads is the server's word (`first_matter`): found by its place and title, by its title alone after a new reading, never chosen here
+  const first = (of: "day" | "money" | null, index: number | null, title: string | null) => { const got = kjoQuestions([point("yard", true), point("road", true)], { points: [point("money", true)], first: { of, index, title } }, true); return [got.first?.title, got.by, got.first?.first]; };
+  expect(first("day", 1, "road")).toEqual(["road", "by road", true]);
+  expect(first("day", 0, "road")).toEqual(["road", "by road", true]);
+  expect(first("money", 0, "money")).toEqual(["money", "by money", true]);
+  expect([first("money", 0, "gone"), first(null, null, null)]).toEqual([[undefined, undefined, undefined], [undefined, undefined, undefined]]);
   const unsorted = (tone: string) => { const p = point("old", true, tone), got = kjoQuestions([], { points: [{ ...p, card: { ...p.card, side: undefined } }] }, false); return [got.questions[0]!.points.length, got.rest.length]; };
   expect([unsorted("risk"), unsorted("calm")]).toEqual([[1, 0], [0, 1]]); // a saving of an older money reading is no risk
   expect(kjoQuestions([], { points: [point("money", false)] }, true).questions.flatMap((q) => q.points.map((p) => p.first))).toEqual([undefined]);
@@ -199,7 +199,7 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
     { ...card, title: "The fence moves", text: "Its whole reason.", short: "It may cost KJO.", side: "lose", questions: [q(5), q(7)], answered: ["TQ-5"] },
     { ...card, title: "The tank", side: "delay", sum: "US$ 900", do: "Answer it.", questions: [q(6, "which tank rule applies")] }] });
   const onOpen = vi.fn(), letter = point({ title: "Fence letter", side: "lose", questions: [q(5)] });
-  render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
+  render(<TodayPart day="2026-03-10" beside={{ points: [letter], first: { of: "money", index: 0, title: "Fence letter" }, time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
   const lose = within((await screen.findByRole("heading", { name: "Where can KJO lose money?" })).closest("section")!);
   // it leads the page, so here it is named with what belongs to it, and told whole behind its name
   expect(lose.getByText(/^Fence letter, with: The fence moves/)).toBeVisible();

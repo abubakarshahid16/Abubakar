@@ -5,6 +5,7 @@
     GET /api/assistant/queries/{id}   the open query: what it asks, where it stands, what is missing (`chat_queries.explain`)
 All three are worked out by code, use no AI and only read.
     GET, POST /api/assistant/today    Claude's newest answer to "what should I decide today", and one press to ask it again (`assistant_today`)
+    GET /api/assistant/first          which matter comes first, for the Dashboard and the assistant alike (`first_matter`)
 
 The figures are Chat's own answers to the questions they open (`chat_queries.brief`), over the queries the caller may see.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -24,6 +26,7 @@ from .. import (
     assistant_today,
     chat_queries,
     chat_quick,
+    first_matter,
     schemas,
     technical_queries,
 )
@@ -88,6 +91,8 @@ class AssistantBriefOut(BaseModel):
     #: why this comes first (`assistant_opening`)
     first_why: str | None = None
     first_late: bool = True
+    #: the first step is one matter (`first_matter`), not a count: its button says so
+    first_one: bool = False
     #: what waits next, in one line each
     also: list[AssistantStep] = []
     #: what is new since `since`; []: nothing; None: the time of the last visit is not known
@@ -271,6 +276,22 @@ def assistant_today_shown(request: Request, scope: access.AccessScope = Depends(
     reject_unknown_params(request, set())
     _tables()
     return assistant_today.shown(scope)
+
+
+class AssistantFirstOut(BaseModel):
+    """The matter that comes first (`first_matter`): the card of one of the two readings, by its place and title. All None: nothing is proven."""
+
+    of: Literal["day", "money"] | None = None
+    index: int | None = None
+    title: str | None = None
+
+
+@router.get("/api/assistant/first", response_model=AssistantFirstOut, responses={**schemas.ERRORS_401})
+def assistant_first(request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    _require_identity_to_write(scope)
+    reject_unknown_params(request, set())
+    _tables()
+    return first_matter.now(scope) or {}
 
 
 @router.post("/api/assistant/today", response_model=AssistantTodayOut, responses={**schemas.ERRORS_401})

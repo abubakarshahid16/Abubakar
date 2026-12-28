@@ -224,6 +224,19 @@ describe("the page", () => {
     expect(await screen.findByRole("button", { name: /3 days late, reply approved, no sending recorded/ })).toBeInTheDocument();
   });
 
+  it("the page is headed by the matter the server puts first, not by the first risk it finds itself", async () => {
+    const b = brief({ late: [q("1", -3)] }), others = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    answer = { ...b, work: { kinds: [{ id: "TQ", label: "Technical queries", one: "technical query", many: "technical queries", sign: "other", total: 1, stages: { app: 1, engineer: 0, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [] }], weeks: [] } } as unknown as Brief;
+    const card = (title: string) => ({ title, text: `${title} matters.`, tone: "risk", proven: true, side: "delay", questions: [], papers: [] });
+    const day = { allowed: true, state: "ready", made_at: b.as_of, headline: "H", against: null, decide: null, limits: null, dropped: 0, note: null, cards: [card("Yard"), card("Road")] };
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
+      const path = String(input), json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+      return path.includes("/assistant/today") ? json(day) : path.includes("/assistant/first") ? json({ of: "day", index: 1, title: "Road" }) : others(input, init);
+    });
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
+  });
+
   it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {
     const line = (id: string, label: string, page: string, over: object) => ({
       id, label, one: label, many: label, sign: "other", total: 1, stages: { app: 0, engineer: 1, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page, search: null, items: [], ...over });

@@ -35,11 +35,12 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 
+from . import access
 from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick, first_matter
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -1338,8 +1339,9 @@ def ask(
         # the dates people typed in ("when does phase 2 start") go with the question as they go with the ways below
         dates_from = facts_turn.document_ids() if facts_text and facts is None else frozenset()
         typed_in = facts_text if facts is None and chat_analyst.hand_over(dates_from) == dates_from else ""
+        order = first_matter.for_the_reader(access.AccessScope(user_id=conversation.get("owner_user_id"), allowed_document_ids=allowed_document_ids, unrestricted=include_unowned_records, query_attachment_ids=query_attachment_ids)) if facts is None and analyst else ("", frozenset())
         counted = chat_analyst.answer(
-            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable, order=order,
             attachments=query_attachment_ids, beside=query_id, facts=facts, papers=of_papers and not analyst, typed_in=(typed_in, dates_from), conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,
