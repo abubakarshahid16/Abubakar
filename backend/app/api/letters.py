@@ -296,7 +296,7 @@ class LinkIn(BaseModel):
     agreed: bool
 
 
-class StageIn(BaseModel):
+class LetterStageIn(BaseModel):
     """Only the fields sent are changed."""
     model_config = {"extra": "forbid"}
     step: int | None = Field(None, ge=1, le=7)
@@ -306,14 +306,14 @@ class StageIn(BaseModel):
     note: str | None = Field(None, max_length=letter_stages.NOTE_MAX)
 
 
-class HistoryLineOut(BaseModel):
+class LetterHistoryLineOut(BaseModel):
     what: str
     at: str
     by: str | None = None
 
 
-class HistoryOut(BaseModel):
-    lines: list[HistoryLineOut]
+class LetterHistoryOut(BaseModel):
+    lines: list[LetterHistoryLineOut]
 
 
 def _administrator(scope: access.AccessScope) -> None:
@@ -496,7 +496,7 @@ def put_letter_reply(
 
 
 @router.put("/api/letters/{letter}/stage", response_model=LettersOut, responses=schemas.ERRORS_422)
-def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+def put_stage(letter: str, body: LetterStageIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
     """A person marks where a letter stands. "Reply needed: yes" starts the AI's reply when the letter's file is here and no text is."""
     _administrator(scope)
     _line(scope, letter)
@@ -514,7 +514,7 @@ def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(ac
     return _list(scope)
 
 
-@router.get("/api/letters/{letter}/history", response_model=HistoryOut, responses=schemas.ERRORS_422)
+@router.get("/api/letters/{letter}/history", response_model=LetterHistoryOut, responses=schemas.ERRORS_422)
 def get_history(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
     """What happened to this letter and who did it, the newest first."""
     _administrator(scope)

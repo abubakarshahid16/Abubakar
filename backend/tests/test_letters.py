@@ -1092,10 +1092,10 @@ def test_a_letter_with_no_file_can_be_marked_and_its_history_read(monkeypatch):
     monkeypatch.setattr(tq, "enabled", lambda: True)
     rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None)))
     letters.load_log(rows, "u1")
-    assert api.put_stage(A + "15", api.StageIn(reply_needed=True), scope=ALL())["rows"][0]["step"] == 4
+    assert api.put_stage(A + "15", api.LetterStageIn(reply_needed=True), scope=ALL())["rows"][0]["step"] == 4
     assert api.get_history(A + "15", scope=ALL())["lines"][0]["what"] == "reply needed: yes"
     with pytest.raises(HTTPException) as none:
-        api.put_stage(A + "99", api.StageIn(step=2), scope=ALL())
+        api.put_stage(A + "99", api.LetterStageIn(step=2), scope=ALL())
     assert none.value.status_code == 404
 
 
