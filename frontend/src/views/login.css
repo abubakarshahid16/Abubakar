@@ -3,7 +3,7 @@
    Without a picture on this computer the same page stands on the band's dark colours. */
 main.sign-in {
   position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 28px;
-  min-height: 100vh; min-height: 100dvh; padding: 32px 20px 40px; color: var(--kit-band-fg);
+  min-height: 100vh; min-height: 100dvh; padding: 32px 20px 64px; color: var(--kit-band-fg);
   background: radial-gradient(90% 90% at 88% 0%, #274673 0%, transparent 60%), radial-gradient(90% 80% at 0% 110%, #12474f 0%, transparent 60%), var(--kit-band-bg);
 }
 
@@ -12,11 +12,11 @@ main.sign-in {
 .sign-in__photo { z-index: -2; object-fit: cover; object-position: 50% 60%; }
 main.sign-in::before { content: ""; z-index: -1; background: linear-gradient(180deg, rgb(8 16 30 / 0.84) 0, rgb(8 16 30 / 0.78) 320px, rgb(8 16 30 / 0.3) 100%); }
 main.sign-in[data-photo] .sign-in__photo, main.sign-in[data-photo]::before { opacity: 1; }
-main.sign-in button.kit-film__stop { top: 12px; bottom: auto; }
+main.sign-in button.kit-film__stop { inset: auto 14px 10px auto; }
 
 /* the app's name, a thin upright line, the project's name */
 .sign-in__words { min-width: 0; }
-.sign-in__names { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding-right: 48px; }
+.sign-in__names { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 main.sign-in .sign-in__names h1 { margin: 0 0 0 -0.04em; font-size: 44px; line-height: 1.1; font-weight: var(--weight-head); letter-spacing: -0.03em; color: var(--kit-band-fg); }
 /* it may take two lines; its letters get smaller with their number (--letters), so that it is never cut */
 main.sign-in .sign-in__project { min-width: 0; max-width: 13em; margin: 0; padding: 4px 0 4px 16px; border-left: 1px solid rgb(255 255 255 / 0.5); font-size: clamp(16px, calc(300px / var(--letters)), 22px); line-height: 1.2; font-weight: var(--weight-strong); letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; color: var(--kit-band-fg); }
@@ -48,7 +48,7 @@ main.sign-in .sign-in__after .kit-fold__title { display: flex; align-items: cent
 @media (min-width: 900px) {
   main.sign-in { grid-template-columns: minmax(0, 1fr) minmax(400px, 440px); align-content: center; align-items: center; gap: clamp(32px, 6vw, 120px); padding: 40px clamp(40px, 7vw, 150px); }
   main.sign-in::before { background: linear-gradient(90deg, rgb(8 16 30 / 0.86) 0, rgb(8 16 30 / 0.74) 46%, rgb(8 16 30 / 0.12) 82%, rgb(8 16 30 / 0.12) 100%); }
-  .sign-in__names { gap: 14px clamp(20px, 2vw, 32px); padding-right: 0; }
+  .sign-in__names { gap: 14px clamp(20px, 2vw, 32px); }
   main.sign-in .sign-in__names h1 { font-size: clamp(60px, 7vw, 112px); line-height: 1; }
   main.sign-in .sign-in__project { padding: 6px 0 6px clamp(20px, 2vw, 32px); font-size: clamp(20px, calc(30vw / var(--letters)), clamp(24px, 2.6vw, 40px)); }
   main.sign-in .sign-in__line { margin-top: 20px; font-size: clamp(20px, 1.9vw, 28px); }
