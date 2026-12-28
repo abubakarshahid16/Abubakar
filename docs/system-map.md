@@ -920,7 +920,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `vector_table` | Every search vector in one mapped table: the quick half of the search by meaning; a paper that changed since is asked in the index |
 | `vectorcache` | The exact numpy backend of the vector store: one memory-mapped matrix |
 | `vision_reader` | Read a contractor datasheet into facts |
-| `warmup` | Background warm-up at startup: models and acronym maps, off the request path |
+| `warmup` | Background warm-up at startup: the Dashboard's two slow answers first, then models, search table and acronym maps, off the request path |
 | `fact_api` | POST /api/reviews/facts/{id}/confirm - an engineer confirms one datasheet value (#473) |
 | `watch_api` | GET /api/watch/status - what the watched drop folder is doing |
 | `watcher` | Watched-folder auto-ingest |

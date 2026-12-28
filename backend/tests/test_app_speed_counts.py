@@ -314,6 +314,40 @@ def test_what_papers_ask_for_is_read_ahead_after_a_start_and_nothing_is_written(
     assert [(i["wbs_code"], i["source_document_id"]) for i in found] == [("3.4", "b")]
 
 
+def test_the_dashboards_two_slow_answers_are_worked_out_first_after_a_start_and_nothing_is_written(
+    conn, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from app import dashboard_brief, main, warmup
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "startup_warmup", True)
+    _write(conn, "a", 0)
+    monkeypatch.setattr(settings, "watch_folder", "")
+    first = warmup.STEPS[0]
+    monkeypatch.setattr(warmup, "STEPS", ())
+    with TestClient(main.app):  # a start makes its tables before the warm-up
+        pass
+    seen, brief, figures = [], dashboard_brief.brief, main.review_dashboard_figures
+    monkeypatch.setattr(
+        dashboard_brief,
+        "brief",
+        lambda s, **how: seen.append(s.allowed_document_ids) or brief(s, **how),
+    )
+    monkeypatch.setattr(
+        main,
+        "review_dashboard_figures",
+        lambda s: seen.append(s.allowed_document_ids) or figures(s),
+    )
+    before = list(conn.iterdump())
+    name, step = first
+    assert name == "dashboard"  # the page the app opens on
+    warmup.start(((name, step),)).join(30)
+    assert warmup.status()[name]["ok"] is True, warmup.status()
+    assert seen == [frozenset({"a"})] * 2 and list(conn.iterdump()) == before
+
+
 def test_a_paper_taken_out_of_the_index_takes_its_number_with_it(conn):
     """`sheet_chunks.withhold` (a workbook marked as the comment-sheet template) goes through the one function that keeps the numbers."""
     import inspect

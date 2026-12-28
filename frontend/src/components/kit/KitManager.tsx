@@ -197,6 +197,8 @@ export function AboutOne({ children }: { children: ReactNode }) {
 export function ClosedFrame({ title, page }: { title: string; page: string }) {
   return <iframe className="kit-closed-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} />;
 }
+/** The scene's place while nobody knows yet what stands in it. */
+export const SceneRoom = () => <div className="kit-scene" aria-hidden="true" />;
 /** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
  *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
 export function Scene({ title, picture, film, action, testId }: { title: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {

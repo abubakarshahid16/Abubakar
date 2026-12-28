@@ -1,4 +1,4 @@
-"""Background warm-up at startup: models and acronym maps, off the request path.
+"""Background warm-up at startup: the Dashboard's slow answers, models and acronym maps, off the request path.
 
 WHY. Nothing was warm when the server started (perf audit item 4). The first
 question paid the e5 session load (1.0-1.35 s), the reranker's, and a harvest
@@ -76,6 +76,16 @@ def _deliverables() -> None:
     deliverables.read_ahead()
 
 
+def _dashboard() -> None:
+    """The Dashboard's two slow answers once, for the whole library: 11 and 8 seconds for whoever opened the app first (28 Dec 2026).
+    The answers are thrown away; what they read stays in the caches that every reader's own answer uses."""
+    from . import access, dashboard_brief, main
+
+    scope = access.unrestricted_scope()
+    dashboard_brief.brief(scope, read=False)
+    main.review_dashboard_figures(scope)
+
+
 def _register() -> None:
     from . import document_register_list
 
@@ -84,6 +94,7 @@ def _register() -> None:
 
 #: Order matters only for what the first question needs soonest.
 STEPS: tuple[tuple[str, object], ...] = (
+    ("dashboard", _dashboard),  # seconds: the page the app opens on
     ("embedder", _embedder),
     ("reranker", _reranker),
     ("search_table", _search_table),  # about a second: the vectors every question over the library is compared with

@@ -33,7 +33,7 @@ import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, READING_FIGURES, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
@@ -48,9 +48,12 @@ const FEW_CHANGES = 3;
 
 /** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
 const clock = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
+function dayName(day: string): string {
+  const p = dayParts(day);
+  return `${p.name} ${p.date} ${p.month}`;
+}
 function readAt(brief: Brief): string {
-  const p = dayParts(brief.today);
-  return `${p.name} ${p.date} ${p.month}, updated ${clock(brief.as_of)} Saudi time`;
+  return `${dayName(brief.today)}, updated ${clock(brief.as_of)} Saudi time`;
 }
 const changedAt = (iso: string, today: string) => (saudiDay(iso) === today ? clock(iso) : "Yesterday");
 
@@ -68,7 +71,7 @@ export interface DashboardBriefProps {
 /** The project's film stands over everything (owner, 28 Dec 2026), also while the figures are read; what is urgent comes right under it. */
 export function DashboardBrief(props: DashboardBriefProps) {
   const scene = useProjectCard();
-  return <>{scene.open ? <div className="kit-manager kit-manager--top"><ProjectViewCard card={scene} onOpen={props.onOpen} /></div> : null}<Day {...props} /></>;
+  return <>{scene.open || scene.room ? <div className="kit-manager kit-manager--top"><ProjectViewCard card={scene} onOpen={props.onOpen} /></div> : null}<Day {...props} /></>;
 }
 
 function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
@@ -82,37 +85,39 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
   const [before, setBefore] = useLast<string | null>("before", null);
   const seen = useRef(false);
 
-  const load = useCallback(() => Promise.all([
-    dashboardBrief().then((r) => { if (r.ok && !seen.current) { seen.current = true; setBefore(visit(r.data.as_of)); } setBrief(r.ok ? r.data : null); }),
-    reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
-  ]), [setBrief, setReviews, setBefore]);
+  // the day first and alone: what only the lower parts need is asked for after it, or the slowest answers hold up the first screen
+  const load = useCallback(() => dashboardBrief().then((r) => { if (r.ok && !seen.current) { seen.current = true; setBefore(visit(r.data.as_of)); } setBrief(r.ok ? r.data : null); })
+    .then(() => reviewsApi.dashboard()).then((r) => setReviews(r.ok ? r.data : null)), [setBrief, setReviews, setBefore]);
   usePoll(load, false);
+  const begun = brief !== undefined;
   // the list of missing standards reads every citation: once per visit is enough
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
-  useEffect(() => { void loadMissing(); }, [loadMissing]);
+  useEffect(() => { if (begun) void loadMissing(); }, [begun, loadMissing]);
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
-  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [setPeople]);
+  useEffect(() => { if (!begun) return undefined; let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [begun, setPeople]);
 
-  const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
-  const first = useFirst(!!brief?.work && !day.waiting && !money.waiting, `${brief?.today} ${standOf(day.today)} ${standOf(money.reading.today)}`);
+  const today = brief?.today ?? saudiDay(new Date().toISOString())!; // the AI's readings do not wait for the counts
+  const money = useMoneyPart(today, onOpen), day = useDay();
+  const first = useFirst(!day.waiting && !money.waiting, `${today} ${standOf(day.today)} ${standOf(money.reading.today)}`);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   // the headline is drawn once, with everything that decides it: another one a moment later reads as a mistake
-  if (brief && work && (day.waiting || money.waiting || (first.waiting && day.today !== null))) return <Band titleId="dashboard-title" title={READING_FIGURES} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>{null}</Band>;
-  if (brief && work) {
-    const list = needs(figures), changed = groupChanges(brief.changes, saudiDay).length;
-    const beside = { points: money.points, time: money.time, sure: money.sure, first: first.first, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
-    const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
+  const decided = !day.waiting && !money.waiting && !(first.waiting && day.today !== null);
+  // each part as soon as its own answers are here; what is still read keeps its room, so nothing jumps
+  if (brief === undefined || work) {
+    const list = needs(figures), changed = groupChanges(brief?.changes ?? [], saudiDay).length;
+    const beside = { points: money.points, time: money.time, sure: money.sure, first: first.first, unproven: money.unproven, rights: rightsOf(money.money), late: work ? lateOnUs(work, today, people, setNaming, onOpen) : [] };
+    const kjo = day.today && decided ? dayOf(day.today, today, beside, onOpen) : null;
     const row = (key: "lose" | "save" | "delay", one: string, many: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? []).filter((a) => !a.key.endsWith("-save"))]), /* a saving told again inside its own matter is no second one */ proven = points.filter((p) => p.proven !== false), open = points.length - proven.length;
       return { key, value: proven.length, words: proven.length === 1 ? one : many, names: proven.map((p) => p.title), more: open > 0 ? `${open} ${proven.length > 0 ? "more" : open === 1 ? one : many}, not proven by a paper` : undefined, none: open > 0 ? "" : kjo?.sure ? `No ${one} found by the AI` : `${many.charAt(0).toUpperCase()}${many.slice(1)}: not known now`, onOpen: () => { const at = document.getElementById(`today-title-${key}`); at?.scrollIntoView({ behavior: "smooth", block: "center" }); at?.focus({ preventScroll: true }); } }; };
-    const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined };
+    const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: work && kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined, reading: { first: !decided, days: money.money === null && money.waiting } };
     return (
       <>
-        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}>{first.lost ? <Small>Which matter comes first could not be read just now. <LinkButton tone="inherit" onClick={first.again}>Try again</LinkButton></Small> : null}<SinceLast brief={brief} before={before} onOpen={onOpen} />
-          <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money && (money.money.terms || money.reading.today) ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
+        <ManagerBand work={work} today={today} onOpen={onOpen} eyebrow={brief ? readAt(brief) : dayName(today)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}>{first.lost ? <Small>Which matter comes first could not be read just now. <LinkButton tone="inherit" onClick={first.again}>Try again</LinkButton></Small> : null}{brief ? <><SinceLast brief={brief} before={before} onOpen={onOpen} />
+          <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money && (money.money.terms || money.reading.today) ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></> : null}</ManagerBand>
         <div className="kit-manager">
-          <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
-          <DoorsPart brief={brief} work={work} onOpen={onOpen} figures={<>
+          <TodayView reading={day} day={today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={!decided || !work} quick={work ? quickest(work) : undefined} onOpen={onOpen} counted={(buttons, lead) => (work ? <DecisionPart actions={buttons} lead={lead} work={work} today={today} people={people} onName={setNaming} onOpen={onOpen} /> : null)} />
+          {brief && work ? <><DoorsPart brief={brief} work={work} onOpen={onOpen} figures={<>
             <Pair>
               <Late work={work} />
               <Trend brief={brief} />
@@ -129,14 +134,13 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
             </Fold>
           </DoorsPart>
           <MoneyPart part={money} told={day.today !== null} rightsTold={!!kjo?.questions} />
-          <NewsPart />
+          <NewsPart /></> : null}
         </div>
       </>
     );
   }
   const list = needs(figures);
-  // the reviews and standards arrive first: alone they would look like the whole day, so nothing is listed before the day is read
-  const current = brief === undefined ? undefined : list.find((x) => x.id === chosen) ?? list[0];
+  const current = list.find((x) => x.id === chosen) ?? list[0];
   const gone = missingFigures(figures);
 
   return (
