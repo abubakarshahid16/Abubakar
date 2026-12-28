@@ -86,6 +86,33 @@ describe("the opened query in the owner's order", () => {
     expect(api.returnedDocument).not.toHaveBeenCalled();
   });
 
+  describe("a file nobody has read", () => {
+    const UNREAD = "Not read, so this reply does not know what stands in it: list.xlsx. Open it yourself.";
+    const ready = { ...base.ready, approval_hold: null, marks: [UNREAD, "Another invented point."] };
+
+    it("stands in plain sight above an approved reply that is not sent, and the approval stays", async () => {
+      await open({ status: "approved", ready });
+      const line = screen.getByText(UNREAD);
+      expect(line.closest("details")).toBeNull();
+      expect(screen.getAllByText(UNREAD, { exact: false })).toHaveLength(1); // not a second time in the team notes
+      expect(inOrder([screen.getByTestId("before-sending"), screen.getByTestId("what-now"), screen.getByRole("heading", { name: /^Proposed COMPANY response/ })])).toBe(true);
+      expect(screen.getByTestId("before-sending")).not.toHaveTextContent("Another invented point");
+      expect(within(screen.getByTestId("engineering-approval")).getByRole("button", { name: /Take back the approval/ })).toBeInTheDocument();
+    });
+
+    it("stands among the points of a reply that waits, not in a second place", async () => {
+      await open({ ready });
+      expect(screen.queryByTestId("before-sending")).toBeNull();
+      expect(screen.getByTestId("decision-marks")).toHaveTextContent(UNREAD);
+    });
+
+    it.each([["sent", null], ["resolved", null], ["approved", { state: "replied", replied_on: null, held: true, source: "x" }]])("is kept in the team notes once a sending is recorded (%s)", async (status, on_record) => {
+      await open({ status, ready, inbox: { ...((base as { inbox?: object }).inbox ?? { status, next_action: "None" }), on_record } });
+      expect(screen.queryByTestId("before-sending")).toBeNull();
+      expect(screen.getByTestId("team-notes")).toHaveTextContent(UNREAD);
+    });
+  });
+
   it("the form switched off: the reply letter is the Word download, approval and email stay named", async () => {
     api.returnedDocument.mockResolvedValue({ ok: false, error: { message: "switched off on this computer" } });
     await open({ status: "approved", ready: { ...base.ready, approval_hold: null } });
