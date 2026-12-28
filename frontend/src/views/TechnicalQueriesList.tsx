@@ -6,8 +6,9 @@
  */
 import { useState, type ReactNode } from "react";
 
-import { Button, ChipButton, Filters, GroupedTable, LinkButton, MoreMenu, Notice, OneLine, OpenButton, PageHeader, Small, Stack, StatusChip, Tag } from "../components/kit/Kit";
+import { Button, ChipButton, Filters, GroupedTable, LinkButton, MoreMenu, Notice, OneLine, OpenButton, PageHeader, Small, Stack, StatusChip, Tag, TextField } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
+import { findIn } from "../format/findIn";
 import { formatSaudi, saudiDay } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
@@ -83,6 +84,7 @@ export function TechnicalQueriesList(props: {
   // TQs AND CFCs APART (owner, 23 Dec 2026): one press, always in sight
   const [kind, setKind] = useState<string | null>(kindFromAddress); // "?kind=TQ": the Dashboard opens the kind that was pressed
   const [byNumber, setByNumber] = useState(false);
+  const [words, setWords] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null); // the query whose deadline is being confirmed
   const real = items.filter((item) => !inboxOf(item).test); // a record made to try the app is in no figure
   const ofKind = (k: string) => real.filter((item) => kindOf(item) === k).length;
@@ -93,8 +95,10 @@ export function TechnicalQueriesList(props: {
   const pool = items.filter((item) => !kind || !held.includes(kind) || kindOf(item) === kind);
   const line = countLine(pool);
   const count = (view: QuickView) => pool.filter((item) => quickMatch(view, item, today)).length;
-  const shown = pool.filter((item) => !quick || quickMatch(quick, item, today))
+  const found = findIn(items, words, findWords);
+  const shown = pool.filter((item) => found.includes(item) && (!quick || quickMatch(quick, item, today)))
     .sort((a, b) => (byNumber ? 0 : firstThings(a, b)) || byNumberOrder(a, b));
+  const elsewhere = shown.length === 0 && words.trim() ? found.length : 0; // "none" is no answer where another list has it
   const width = numberWidth(items);
   const noContractor = real.filter((item) => !item.contractor_name).length;
   const nobodyAll = real.length > 1 && real.every((i) => !i.assignee_user_id);
@@ -152,6 +156,7 @@ export function TechnicalQueriesList(props: {
           {([[null, `All ${real.length}`], ...kinds.map((k) => [k, `${k === "other" ? "Other" : k} ${ofKind(k)}`])] as Array<[string | null, string]>).map(([k, words]) => (
             <Button key={words} size="sm" variant={kind === k && !(k === null && quick) ? "primary" : "secondary"} aria-pressed={kind === k && !(k === null && quick)} onClick={() => { setKind(k); if (k === null) props.onQuick(null); }}>{words}</Button>))}
         </div> : null}
+        {items.length > 0 ? <TextField id="query-find" type="search" label="Find a question" value={words} placeholder="Number or words of the subject" onChange={(e) => setWords(e.target.value)} /> : null}
         {/* A FEW BY SIGHT, THE REST BEHIND "FILTERS" (owner, 25 Dec 2026: the rows of counters were confusing): the work that waits; every other
             figure is one press away, and a filter that is on always stays in sight */}
         {items.length > 0 ? <Filters label="Inbox filters">
@@ -186,7 +191,7 @@ export function TechnicalQueriesList(props: {
       {!NEW_LOOK ? setupNotes(noContractor, nobodyAll, real.length, props.isAdmin) : null}
       {props.rowsHidden ? null : <div className={`kit-stack kit-gap-2${props.shortList ? " kit-short-list" : ""}`} aria-label="Technical query list">
         {items.length === 0 && !props.loading ? <Small>{props.importing ? "The import is running: queries appear here as their messages arrive." : "No technical queries have been imported."}</Small> : null}
-        {items.length > 0 && shown.length === 0 ? <Small>None right now.</Small> : null}
+        {items.length > 0 && shown.length === 0 ? <Small>{words.trim() ? "No question here has these words." : "None right now."}{elsewhere > 0 ? <> <LinkButton tone="action" onClick={() => { setKind(null); props.onQuick(null); }}>Show the {elsewhere} found among all questions</LinkButton></> : null}</Small> : null}
         {shown.length > 0 ? <GroupedTable caption="Technical queries and CFCs: late or due within a week first, then the newest e-mail first. Times are Saudi time." columns={COLUMNS}
           groups={groups(shown, byNumber).map(({ day, rows }) => ({
             key: day ?? "none",
@@ -216,6 +221,11 @@ function setupNotes(noContractor: number, nobodyAll: boolean, total: number, isA
       {contractor ? <p>{contractor}</p> : null}
     </div>
   );
+}
+
+/** What a question can be found by: its number, the subject, the contractor. */
+function findWords(item: TechnicalQuery): string {
+  return [queryTag(item), item.ref_number && `${item.ref_type ?? ""}-${item.ref_number}`, listSubject(item), item.subject, item.contractor_name].filter(Boolean).join(" ");
 }
 
 /** The key of the group above the days. */
