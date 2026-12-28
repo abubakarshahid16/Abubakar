@@ -707,6 +707,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "counts": {},
                 "late": 0,
                 "hidden": 0,
+                "hidden_numbers": [],
                 "problems": {},
                 "waiting": 0,
                 "log_loaded_at": None,
@@ -868,6 +869,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         "counts": dict(counts),
         "late": sum(1 for r in came if r["days_late"] and r["state"] in WAITING),
         "hidden": len(letters - seen) + len(waiting & shut),
+        "hidden_numbers": sorted((letters | shut) - seen, key=_parts),  # for code alone: never written out
         "problems": {
             **_missing(letters, seen, log, named, {x for x in held if _parts(x)[0] in series}),
             "unsure": sorted(unsure - shut, key=_parts),

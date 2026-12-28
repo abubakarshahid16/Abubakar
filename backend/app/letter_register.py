@@ -53,20 +53,21 @@ def _stage(row: dict[str, Any]) -> str | None:
     return f"{row['step']}. {row['step_name']}" if row["step"] else row["log_stage"]
 
 
-def _line(n: int, row: dict[str, Any], logged: dict, seen: set[str]) -> list[Any]:
+def _line(n: int, row: dict[str, Any], logged: dict, hidden: set[str]) -> list[Any]:
     # confirmed links, and the replies the log itself names; a refused one is not among the row's replies, a hidden one is never written
     named = {letters.key(n): n for n in logged.get("replies", [])}
     replies = [r for r in row["replies"] if (r["link"] == letters.CONFIRMED or r["letter"] in named) and not r["letter"].startswith("hidden-")]
     wanted = row["reply_needed"]
     return [
-        n, row["reference"], _day(row["dated"]), " ".join(a for a in logged.get("answers", []) if letters.key(a) in seen), row["subject"],
+        n, row["reference"], _day(row["dated"]), " ".join(a for a in logged.get("answers", []) if letters.key(a) not in hidden), row["subject"],
         None if wanted is None else "Yes" if wanted else "No", _day(row["due"]), row["person"], row["sent_to"], row["came_back"],
         " ".join(_written(r["reference"], named) for r in replies), _day(logged.get("replied_on")), _stage(row), _status(row), row["their_status"], row["note"],
     ]  # fmt: skip
 
 
-def workbook(rows: list[dict[str, Any]]) -> bytes:
-    """The rows of `letters.overview` as two sheets: the contractor's letters, then ours and any whose side cannot be told."""
+def workbook(rows: list[dict[str, Any]], hidden: list[str]) -> bytes:
+    """The rows of `letters.overview` as two sheets: the contractor's letters, then ours and any whose side cannot be told. `hidden`: the
+    letters the caller may not open; their numbers are never written, every other number the log names is kept."""
     with connect() as conn:
         log = letters._log_lines(conn)
     book = Workbook()
@@ -77,7 +78,7 @@ def workbook(rows: list[dict[str, Any]]) -> bytes:
             _write(ws, 1, col, name).font = Font(bold=True)
             ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = width
         for n, row in enumerate(sorted(mine, key=lambda r: letters._parts(r["letter"])), 1):
-            for col, value in enumerate(_line(n, row, log.get(row["letter"], {}), {r["letter"] for r in rows}), 1):
+            for col, value in enumerate(_line(n, row, log.get(row["letter"], {}), set(hidden)), 1):
                 cell = _write(ws, n + 1, col, value)
                 cell.alignment = Alignment(vertical="top", wrap_text=True)
                 if isinstance(value, date):

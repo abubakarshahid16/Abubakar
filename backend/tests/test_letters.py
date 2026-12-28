@@ -1157,3 +1157,11 @@ def test_a_letter_of_the_same_series_is_never_linked_as_the_reply():
     for other in (A + "16", A + "15"):
         with pytest.raises((ValueError, LookupError)):
             letters.link(A + "15", other, True, "u1")
+
+
+def test_the_register_keeps_a_named_number_the_app_holds_nothing_of(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(_log((MINE + "00015", date(2031, 1, 5), B + "0002-31 " + B + "0003-31", "PUMPS", "Yes", None, None, None, None, "Open")))
+    letters.load_log(rows, "u1")
+    again, _ = letter_log.read(api.get_register(scope=ALL()).body)
+    assert again[0].answers == rows[0].answers and len(rows[0].answers) == 2

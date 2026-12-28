@@ -553,7 +553,8 @@ def get_register(scope: access.AccessScope = Depends(access.current_scope)) -> R
     """The letter register as an Excel file, with the column names of an office's own log."""
     _administrator(scope)
     name = f"letter-register-{technical_query_inbox.today().isoformat()}.xlsx"
-    return Response(letter_register.workbook(_rows(scope)), media_type=_XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    found = letters.overview(scope, technical_query_inbox.today())
+    return Response(letter_register.workbook(found["rows"], found["hidden_numbers"]), media_type=_XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.post("/api/letters/write", response_model=LettersOut, responses=schemas.ERRORS_422)
