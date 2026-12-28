@@ -44,7 +44,10 @@ FRAME = 1024 * 1024          # payload of one message
 DIGEST = 16                  # bytes kept of a block's SHA-256; the whole file is proven by its full SHA-256
 MANIFEST = "MANIFEST.json"
 #: Never left out, whatever a pattern says: the live database and the papers, pictures, mails and forms its rows point at.
-ALWAYS = ("rag_intelligence.sqlite", "uploads", "page_images", "technical_query_mail", "query_returns")
+#: Also the lists that say what may go to the AI, and what was spent: without them the other Mac would be less careful.
+ALWAYS = ("rag_intelligence.sqlite", "uploads", "page_images", "technical_query_mail", "query_returns",
+          "claude_blocked_hashes.json", "claude_approved_documents.json", "claude_spend.jsonl")
+SILENCE = 180                # seconds without a byte after which the other side gives up a connection
 THREADS = min(8, os.cpu_count() or 1)
 
 
@@ -54,6 +57,14 @@ class Refused(RuntimeError):
 
 class Lost(RuntimeError):
     """The connection ended; try again."""
+
+
+class NoStart(Lost):
+    """Not even a first word: the network is away, or the key is not accepted."""
+
+
+class Busy(Lost):
+    """An earlier run still holds the set there; try again."""
 
 
 # ---------------------------------------------------------------- both sides
@@ -133,14 +144,13 @@ def leave_out(manifest: dict, patterns: list) -> tuple[dict, bytes, list]:
         counts[p] = [0, 0]
     kept, out = [], []
     for f in manifest["files"]:
-        parts = f["path"].split("/")
-        heads = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
-        hit = next((p for p in patterns if any(fnmatch.fnmatchcase(h, p.rstrip("/")) for h in heads)), None)
+        hit = hit_by(f["path"], patterns)
         if hit is None:
             kept.append(f)
             continue
-        if parts[0] in ALWAYS:
-            raise Refused(f"the leave-out list would leave out something of {parts[0]}, which must always go")
+        top = f["path"].split("/")[0]
+        if top in ALWAYS:
+            raise Refused(f"the leave-out list would leave out something of {top}, which must always go")
         counts[hit][0] += 1
         counts[hit][1] += f["bytes"]
         out.append(f)
@@ -149,6 +159,13 @@ def leave_out(manifest: dict, patterns: list) -> tuple[dict, bytes, list]:
     names = {f["path"] for f in kept}
     small = {**manifest, "files": kept, "databases": {k: v for k, v in manifest["databases"].items() if k in names}, "left_out": out}
     return small, json.dumps(small, indent=1, sort_keys=True).encode(), [(p, *c) for p, c in counts.items()]
+
+
+def hit_by(path: str, patterns: list) -> str | None:
+    """The pattern that names this file or a folder it lies in."""
+    parts = path.split("/")
+    heads = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+    return next((p for p in patterns if any(fnmatch.fnmatchcase(h, p.rstrip("/")) for h in heads)), None)
 
 
 def called(files: list, k: int) -> str:
@@ -171,26 +188,50 @@ def clone(source: Path, target: Path) -> None:
         raise Refused(f"cannot clone on this disk ({os.strerror(code)})")
 
 
+@contextlib.contextmanager
+def not_for_ever(seconds: int):
+    """A cable pulled out ends the sender, but this side may never hear of it: a wait that is too long ends the run, and with it the lock."""
+    def over(*_):
+        raise Lost("no word from the other side")
+    before = signal.signal(signal.SIGALRM, over)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def inside(path: Path, folder: Path) -> bool:
+    """Is `path` this folder or in it? By the folders themselves: APFS takes a name in any case."""
+    return any(p.exists() and p.samefile(folder) for p in (path, *path.parents))
+
+
 class Receiver:
-    def __init__(self, f_in, f_out):
-        self.i, self.o, self.times = f_in, f_out, {}
+    def __init__(self, f_in, f_out, silence: int = SILENCE):
+        self.i, self.o, self.times, self.silence = f_in, f_out, {}, silence
 
     def put(self, head: dict, body: bytes = b"") -> None:
-        self.o.write(packed(head, body))
-        self.o.flush()
+        with not_for_ever(self.silence):
+            self.o.write(packed(head, body))
+            self.o.flush()
+
+    def get(self) -> tuple[dict, bytes]:
+        with not_for_ever(self.silence):
+            return get(self.i)
 
     def timed(self, name: str, t0: float) -> None:
         self.times[name] = round(self.times.get(name, 0) + time.time() - t0, 1)
 
     def run(self) -> None:
-        hello, raw = get(self.i)
+        hello, raw = self.get()
         manifest, raw, _ = leave_out(read_manifest(raw), hello["leave_out"])
         self.files = manifest["files"]
         name, self.looks = hello["name"], hello["looks"]
         if len(self.looks) != len(self.files):
             raise Refused("damaged message")
-        if name in ("", ".", "..") or "/" in name:
-            raise Refused("bad set name")
+        if name in ("", ".", "..") or "/" in name or name.endswith(".unproven"):
+            raise Refused("bad set name, or a set that is not proven")
         root, self.old = Path(hello["root"]), Path(hello["old"])
         restore = Path(hello["restore"]) if hello["restore"] else None
         self.final, self.work = root / name, root / f"arriving-{name}"
@@ -200,33 +241,30 @@ class Receiver:
         if hello["use"] == "last" and not (self.old / MANIFEST).is_file():
             raise Refused(f"the earlier copy has no {MANIFEST}: the last run needs the result of the run before")
         rootr, oldr = root.resolve(), self.old.resolve()
-        if (rootr / name).is_relative_to(oldr) or oldr.is_relative_to(rootr / f"arriving-{name}"):
+        if inside(rootr, oldr) or (self.work.exists() and inside(oldr, self.work)):
             raise Refused("the new set would lie inside the earlier copy")
         if restore:
             if not restore.is_absolute() or not restore.parent.is_dir() or not Path(hello["tool"]).is_file():
                 raise Refused("the folder for the restored data or backup_data.py is not there")
-            if restore.resolve().is_relative_to(oldr) or (restore.name == "data" and restore.resolve().parent.name == "backend"):
+            if inside(restore.resolve(), oldr) or (restore.name == "data" and restore.resolve().parent.name == "backend"):
                 raise Refused("will not restore into the earlier copy or into an app's live data folder")
-        if self.final.exists():
-            if (self.final / MANIFEST).read_bytes() != raw:
-                raise Refused("another set with this name is already there")
-            if restore and not restore.exists():
-                raise Refused("the set is already there, but the restored folder is not: restore it with backup_data.py")
-            self.prove(self.final)
-            self.put({"t": "done", "already": True, "times": self.times})
+        if self.already(raw, restore):
             return
         if restore and restore.exists():
             raise Refused("the folder for the restored data already exists")
         self.work.mkdir(mode=0o700, exist_ok=True)
         self.lock = (self.work / "lock").open("w")
-        for _ in range(240):            # the other end of a cut connection may still be finishing
+        for _ in range(2 * self.silence):            # the other end of a cut connection may still be finishing
             try:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
                 time.sleep(0.5)
         else:
-            raise Refused("another run is at work on this set")
+            raise Busy("another run is at work on this set")
+        if self.already(raw, restore):  # it was finished by the run this one waited for
+            shutil.rmtree(self.work, ignore_errors=True)
+            return
         self.set, self.incoming = self.work / "set", self.work / "incoming"
         self.set.mkdir(exist_ok=True)
         self.incoming.mkdir(exist_ok=True)
@@ -246,14 +284,30 @@ class Receiver:
             self.dress(k, target)
         self.prove(self.set, repair=True)
         (self.set / MANIFEST).write_bytes(raw)
+        os.sync()
         rows = None
         if restore:
             rows = self.restore(hello["tool"], restore)
+            os.sync()
         self.set.rename(self.final)
         if restore:
             self.unproven(restore).rename(restore)
         shutil.rmtree(self.work)          # only this run's own empty folders, list and lock
         self.put({"t": "done", "already": False, "times": self.times, "restored": rows})
+
+    def already(self, raw: bytes, restore: Path | None) -> bool:
+        """The set stands there from an earlier run: prove it again, and the restored data too."""
+        if not self.final.exists():
+            return False
+        if not (self.final / MANIFEST).is_file() or (self.final / MANIFEST).read_bytes() != raw:
+            raise Refused("another set with this name is already there")
+        if restore and not restore.exists():
+            raise Refused("the set is already there, but the restored folder is not: restore it with backup_data.py")
+        for folder in (self.final, restore):
+            if folder:
+                self.prove(folder)
+        self.put({"t": "done", "already": True, "times": self.times})
+        return True
 
     def compare(self, hello: dict, restore: bool) -> tuple[list, int]:
         """Which files must travel. Refuses for want of space before anything is written."""
@@ -327,7 +381,7 @@ class Receiver:
                     self.put({"t": "old"}, old)
                 earlier = source.open("rb") if has_old else None
                 while True:
-                    head, body = get(self.i)
+                    head, body = self.get()
                     if head["t"] == "end":
                         break
                     at = 0
@@ -350,7 +404,7 @@ class Receiver:
         else:
             with part.open("wb") as out:
                 while True:
-                    head, body = get(self.i)
+                    head, body = self.get()
                     if head["t"] == "end":
                         break
                     out.write(body)
@@ -373,7 +427,7 @@ class Receiver:
         with ThreadPoolExecutor(THREADS) as pool:
             bad = [k for k, ok in enumerate(pool.map(good, self.files)) if not ok]
         named = {f["path"] for f in self.files} | {MANIFEST}
-        extra = [p for p in folder.rglob("*") if not p.is_dir() and p.relative_to(folder).as_posix() not in named]
+        extra = [p for p in folder.rglob("*") if not p.is_dir() and p.name != ".DS_Store" and p.relative_to(folder).as_posix() not in named]
         self.timed("proof", t0)
         if bad and repair:              # our own unfinished copy: taken out so that the next run brings it again
             for k in bad:
@@ -382,6 +436,9 @@ class Receiver:
             raise Refused(f"{len(bad)} file(s) do not match the manifest, first {called(self.files, bad[0])}; nothing was put in place")
         if extra:
             raise Refused(f"{len(extra)} file(s) that the manifest does not name; nothing was put in place")
+        if repair:                      # a run that was killed between the copy of a file and its rights and time
+            for k, f in enumerate(self.files):
+                self.dress(k, folder / f["path"])
 
     @staticmethod
     def unproven(restore: Path) -> Path:
@@ -406,10 +463,14 @@ def serve() -> int:
     os.dup2(2, 1)                       # a stray print must not get into the connection
     out.write(MAGIC)
     out.flush()
-    r = Receiver(sys.stdin.buffer, out)
+    r = Receiver(sys.stdin.buffer, out, int(os.environ.get("SEND_CHANGES_SILENCE", SILENCE)))
     try:
         r.run()
         return 0
+    except Busy:
+        with contextlib.suppress(OSError, Lost):
+            r.put({"t": "busy"})
+        return 3
     except (Lost, BrokenPipeError):
         return 3
     except Exception as exc:  # noqa: BLE001 - every other failure is told, never only a cut connection
@@ -419,7 +480,7 @@ def serve() -> int:
             why = f"{type(exc).__name__}: {os.strerror(exc.errno or errno.EIO)}"      # str(exc) would show a file name
         else:
             why = type(exc).__name__
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, Lost):
             r.put({"t": "refused", "why": why})
         return 1
 
@@ -434,12 +495,17 @@ class Link:
         self.t0, self.over = time.time(), threading.Event()
         self.least = min(least, int(rate * window / 3)) if rate else least
         threading.Thread(target=self.watch, args=(window,), daemon=True).start()
-        seen = b""
-        while not seen.endswith(MAGIC):              # a login text of the other Mac may come first
-            c = self.p.stdout.read(1)
-            if not c or len(seen) > 65536:
-                raise Lost("the other side did not start")
-            seen += c
+        seen, late = b"", threading.Timer(90, self.p.kill)
+        late.start()
+        try:
+            while not seen.endswith(MAGIC):              # a login text of the other Mac may come first
+                c = self.p.stdout.read(1)
+                if not c or len(seen) > 65536:
+                    self.close()
+                    raise NoStart("the other side did not start")
+                seen += c
+        finally:
+            late.cancel()
 
     def watch(self, window: float) -> None:
         before, slow = 0, 0
@@ -483,6 +549,8 @@ class Link:
         head, body = get(self.p.stdout)
         if head["t"] == "refused":
             raise Refused("the other side stopped: " + head["why"])
+        if head["t"] == "busy":
+            raise Busy("an earlier run is still at work there")
         if kinds and head["t"] not in kinds:
             raise Refused("damaged message")
         return head, body
@@ -576,7 +644,8 @@ def connection(a) -> tuple[list, int, str]:
 
 
 def still_the_last_word(a, manifest: dict) -> None:
-    """For the last run: the app is stopped, and its data was not written after this backup began."""
+    """For the last run: the app is stopped, and nothing of its data was written, added or taken away after this backup began.
+    What a backup passes over is decided by backup_data.py itself, so that both always mean the same files."""
     with socket.socket() as s:
         s.settimeout(2)
         if s.connect_ex(("127.0.0.1", a.app_port)) == 0:
@@ -585,11 +654,32 @@ def still_the_last_word(a, manifest: dict) -> None:
         began = datetime.datetime.strptime(a.set.name, "data-%Y%m%d-%H%M%S-%f").timestamp()
     except ValueError as exc:
         raise Refused("the name of the set is not one of backup_data.py") from exc
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import backup_data
+    except ImportError as exc:
+        raise Refused("the last run needs backup_data.py and backup_db.py beside this program") from exc
+    source, again = Path(manifest["source"]), "make a new backup first"
+    if not source.is_dir() or not all((source / rel).is_file() for rel in manifest["databases"]):
+        raise Refused("the data folder this backup was made from is not there, so nobody can say that the backup is still the newest")
+    named = {f["path"] for f in manifest["files"]}
+    passed_over = {x["path"] for x in manifest.get("not_backed_up", [])}
+    there = set()
+    for databases in (True, False):
+        for p in backup_data._to_copy(source, databases=databases):
+            rel = p.relative_to(source).as_posix()
+            if rel in passed_over or hit_by(rel, a.leave_out):
+                continue
+            there.add(rel)
+            looks = p.stat()
+            if rel not in named or max(looks.st_mtime, looks.st_ctime) > began:
+                raise Refused(f"the data was written after this backup began: {again}")
+    if named - there:
+        raise Refused(f"files of the data were taken away after this backup began: {again}")
     for rel in manifest["databases"]:
-        for name in (rel, rel + "-wal"):
-            p = Path(manifest["source"]) / name
-            if p.is_file() and p.stat().st_size and p.stat().st_mtime > began:
-                raise Refused("the data was written after this backup began: make a new backup first")
+        wal = source / (rel + "-wal")
+        if wal.is_file() and wal.stat().st_size and wal.stat().st_mtime > began:
+            raise Refused(f"the data was written after this backup began: {again}")
 
 
 def send(a) -> int:
@@ -599,29 +689,38 @@ def send(a) -> int:
     patterns = a.leave_out
     manifest, _, left = leave_out(read_manifest(raw), patterns)
     files = manifest["files"]
-    for pattern, n, size in left:
-        say(f"left out: {pattern}: {n} file(s), {size / 1e6:.1f} MB")
+    for line, (_, n, size) in enumerate(left, 1):          # by number: a line can hold a client's name
+        say(f"left out by line {line} of the list: {n} file(s), {size / 1e6:.1f} MB")
     for k, f in enumerate(files):
         p = a.set / f["path"]
         if not p.is_file() or p.stat().st_size != f["bytes"]:
             raise Refused(f"the set here is not whole: {called(files, k)}")
     if a.use == "last":
         still_the_last_word(a, manifest)
-    t0, total = time.time(), 0
+    t0, total, no_start = time.time(), 0, 0
     for attempt in range(1, a.tries + 1):
         command, rate, how = connection(a)
         say(f"try {attempt}, {how}")
         link = None
         try:
             link = Link(command, rate, a.window, a.least)
+            no_start = 0
             r = once(a, raw, patterns, files, link, say)
             total += link.sent
             r.update(tries=attempt, bytes_sent=total, seconds=round(time.time() - t0, 1), of_bytes=sum(f["bytes"] for f in files),
                      left_out=[sum(x[1] for x in left), sum(x[2] for x in left)])
+            if a.use == "last":
+                try:
+                    still_the_last_word(a, manifest)
+                except Refused as exc:
+                    raise Refused(f"while the set was on its way: {exc}. The set and the data now on the other Mac must NOT be used") from exc
             say("DONE " + json.dumps({k: v for k, v in r.items() if k != "t"}))
             return 0
         except Lost as exc:
             total += link.sent if link else 0
+            no_start = no_start + 1 if isinstance(exc, NoStart) else 0
+            if no_start >= a.no_start:
+                raise Refused("the other Mac cannot be reached, or does not accept the key") from exc
             say(f"{'too slow' if link and link.slow_end else exc}; trying again")
         finally:
             if link:
@@ -667,6 +766,7 @@ def main(argv=None) -> int:
     s.add_argument("--keep-free", type=float, default=60, help="GB that must stay free on the other Mac")
     s.add_argument("--app-port", type=int, default=8000)
     s.add_argument("--tries", type=int, default=1000)
+    s.add_argument("--no-start", type=int, default=100, help="connections in a row without a first word, then stop")
     s.add_argument("--pause", type=float, default=5)
     s.add_argument("--window", type=float, default=15)
     s.add_argument("--least", type=int, default=1_500_000, help="bytes per window; two slower windows end the connection")
@@ -686,6 +786,9 @@ def main(argv=None) -> int:
         return send(a)
     except Refused as exc:
         print(f"STOPPED: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:              # its own text would show a file name
+        print(f"STOPPED: {type(exc).__name__}: {os.strerror(exc.errno or errno.EIO)}", file=sys.stderr)
         return 1
 
 

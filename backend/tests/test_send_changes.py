@@ -1,6 +1,7 @@
 """A backup set reaches another Mac by its changes only. Invented data; both sides run here, joined by a pipe, no ssh."""
 import hashlib
 import json
+import os
 import random
 import shlex
 import shutil
@@ -227,6 +228,73 @@ class T(unittest.TestCase):
             (s / "MANIFEST.json").write_text(json.dumps(m))
             self.nothing(self.send(s), s, "is not one that backup_data.py wrote")
 
+    def test_last_refuses_whatever_was_written_after_the_backup(self):
+        (self.data / "aside").mkdir()
+        (self.data / "aside/log.txt").write_bytes(b"1")
+        s = self.backup()
+        (self.data / "aside/log.txt").write_bytes(b"2")                # left out, so it may change
+        (self.data / "uploads/later.pdf").write_bytes(b"new")
+        self.nothing(self.send(s, use="last", old=self.first, out=["aside"]), s, "written after this backup began")
+        (self.data / "uploads/later.pdf").unlink()
+        (self.data / "uploads/p9.pdf").rename(self.d / "p9")
+        self.nothing(self.send(s, use="last", old=self.first, out=["aside"]), s, "taken away after this backup began")
+        (self.data / "uploads/p9.pdf").write_bytes((self.d / "p9").read_bytes())
+        self.nothing(self.send(s, use="last", old=self.first, out=["aside"]), s, "written after this backup began")
+        self.data.rename(self.d / "app/moved")
+        self.nothing(self.send(s, use="last", old=self.first, out=["aside"]), s, "is not there, so nobody can say")
+
+    def test_last_refuses_a_write_while_the_set_is_on_its_way(self):
+        s = self.backup()
+        (self.d / "writer.py").write_text(f"""import subprocess,sys
+open({str(self.data / 'uploads/late.pdf')!r},"wb").write(b"late")
+sys.exit(subprocess.run([sys.executable,"-B",{str(PROG)!r},"serve"]).returncode)""")
+        r = self.send(s, "--via", shlex.join([sys.executable, str(self.d / "writer.py")]), use="last", old=self.first)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("must NOT be used", r.stderr)
+        self.assertNotIn("DONE", r.stdout)
+
+    def test_a_receiver_that_hears_nothing_more_ends_and_gives_the_set_free(self):
+        (self.data / "big.bin").write_bytes(self.rnd.randbytes(12 * M))
+        s = self.backup()
+        self.nothing(self.send(s, "--tries", "1", bad=("cut", 5 * M, 1)), s, "gave up")
+        work = next(self.there.glob("arriving-*"))
+        # stands in for a receiver whose sender vanished without a word: its input stays open and silent
+        hold = "import fcntl,os,sys,time; f=open(sys.argv[1],'w'); fcntl.flock(f,fcntl.LOCK_EX); print('held',flush=True); time.sleep(2)"
+        with subprocess.Popen([sys.executable, "-c", hold, work / "lock"], stdout=subprocess.PIPE, text=True) as other:
+            self.assertEqual(other.stdout.readline(), "held\n")
+            self.good(self.send(s), s)                                 # it waits, then goes on
+        env = {**os.environ, "SEND_CHANGES_SILENCE": "1"}
+        shutil.rmtree(self.there / s.name)
+        shutil.rmtree(self.there / f"restored-{s.name}")
+        work.mkdir()
+        with subprocess.Popen([sys.executable, "-c", hold.replace("sleep(2)", "sleep(60)"), work / "lock"], stdout=subprocess.PIPE, text=True) as other:
+            other.stdout.readline()
+            r = self.send(s, "--tries", "2", "--via", shlex.join(["env", "SEND_CHANGES_SILENCE=1", sys.executable, "-B", str(PROG), "serve"]))
+            other.kill()
+        self.nothing(r, s, "gave up")                                  # not a refusal: it is tried again
+        self.assertEqual(r.stdout.count("still at work there; trying again"), 2)
+        with subprocess.Popen([sys.executable, "-B", PROG, "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as silent:
+            t = time.time()
+            self.assertEqual(silent.wait(20), 3)
+            self.assertLess(time.time() - t, 15)
+
+    def test_no_file_name_in_an_error(self):
+        s = self.backup()
+        (s / "uploads/p2.pdf").chmod(0)
+        if os.access(s / "uploads/p2.pdf", os.R_OK):                    # root reads everything: a folder in its place fails for all
+            (s / "uploads/p2.pdf").unlink()
+            (s / "uploads/p2.pdf").symlink_to("p2.pdf")
+        (self.old / "uploads/p2.pdf").write_bytes(b"other")
+        self.before = tree(self.old)
+        r = self.send(s)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("p2", r.stdout + r.stderr)
+        self.assertIn("STOPPED", r.stderr)
+
+    def test_a_key_that_is_not_accepted_ends(self):
+        s = self.backup()
+        self.nothing(self.send(s, "--no-start", "3", "--via", shlex.join([sys.executable, "-c", "raise SystemExit(255)"])), s, "does not accept the key")
+
     def test_left_out_files_are_named_and_never_made(self):
         for name in ("drop-in/a.pdf", "drop-in/deep/b.pdf", "host/state.json", "notes.txt", "x.lock"):
             (self.data / name).parent.mkdir(parents=True, exist_ok=True)
@@ -241,8 +309,9 @@ class T(unittest.TestCase):
         out = ["drop-in", "host/", "*.lock", "old.sqlite.*", "matches-nothing"]
         r = self.send(s, out=out)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("left out: drop-in: 2 file(s), 0.0 MB", r.stdout)
-        self.assertIn("left out: matches-nothing: 0 file(s)", r.stdout)
+        self.assertIn("left out by line 1 of the list: 2 file(s), 0.0 MB", r.stdout)
+        self.assertIn("left out by line 5 of the list: 0 file(s)", r.stdout)
+        self.assertNotIn("drop-in", r.stdout + r.stderr)               # a line of the list can hold a client's name
         self.assertEqual(r.done["left_out"][0], 5)
         whole = set(tree(s)) - {"MANIFEST.json"}
         for folder in (self.there / s.name, self.there / f"restored-{s.name}"):
