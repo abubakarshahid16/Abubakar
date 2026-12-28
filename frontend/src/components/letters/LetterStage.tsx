@@ -10,10 +10,20 @@ export const STEP_NAMES = ["Received", "In evaluation, document control", "In ev
 /** The button of the next step, for the steps a person marks. */
 const NEXT: Record<number, string> = { 1: "Mark: with document control", 2: "Mark: sent to the project team", 4: "Mark: sent for signature", 5: "Mark: signed reply received", 6: "Mark: reply issued" };
 
-export function LetterStagePart({ letter: x, busy, onSay }: { letter: Letter; busy: boolean; onSay: (change: LetterStageChange) => Promise<boolean> }) {
+export function LetterStagePart({ letter: x, busy, onSay, onSigned }: { letter: Letter; busy: boolean; onSay: (change: LetterStageChange) => Promise<boolean>; /** Link the loaded signed reply, by its letter number. */ onSigned: (reply: string) => Promise<boolean> }) {
   const [day, setDay] = useState(x.next_date ?? "");
   const [note, setNote] = useState(x.note ?? "");
   const [lines, setLines] = useState<Array<{ what: string; at: string; by: string | null }> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const load = async (file: File) => {
+    setLoading(true);
+    const r = await lettersApi.load(file);
+    const held = r.ok && r.data.state !== "refused" ? r.data.letter : null;
+    if (held && await onSigned(held)) setSaid(`Loaded and linked as the reply: ${held}`);
+    else setSaid(r.ok ? r.data.words : r.error.message);
+    setLoading(false);
+  };
   const read = () => void lettersApi.history(x.letter).then((r) => { if (r.ok) setLines(r.data.lines); });
   const say = (change: LetterStageChange) => void onSay(change).then((ok) => { if (ok && lines) read(); });
   const next = x.step ? NEXT[x.step] : null;
@@ -26,6 +36,12 @@ export function LetterStagePart({ letter: x, busy, onSay }: { letter: Letter; bu
           <Button size="sm" variant={x.reply_needed === false ? "primary" : undefined} disabled={busy || x.reply_needed === false} onClick={() => say({ reply_needed: false })}>No reply needed</Button>
           {next && !x.aside ? <Button size="sm" disabled={busy} onClick={() => say({ step: x.step! + 1 })}>{next}</Button> : null}
         </Row>
+        {(x.step === 4 || x.step === 5) && !x.aside ? <div className="kit-field">
+          <label className="kit-label" htmlFor="letter-signed">Load the signed reply</label>
+          <input id="letter-signed" type="file" accept=".pdf,.docx" disabled={busy || loading} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file); }} />
+          <span className="kit-hint">Its file name must hold the reply&rsquo;s letter number. The app links it and sends nothing.</span>
+        </div> : null}
+        {said ? <Small>{said}</Small> : null}
         <Fold title="Change the step, date or note">
           <Stack gap={3}>
             <SelectField id="letter-step" label="Step" value={String(x.step ?? "")} disabled={busy} onChange={(e) => say({ step: e.target.value ? Number(e.target.value) : null })}>

@@ -39,7 +39,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {wide ? null : asks}
       {overtaken([x]) ? <Notice tone="warn" title="The written reply may be out of date">{overtaken([x])}</Notice> : null}
-      {mayChange && theirs ? <LetterStagePart letter={x} busy={busy} onSay={(change) => save(lettersApi.stage(x.letter, change))} /> : null}
+      {mayChange && theirs ? <LetterStagePart letter={x} busy={busy} onSay={(change) => save(lettersApi.stage(x.letter, change))} onSigned={(reply) => save(lettersApi.reply(x.letter, reply, true))} /> : null}
       {replies /* a reply that is there comes before the one the app could write */}
       {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
       {wide ? asks : null}

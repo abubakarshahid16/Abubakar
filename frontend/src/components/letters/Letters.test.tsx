@@ -467,3 +467,15 @@ it("a person marks where a letter stands: reply needed, and the next step with o
   fireEvent.click(screen.getByRole("button", { name: "Mark: with document control" }));
   expect(api.stage).toHaveBeenCalledWith(letter(15).letter, { step: 2 });
 });
+
+it("the signed reply is loaded and linked from the letter itself", async () => {
+  const stood = { ...DATA, rows: [letter(15, { step: 5, step_name: "Under signature", reply_needed: true })] };
+  api.list.mockImplementation(() => ok(stood));
+  api.draft.mockImplementation(() => ok(null));
+  api.load.mockImplementation(() => ok({ filename: "a.pdf", state: "loaded", words: "loaded", letter: "XYZ-AB-PKG9-L-14-31" }));
+  api.reply.mockImplementation(() => ok(stood));
+  render(<LettersList asked={letter(15).letter} />);
+  fireEvent.change(await screen.findByLabelText("Load the signed reply"), { target: { files: [new File(["x"], "a.pdf")] } });
+  await waitFor(() => expect(api.reply).toHaveBeenCalledWith(letter(15).letter, "XYZ-AB-PKG9-L-14-31", true));
+  expect(await screen.findByText("Loaded and linked as the reply: XYZ-AB-PKG9-L-14-31")).toBeTruthy();
+});
