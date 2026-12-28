@@ -15,6 +15,9 @@ from tests.test_letter_reply import (  # noqa: F401 - fixtures, the autouse data
     ready,
     second,
 )
+from tests.test_tq_g_feature_off import (
+    storage,  # noqa: F401 - the database fixture that `ready` asks for
+)
 
 CLAIM = [
     "The pump curve is missing.",
