@@ -8,8 +8,13 @@ import pytest
 
 from app import claude_session, letter_final, letter_reply
 from app.config import settings
-from tests.test_letter_reply import _said, _write, ai, ready, second  # noqa: F401 - fixtures, the autouse database among them
-from tests.test_tq_g_feature_off import storage  # noqa: F401 - the database fixture
+from tests.test_letter_reply import (  # noqa: F401 - fixtures, the autouse database among them
+    _said,
+    _write,
+    ai,
+    ready,
+    second,
+)
 
 CLAIM = [
     "The pump curve is missing.",
@@ -101,7 +106,7 @@ def test_the_form_is_read_and_anything_else_is_not():
 
 
 @pytest.fixture
-def last(monkeypatch, ai):  # noqa: F811
+def last(monkeypatch, ai):  # noqa: F811, ARG001 - after `ai`
     """The last check answers what the test says; the other sessions answer as `ai` does."""
     seen, answer = [], ["[]"]
     before = claude_session.run
@@ -116,7 +121,8 @@ def last(monkeypatch, ai):  # noqa: F811
     return seen, answer
 
 
-def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, second, last):  # noqa: F811
+@pytest.mark.usefixtures("second")
+def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, last):  # noqa: F811
     first = json.loads(_said())
     old = letter_final.letter_sentences.split(first["letter"])[0]
     last[1][0] = json.dumps([{"old": old, "new": "[COMPANY to decide: sent or not sent].", "why": "the notes leave it open"}])
@@ -127,27 +133,30 @@ def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, second, last):
 
 
 @pytest.mark.parametrize("answer", ["no form", claude_session.Answer(ended=claude_session.FAILED), claude_session.Answer(ended=claude_session.USED_UP)])
-def test_a_last_check_that_did_not_finish_keeps_the_letter_and_says_so(ai, second, last, answer):  # noqa: F811
+@pytest.mark.usefixtures("second")
+def test_a_last_check_that_did_not_finish_keeps_the_letter_and_says_so(ai, last, answer):  # noqa: F811
     ai[1][:] = [_said(), "[]"]
     last[1][0] = answer
     text = _write()["text"]
     assert text["letter"].startswith("COMPANY does not send") and letter_final.NOT_FINISHED in text["faults"]
 
 
-def test_a_fault_in_the_last_check_never_costs_the_letter(ai, second, last, monkeypatch):  # noqa: F811
+@pytest.mark.usefixtures("second", "last")
+def test_a_fault_in_the_last_check_never_costs_the_letter(ai, monkeypatch):  # noqa: F811
     ai[1][:] = [_said(), "[]"]
     monkeypatch.setattr(letter_reply.letter_final, "claims", lambda _x: 1 / 0)
     text = _write()["text"]
     assert text["letter"].startswith("COMPANY does not send") and letter_final.NOT_FINISHED in text["faults"]
 
 
-def test_without_the_second_reader_there_is_no_last_check(ai, last, monkeypatch):  # noqa: F811
+@pytest.mark.usefixtures("ai")
+def test_without_the_second_reader_there_is_no_last_check(last, monkeypatch):
     monkeypatch.setattr(settings, "technical_query_second_reader_enabled", False)
     _write()
     assert last[0] == []
 
 
-def test_the_lines_of_the_files_that_came_with_the_letter_are_found(storage):  # noqa: F811
+def test_the_lines_of_the_files_that_came_with_the_letter_are_found():
     from app.db import connect
     from tests.test_letters import _paper
 
