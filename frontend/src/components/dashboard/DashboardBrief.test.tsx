@@ -255,3 +255,20 @@ it("a warning that is only a fact needs nobody, and one finding said of many pap
   expect(systemFindings([w("no_text", "warn"), w("no_text", "warn"), w("low_memory", "info")]).size).toBe(1);
   expect(systemFindings(null).size).toBe(0);
 });
+
+it("the project's film stands over everything, before the figures are read and after", async () => {
+  let done: (r: Response) => void = () => undefined;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.includes("/dashboard/brief")) return new Promise<Response>((r) => { done = r; });
+    return Promise.resolve(path.endsWith("/project-view") ? json({ open: true, may_set: false, people: [] }) : path.endsWith("/name") ? json({ name: "Zorvo Field" }) : json({}));
+  }));
+  render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+  const film = await screen.findByTestId("project-3d"), over = () => film.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(over()).toBeTruthy();
+  await act(async () => { done(json(brief())); await new Promise((r) => setTimeout(r, 20)); });
+  expect(screen.getByTestId("project-3d")).toBe(film); // the same one: the film does not begin again
+  expect(over()).toBeTruthy();
+  vi.unstubAllGlobals();
+});

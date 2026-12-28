@@ -63,7 +63,13 @@ export interface DashboardBriefProps {
   actions?: ReactNode;
 }
 
-export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
+/** The project's film stands over everything (owner, 28 Dec 2026), also while the figures are read; what is urgent comes right under it. */
+export function DashboardBrief(props: DashboardBriefProps) {
+  const scene = useProjectCard();
+  return <>{scene.open ? <div className="kit-manager kit-manager--top"><ProjectViewCard card={scene} onOpen={props.onOpen} /></div> : null}<Day {...props} /></>;
+}
+
+function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
   const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
   const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
@@ -85,7 +91,6 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
 
-  const scene = useProjectCard();
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
@@ -100,7 +105,6 @@ export function DashboardBrief({ delivery, isAdmin, onRetry, onOpen, actions }: 
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} /></ManagerBand>
         <div className="kit-manager">
-          <ProjectViewCard card={scene} onOpen={onOpen} />
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <MoneyPart part={money} told={day.today !== null} />
           <PagePart id="progress-title" title="Progress, and what comes next">
