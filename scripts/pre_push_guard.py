@@ -21,6 +21,7 @@ so a machine now refuses the push. Only what the branch changed against
     the tests `lessons.py` learned from the red runs since;
   * no second number reader or text fold outside `numparse` (`check_second_number_reader.py`, the CI test
     `test_w2_number_parser`: three PRs of one batch were sent back for it);
+  * no mistake that came back (`repeat_blocks.py`): tests and files that decide answers;
   * no client data added (`check_client_identifiers.py`), on every push.
 
 It also WARNS (never blocks) when the branch is behind `origin/main` (R2).
@@ -54,6 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lessons  # noqa: E402 - beside this file
+import repeat_blocks  # noqa: E402 - beside this file
 
 REPO = Path(__file__).resolve().parent.parent
 RUFF_VERSION = "0.16.6"
@@ -356,6 +358,15 @@ def plan(
                     "fix the type error it names",
                 )
             )
+    if repeat_blocks.concerns(files):
+        steps.append(
+            (
+                "no mistake that came back",
+                [sys.executable, str(scripts / "repeat_blocks.py"), "--base", base],
+                root,
+                "do what it says above; how it works: scripts/repeat_blocks.py",
+            )
+        )
     steps.append(
         (
             "no client data added",
