@@ -123,6 +123,25 @@ def mail_cut(conn, query_id: str) -> str | None:
     return f"The e-mails are longer than the AI is given: the newest are given first, {left} characters of the others were left out." if left else None
 
 
+def files_missing(conn, query_id: str) -> str | None:
+    """A point for the engineer who decides, beside the reply: a form or a zip of the e-mails that is not in the app at all."""
+    from .attachment_safety import FLAGGED, UNREADABLE
+    from .technical_query_zip import NOT_OPENED
+
+    names = [str(r[0]) for r in conn.execute(
+        "SELECT DISTINCT a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id WHERE m.query_id = ? AND m.is_inbound = 1 "
+        "AND a.document_id IS NULL AND a.split_at IS NULL AND a.scan_status IN (?, ?, ?) AND (LOWER(a.filename) LIKE '%.pdf' OR LOWER(a.filename) LIKE "
+        "'%.docx' OR LOWER(a.filename) LIKE '%.zip') AND NOT EXISTS (SELECT 1 FROM query_attachments b JOIN query_messages n ON n.id = b.message_id "
+        "WHERE n.query_id = m.query_id AND n.is_inbound = 1 AND n.received_at > m.received_at AND b.filename = a.filename AND (b.document_id IS NOT NULL "
+        "OR b.scan_status = 'zip_opened')) ORDER BY a.rowid", (query_id, UNREADABLE, FLAGGED, NOT_OPENED))]  # fmt: skip
+    out = [f"Not read, so this reply does not know what stands in it: {', '.join(names)}. Open the e-mail and look."] if names else []
+    if conn.execute(  # beside a person's work nothing is written again by itself
+            "SELECT 1 FROM query_events WHERE query_id = ? AND event = 'attachment_linked' AND created_at > (SELECT MAX(created_at) FROM query_drafts WHERE query_id = ?)",
+            (query_id, query_id)).fetchone():  # fmt: skip
+        out.append("A file of the e-mail was added after this reply was written: this reply does not know it.")
+    return " ".join(out) or None
+
+
 def lines(conn, item: dict) -> list[str]:
     """What the engineer is told beside the papers of a query."""
     from . import technical_query_company_words as company

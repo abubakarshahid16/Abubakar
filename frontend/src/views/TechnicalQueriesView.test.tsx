@@ -379,6 +379,9 @@ describe("Technical Queries screen", () => {
     expect(notReadWhy(opened)).toBeNull();
     expect(attachmentsRead([{ attachments: [opened, { filename: "form.pdf", document_id: "d1", parse_status: "ready", scan_status: "static_check_clean" }] }])?.line).toBe("1 of 1 attachment read");
     expect(notReadWhy({ filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_not_opened", scan_detail: "it is locked with a password" })).toBe("zip file, not opened: it is locked with a password");
+    // a file the app could not take in is named with its reason, never "not read yet" (28 Dec 2026)
+    expect(notReadWhy({ filename: "broken.pdf", document_id: null, parse_status: "pending", scan_status: "static_check_unreadable", scan_detail: "That file is not a PDF" })).toBe("not stored and not read: That file is not a PDF. Open the e-mail itself");
+    expect(notReadWhy({ filename: "checked.pdf", document_id: "d1", parse_status: "pending", scan_status: "static_check_unreadable", scan_detail: "[]" })).toBe("PDF, could not be checked");
     expect(notReadWhy({ filename: "old.doc", document_id: null, parse_status: "pending", scan_status: "pending" })).toBe("older Word format (.doc), not read: save it as .docx");
     expect(notReadWhy({ filename: "x.docx", document_id: null, parse_status: "pending", scan_status: "static_check_flagged" })).toBe("Word with active content, its text is not used");
     // a paper whose reading a person stopped is said so, never "not read yet" (owner order of 2 Dec 2026)

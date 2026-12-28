@@ -1393,7 +1393,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     from . import technical_query_follow_up, technical_query_run_notes
 
     # the exact finds first: a newer e-mail, a number on no page (audit of 28 Dec 2026: stored, and shown on no screen)
-    found_marks = [*technical_query_follow_up.points(item, latest), *technical_query_run_notes.points(latest), *([item["mail_cut"]] if item.get("mail_cut") else []), *found_marks]
+    found_marks = [*technical_query_follow_up.points(item, latest), *technical_query_run_notes.points(latest), *[item[k] for k in ("mail_cut", "files_missing") if item.get(k)], *found_marks]
     # each reason a draft is held for its labels, in the same words as the approval refusal (a false quote: FALSE_QUOTE_MARK)
     found_marks += approval_reasons(latest, item)
     if RC.stored_first_person(

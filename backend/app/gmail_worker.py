@@ -159,6 +159,40 @@ def _content(client, message, source: dict[str, Any]) -> bytes | None:
     return content
 
 
+#: Why a file is not in the library although nothing is known to be wrong with it: importing its e-mail again tries it once more.
+GIVEN_UP = "It could not be fetched or stored"
+
+
+def _not_stored(attachment_id: str, why: str) -> None:
+    """A file of an e-mail that is not in the library (or a zip, with its files that are not): the page names it with the reason, and
+    nothing waits for it any more."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE query_attachments SET scan_status=?, scan_detail=? WHERE (id=? OR from_zip=? AND scan_status='pending') AND document_id IS NULL",
+            (attachment_safety.UNREADABLE, why, attachment_id, attachment_id),
+        )
+
+
+def _given_up(attachment: dict[str, Any]) -> bool:
+    return not attachment.get("document_id") and attachment.get("scan_status") == attachment_safety.UNREADABLE and attachment.get("scan_detail") == GIVEN_UP
+
+
+def _papers_in(message_id: str) -> tuple[set[str], bool]:
+    """The files of an e-mail that are in the library, those of its zips too, and whether one was given up."""
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT id, document_id, split_at, scan_status, scan_detail FROM query_attachments WHERE message_id=?", (message_id,))]
+    return {r["id"] for r in rows if r["document_id"] or r["split_at"]}, any(_given_up(r) for r in rows)
+
+
+def _prepared_since(query_id: str, at: str | None) -> bool:
+    """The query was prepared after this e-mail was stored: without the files that were still to come."""
+    from . import technical_query_jobs
+
+    with connect() as conn:
+        job = technical_query_jobs.latest(conn, query_id)
+    return bool(job and at and str(job["created_at"]) >= str(at))
+
+
 #: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
 _WAITED: set[tuple[str, str]] = set()
 
@@ -173,9 +207,11 @@ def _process_message(
     label_id: str | None,
     mailbox_address: str | None,
     message=None,
+    last_try: bool = False,
 ) -> dict[str, Any] | None:
     """Import one message with its PDF attachments. None when it is not one to import (another label, or the mailbox's own mail).
-    `message` is the already fetched message (the import job fetches it first so a failure can be named by its subject)."""
+    `message` is the already fetched message (the import job fetches it first so a failure can be named by its subject).
+    `last_try`: nobody comes back for this message by itself, so a file that fails now is named and the query is prepared without it."""
     message = message or client.message(message_id)
     why = skip_reason(message, label_id, mailbox_address)
     if (
@@ -190,6 +226,8 @@ def _process_message(
         }
     if why:
         return None
+    from .gmail_import_jobs import _outage
+
     fetched: dict[int, bytes | None] = {}
 
     def content_of(source: dict[str, Any]) -> bytes | None:  # asked for twice, fetched once
@@ -233,6 +271,8 @@ def _process_message(
         for row in item["messages"]
         if row["provider_message_id"] == message.provider_message_id
     )
+    failed: Exception | None = None
+    before, waited = _papers_in(stored_message["id"])
     for source, stored in zip(
         message.attachments, [a for a in stored_message["attachments"] if not a.get("split_from") and not a.get("from_zip")], strict=True
     ):
@@ -245,18 +285,39 @@ def _process_message(
             or stored.get("scan_status") in (technical_query_zip.OPENED, technical_query_zip.NOT_OPENED)
         ):
             continue
-        content = content_of(source)
-        if content is None:
-            continue
-        if technical_query_zip.is_zip(source["filename"]):  # the forms inside are read like any other attachment
-            technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
-            continue
-        item = take_in(item["id"], stored["id"], source["filename"], content, actor_user_id, admin_role) or item
+        late = _given_up(stored)
+        try:  # one file that cannot be stored never stops the others (28 Dec 2026: the good form behind it was lost)
+            content = content_of(source)
+            if content is None:
+                _not_stored(stored["id"], "The e-mail holds no content for it")
+            elif technical_query_zip.is_zip(source["filename"]):  # the forms inside are read like any other attachment
+                technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
+            else:
+                item = take_in(item["id"], stored["id"], source["filename"], content, actor_user_id, admin_role) or item
+        except upload_mod.UploadError as exc:  # no real PDF or Word file: trying again gives the same
+            log.info("gmail import: an attachment was not accepted (%s)", exc.code)
+            _not_stored(stored["id"], exc.message)
+        except Exception as exc:  # noqa: BLE001 - tried again with the message; at its last try the file is named and the query goes on
+            if _outage(exc) or not (late or last_try or _tries(mailbox_id, message_id) >= MAX_TRIES - 1):
+                failed = failed or exc
+            else:
+                log.warning("gmail import: an attachment was not stored (%s)", type(exc).__name__)
+                _not_stored(stored["id"], GIVEN_UP)
+    # a file came that a reply was prepared without: the e-mail is looked at again
+    came_late = bool(_papers_in(stored_message["id"])[0] - before) and (waited or _prepared_since(item["id"], stored_message.get("created_at")))
+    if failed and not came_late:  # the other files are in; the reply is prepared when this one is too
+        raise failed
+    if came_late:
+        with connect() as conn:
+            conn.execute("UPDATE query_messages SET files_checked_at=NULL WHERE id=?", (stored_message["id"],))
     if item.get("id"):  # a file holding many query forms gives each form its own query; a fault never stops the import
         technical_query_files.split_query(item["id"])  # and so does an e-mail with one file per form
         technical_query_bundle.split_query(item["id"])
     if not technical_query_files.closed(item.get("id")):  # a repeated import (a file could not be fetched the first time): only for a new e-mail
-        auto_prepare(item.get("id"), actor_user_id, repeated=duplicate)
+        if not (came_late and technical_query_bundle.prepare_again(item["id"])):
+            auto_prepare(item.get("id"), actor_user_id, repeated=duplicate)
+    if failed:
+        raise failed
     return {"query_id": item.get("id"), "duplicate": duplicate}
 
 
@@ -314,6 +375,15 @@ def is_gone(client, message_id: str, exc: BaseException) -> bool:
     except Exception:  # noqa: BLE001 - not known: it is counted as a failure
         return False
     return False
+
+
+def _tries(mailbox_id: str, message_id: str) -> int:
+    """How often the poll failed on this message so far."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gmail_failed_messages'").fetchone() is None:
+            return 0
+        row = conn.execute("SELECT tries FROM gmail_failed_messages WHERE mailbox_id=? AND provider_message_id=?", (mailbox_id, message_id)).fetchone()
+    return int(row[0]) if row else 0
 
 
 def _note_failure(mailbox_id: str, message_id: str, exc: Exception, gone: bool = False) -> int:
@@ -399,6 +469,8 @@ def process_history(
     label_id: str | None = None,
     mailbox_address: str | None = None,
 ) -> list[dict[str, Any]]:
+    from .gmail_import_jobs import _outage
+
     if not actor_user_id or not mailbox_id:
         raise ValueError("a mailbox owner and mailbox identity are required")
     admin_role = None
@@ -426,8 +498,8 @@ def process_history(
                 _note_failure(mailbox_id, message_id, exc, gone=True)
                 continue
             log.warning("gmail import: a message failed (%s)", type(exc).__name__)
-            if is_transient(exc):
-                raise  # an outage, a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad
+            if is_transient(exc) or _outage(exc):
+                raise  # an outage, a grant withdrawn (401, 403), a refusal to answer now (429) or a Google fault (5xx): the message is fine, so it is not counted as bad
             if _note_failure(mailbox_id, message_id, exc) < MAX_TRIES:
                 raise  # the cursor stays: it is tried again at the next poll
             continue
