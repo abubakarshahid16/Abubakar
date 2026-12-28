@@ -698,8 +698,9 @@ def _missing(letters, seen: set, log: dict, named: set, held: set) -> dict[str, 
     }
 
 
-def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
-    """Every letter the caller may see, the newest first, with where it stands, and what does not fit."""
+def overview(scope: access.AccessScope, today: date, hidden: list[str] | None = None) -> dict[str, Any]:
+    """Every letter the caller may see, the newest first, with where it stands, and what does not fit. `hidden`, when given, receives the
+    numbers of the letters the caller may not open: for code alone, never written out."""
     with connect() as conn:
         if not _tables(conn):
             return {
@@ -707,7 +708,6 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "counts": {},
                 "late": 0,
                 "hidden": 0,
-                "hidden_numbers": [],
                 "problems": {},
                 "waiting": 0,
                 "log_loaded_at": None,
@@ -737,6 +737,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
     unsure, kept = held - letters - waiting, letters | shut
     series = {_parts(x)[0] for x in letters}
     seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
+    if hidden is not None:
+        hidden.extend((letters | shut) - seen)
     side, linked = sides(letters), _links(files, log, decided)
     shown = {
         x: (files.get(x) or log.get(x) or {}).get("reference")
@@ -869,7 +871,6 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         "counts": dict(counts),
         "late": sum(1 for r in came if r["days_late"] and r["state"] in WAITING),
         "hidden": len(letters - seen) + len(waiting & shut),
-        "hidden_numbers": sorted((letters | shut) - seen, key=_parts),  # for code alone: never written out
         "problems": {
             **_missing(letters, seen, log, named, {x for x in held if _parts(x)[0] in series}),
             "unsure": sorted(unsure - shut, key=_parts),
