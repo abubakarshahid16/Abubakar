@@ -125,7 +125,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="PUT THE DEFECT BACK: call every cited standard missing, "
                     "so the CRS tells a contractor held standards are absent",
         path=APP / "applicability.py",
-        anchor="        if find_standard(library, name) is None:",
+        anchor="        if (find(name) if find else find_standard(library, name)) is None:",
         replacement="        if True:",
         target="tests/test_crs_endpoint.py",
         keyword="library_holds_gets_no_gap_row",
@@ -136,7 +136,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="the same defect, seen from the Dashboard tile that read "
                     "'21 of 21 cited standards are not in the library'",
         path=APP / "applicability.py",
-        anchor="        if find_standard(library, name) is None:",
+        anchor="        if (find(name) if find else find_standard(library, name)) is None:",
         replacement="        if True:",
         target="tests/test_review_dashboard.py",
         keyword="library_holds_is_not_counted_missing",
@@ -148,7 +148,7 @@ MUTATIONS: tuple[Mutation, ...] = (
                     "by document - so two spellings of a held standard collide "
                     "and the loser is reported missing",
         path=APP / "applicability.py",
-        anchor="        if find_standard(library, name) is None:\n"
+        anchor="        if (find(name) if find else find_standard(library, name)) is None:\n"
                "            missing.append(name.strip())",
         replacement="        held = {normalise_identifier(v[\"identifier\"])\n"
                     "                for v in _match_referenced(library, referenced).values()}\n"
