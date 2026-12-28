@@ -56,12 +56,12 @@ def test_the_rule(day, money, first):
     assert first_matter.pick(day, money, TODAY) == first
 
 
-@pytest.mark.parametrize("question", ["What is most urgent?", "what's the most urgent thing today", "what should I decide first", "What do we have to do first today?", "what comes first", "please tell me what is the most important matter now", "what is urgent"])
+@pytest.mark.parametrize("question", ["What is most urgent?", "what's the most urgent thing today", "what should I decide first", "What do we have to do first today?", "what comes first", "please tell me what is the most important matter now", "what is urgent", "which is the most urgent?", "most urgent", "which one is most urgent"])
 def test_the_question_is_known(question):
     assert first_matter.asked(question)
 
 
-@pytest.mark.parametrize("question", ["what is the most urgent CFC", "which one is most urgent", "most urgent tq", "what should I decide first about the pump", "what is most urgent for the welding team", "what is important in the contract", ""])
+@pytest.mark.parametrize("question", ["what is the most urgent CFC", "most urgent tq", "what should I decide first about the pump", "what is most urgent for the welding team", "what is important in the contract", ""])
 def test_a_question_with_a_condition_goes_its_own_way(question):
     assert not first_matter.asked(question)
 
@@ -90,6 +90,12 @@ def test_the_dashboard_the_opening_and_the_answer_name_the_same_matter(two, clie
     assert said["answer"].startswith("**Decide first: The fence letter.**") and "KJO has already answered TQ-9001" in said["answer"] and "Start today" not in said["answer"]
     assert said["context_document_ids"] == ["mine"]  # a right taken away withholds the answer too
     assert "No AI wrote this" not in str(said["quick"]["how"])
+    assert chat_quick.answer("what is most urgent", allowed=frozenset({"mine"}), user_id="u1", is_admin=True, alone=False) is None  # something beside it could be meant
+    # it reopens for who may see every question, attachments of the questions included, and for nobody else
+    kept = {"context_document_ids": ["mine", "attachment"], "quick": said["quick"]}
+    readable = frozenset({"mine", "attachment"})
+    assert chat_analyst.still_open(kept, user_id="u1", is_admin=True, readable=readable) and not chat_analyst.still_open(kept, user_id="u1", is_admin=True, readable=frozenset({"mine"}))
+    assert not chat_analyst.still_open(kept, user_id="u1", is_admin=False, readable=readable)
     work = chat_quick.answer("what do I have to do today", allowed=frozenset({"mine"}), user_id="u1", is_admin=True)
     assert work["answer"].startswith("**Decide first: The fence letter.**")
 
@@ -108,3 +114,12 @@ def test_the_assistants_own_thinking_is_told_the_order_only_when_its_papers_may_
     assert '"The fence letter"' in told and "Never call another matter the most urgent" in told and papers == {"mine"}
     monkeypatch.setattr(chat_analyst, "hand_over", lambda ids: frozenset())
     assert first_matter.for_the_reader(BOSS) == ("", frozenset())
+
+
+def test_a_fault_takes_away_the_matter_and_never_the_answer(two, monkeypatch, client):  # noqa: F811
+    two[money_terms.READING.table]["cards"][0]["tone"] = two[assistant_today.TODAY.table]["cards"][0]["tone"] = "info"
+    calm = chat_quick.answer("what is most urgent", allowed=frozenset({"mine"}), user_id="u1", is_admin=True)
+    assert "no risk is proven by a paper" in str(calm["quick"]["how"])
+    monkeypatch.setattr(assistant_today, "shown", lambda *a, **k: 1 / 0)
+    assert first_matter.known(BOSS) is None and first_matter.for_the_reader(BOSS) == ("", frozenset())
+    assert chat_quick.answer("what do I have to do today", allowed=frozenset({"mine"}), user_id="u1", is_admin=True)["answer"].startswith("**Start today")

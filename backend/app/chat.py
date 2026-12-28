@@ -530,7 +530,7 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     for r in rows:
         message = _row_to_message(r)
         shut = message["role"] == "assistant" and (
-            not analysis_open(message["payload"]) if analysis_open is not None and (message["payload"] or {}).get("analysis")
+            not analysis_open(message["payload"]) if analysis_open is not None and ((message["payload"] or {}).get("analysis") or ((message["payload"] or {}).get("quick") or {}).get("everything"))
             else bool(referenced_document_ids(message["payload"]) - allowed_document_ids))
         if shut:
             message = _withhold(message)
@@ -1255,7 +1255,7 @@ def ask(
     # which are overdue, what needs me, where TQ-9001 stands) is answered by code from the TQ and CFC page's own rows, before any model.
     asks_the_app = continuation is None and explain_of is None and not document_ids and document_id is None
     # "what should I decide today" asks for judgement, not a count: the panel's analyst first, the count only when it cannot answer
-    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and (facts is not None or chat_analyst.DECIDES.search(original) is not None)
+    deciding = asks_the_app and analyst and app_turn is not None and chat_analyst.enabled() and (facts is not None or chat_analyst.DECIDES.search(original) is not None or first_matter.asked(original))
 
     def from_the_records():
         return chat_queries.answer(

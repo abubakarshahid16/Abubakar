@@ -363,7 +363,7 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
     each question it was given?"""
     from . import technical_queries
 
-    if not _papers(payload) <= readable:
+    if not _papers(payload) <= readable or ((payload.get("quick") or {}).get("everything") and not is_admin):
         return False
     given = set((payload.get("analysis") or {}).get("given") or ())
     return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}

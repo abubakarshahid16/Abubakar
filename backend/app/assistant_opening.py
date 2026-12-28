@@ -158,9 +158,9 @@ def opening(rows: list, scope, page: str | None, since: str | None, figures: lis
     held, wanting = _waiting(scope, today)
     # on their own page the letters are its own words, said above
     order = steps(rows, *(([], []) if page == "letters" else (wanting, _past(held))))
-    if matter := first_matter.now(scope):  # one order for the Dashboard and the assistant: the counts come after it
+    if matter := first_matter.known(scope):  # one order for the Dashboard and the assistant: the counts come after it
         why = " ".join(p for p in (matter["words"], f"Next step: {matter['do']}" if matter["do"] else "", matter["known"]) if p)
-        order.insert(0, {"text": matter["title"].rstrip("."), "ask": first_matter.ASK, "late": True, "why": why or None})
+        order.insert(0, {"text": matter["title"].rstrip("."), "ask": first_matter.ASK, "late": matter["risk"], "why": why or None})
     first, also = (order[0], order[1:3]) if order else (None, [])
     at = moment(since)
     used = {s["ask"] for s in (*([first] if first else []), *also)} | {f["ask"] for f in figures}

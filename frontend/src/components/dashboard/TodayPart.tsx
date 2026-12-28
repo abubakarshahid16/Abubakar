@@ -99,17 +99,19 @@ export function oneOrder(points: Point[]): Decision[] {
 }
 
 /** The matter that comes first, asked of the server once both readings are here, and again when one of them changes. */
-export function useFirst(ready: boolean, /** When each was read and how many points it shows. */ stand: string) {
+export function useFirst(ready: boolean, /** The day, when each was read and the points it shows. */ stand: string) {
   const [first, setFirst] = useLast<First | null>("first", null);
   const [heard, setHeard] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!ready) return undefined;
     let here = true;
     const enough = setTimeout(() => { if (here) setHeard(stand); }, FIRST_LOOK);
-    void readFirst().then((r) => { if (!here) return; setFirst(r.ok ? r.data : null); setHeard(stand); });
+    void readFirst().then((r) => { if (!here) return; setFirst(r.ok ? r.data : null); setLost(!r.ok); setHeard(stand); });
     return () => { here = false; clearTimeout(enough); };
-  }, [ready, stand, setFirst]);
-  return { first, /** Not known yet; the last visit's stands in for it. */ waiting: heard === null && first === null };
+  }, [ready, stand, again, setFirst]);
+  return { first, /** It could not be read: said, or the counts would look like the whole day. */ lost, again: () => setAgain((n) => n + 1), /** Not known yet; the last visit's stands in for it. */ waiting: heard === null && first === null };
 }
 export const standOf = (t: Today | null) => (t ? `${t.state} ${t.made_at} ${t.looked_at} ${t.trouble ? "x" : ""} ${t.cards.map((c) => `${c.title} ${c.proven}`).join("|")}` : "");
 /** The card the server named; a reading that changed in the meantime is searched by the card's title. */

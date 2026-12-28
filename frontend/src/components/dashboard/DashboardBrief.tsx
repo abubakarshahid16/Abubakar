@@ -94,7 +94,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [setPeople]);
 
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
-  const first = useFirst(!!brief?.work && !day.waiting && !money.waiting, `${standOf(day.today)} ${standOf(money.reading.today)}`);
+  const first = useFirst(!!brief?.work && !day.waiting && !money.waiting, `${brief?.today} ${standOf(day.today)} ${standOf(money.reading.today)}`);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   // the headline is drawn once, with everything that decides it: another one a moment later reads as a mistake
@@ -108,7 +108,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
     const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined };
     return (
       <>
-        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} />
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}>{first.lost && day.today ? <Small>Which matter comes first could not be read just now. <LinkButton tone="inherit" onClick={first.again}>Try again</LinkButton></Small> : null}<SinceLast brief={brief} before={before} onOpen={onOpen} />
           <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money && (money.money.terms || money.reading.today) ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
         <div className="kit-manager">
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
