@@ -192,7 +192,7 @@ EASIER = {"used": 1, "readings": [{"says": "Plan 11 for small pumps", "asks": "s
 @pytest.mark.parametrize("before, after", [
     ([{}], [{}, EASIER]), ([{}], [EASIER, EASIER]), ([{}], [{**EASIER, "question": "Selection of sealing support"}]), ([{}, {}], [{}, EASIER]),
     ([{}], [{**EASIER, "id": "D8"}, {**EASIER, "id": "D9"}]), ([{}], [{**EASIER, "question": "Which flush plan for small pumps?"}, {"id": "D2"}]),
-    ([{}], [{}, {**EASIER, "question": "Which flush plan for small pumps?"}]), ([{}], [{}, {**EASIER, "id": "D7"}]), ([{}], [{**EASIER, "id": "D7", "question": "Selection of sealing support"}])])  # fmt: skip
+    ([{}], [{}, {**EASIER, "question": "Which flush plan for small pumps?"}]), ([{}], [{}, {**EASIER, "id": "D7"}]), ([{}], [{"id": "D2"}, {**EASIER, "question": "Selection of sealing support"}]), ([{}], [{**EASIER, "id": "D7", "question": "Selection of sealing support"}])])  # fmt: skip
 @pytest.mark.parametrize("asked", ["hazard", "yes"])
 def test_s9_an_easier_answer_on_safety_shows_both_answers_when_the_lists_do_not_match(before, after, asked):
     one, two = ([choice(**{"readings": SEALS, "asked": asked, **x}) for x in xs] for xs in (before, after))
@@ -205,7 +205,7 @@ def test_s9_an_id_used_for_another_question_names_that_question_and_keeps_its_ow
     one = choice(readings=SEALS, asked="hazard")
     pays = choice(id="D1", question="Who pays for the extra drain?", readings=[{"says": "COMPANY pays", "asks": "less"}])
     lines = list(R.changes([one], [pays], {}).values())
-    assert any('to "Who pays for the extra drain?": COMPANY pays' in x and R.COST in x for x in lines) and any(x.startswith(R.NEW[:40]) and "Who pays" in x and R.COST in x for x in lines)
+    assert any("COMPANY pays (on the question: Who pays for the extra drain?)" in x and R.COST in x for x in lines) and any(x.startswith(R.NEW[:40]) and "Who pays" in x and R.COST in x for x in lines)
     vent = choice(id="D1", question="How wide is the vent?", readings=[{"says": "a vent of 50 mm", "asks": "same"}])
     moved = R.changes([one], [vent, {**one, "id": "D2"}], {}).values()  # numbered anew, the answer is the same
     assert not any("Before:" in x for x in moved) and any("50 mm" in x for x in moved)
@@ -220,7 +220,26 @@ def test_s9_what_only_the_second_list_calls_a_hazard_is_one():
 def test_s9_a_split_decision_shows_both_answers_in_the_reply(library, on):
     parts = full(choice(question="Which flush plan for small pumps?", used=2, asked="yes"), choice(id="D2"), evaluation="Plan 11 is accepted for small pumps [S1].")
     made = draft(*library, sessions(full(choice(asked="hazard")), json.dumps([point()]), parts))
-    assert any("Before: " in x and "Now: " in x and R.SAFETY.strip() in x for x in notes_of(made)) and held(made)
+    (line,) = [x for x in notes_of(made) if "Before: " in x and "Now: " in x and R.SAFETY.strip() in x]
+    assert held(made) and "not in the source" not in line and "Quote check" not in made["result"]["answer"]  # a question of our own is no quote
+
+
+def test_s9_what_did_not_change_gives_no_note_when_the_ids_move():
+    paint = choice(id="D1", question="Who paints the invented shed?", asked="no", readings=[{"says": "the contractor", "asks": "same"}])
+    size = choice(id="D2", question="What is the minimum vent size of the invented tank?", asked="hazard", readings=[{"says": "50 mm", "asks": "more"}, {"says": "Not required", "asks": "less"}])
+    high = choice(id="D3", question="What is the minimum vent height of the invented tank?", asked="hazard", readings=[{"says": "3 m", "asks": "more"}, {"says": "Not required", "asks": "less"}])
+    lists = [paint, size, high]
+    hoist = choice(id="D4", question="Is a hoist needed?", readings=[{"says": "Not required", "asks": "same"}])
+    for after in ([{**size, "id": "D1"}, {**high, "id": "D2"}], [{**high, "id": "D1"}, {**paint, "id": "D2"}, {**size, "id": "D3"}], [hoist, *lists], [*lists, hoist], lists):
+        assert not any("Before:" in x for x in R.changes(lists, after, {}, R.on_safety(lists, after, [])).values())
+
+
+def test_s9_two_decisions_with_one_question_that_become_one_are_both_said():
+    one, two = choice(readings=SEALS, asked="hazard"), choice(id="D2", readings=[{"says": "Plan 52 with a tank", "asks": "more"}, SEALS[1]], asked="hazard")
+    lines = R.changes([one, two], [two], {}).values()
+    assert any("Before: Plan 53B" in x and "Now: Plan 52" in x and R.SAFETY in x for x in lines)
+    lines = R.changes([one, two], [{**one, "used": 2}], {}).values()
+    assert any("Before: Plan 53B" in x and "Now: Plan 11" in x for x in lines) and any("Before: Plan 52" in x and "Now: Plan 11" in x for x in lines)
 
 
 def test_s9_a_point_that_a_reader_calls_unsafe_makes_the_changed_answer_a_matter_of_safety():

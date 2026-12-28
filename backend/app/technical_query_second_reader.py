@@ -492,19 +492,34 @@ def _lighter(d: dict[str, Any], now: dict[str, Any]) -> bool:
     return _ASKS[asks] < _ASKS[d["readings"][d["used"] - 1]["asks"]]
 
 
-def _entries_on(d: dict[str, Any], before: list, after: list) -> list[dict[str, Any]]:
-    """Every entry of the other list that decides this question or a part of it: the same question; the same id when its question is alike or nothing has the
-    question; and one that uses, under whatever name, a reading this decision had named as easier. Not the one that is another decision of the first list
-    by its id and its question."""
-    asked, lighter = _plain(d.get("question")), [x["says"] for x in d["readings"] if _lighter(d, x)]
-    exact = any(asked and _plain(x.get("question")) == asked for x in after)
-    others = {(_key(o), _plain(o.get("question"))) for o in before if _key(o) and _key(o) != _key(d)}
+def _entries_on(before: list, after: list) -> list[list[dict[str, Any]]]:
+    """For each decision of the first list, the entries of the second that decide it. Each entry belongs to one decision: first the one with its id and
+    question, then the one with its question (ids may be numbered anew), then the one with its id and a question alike. What is left over is a part or a
+    second telling of a decision with its question, or with its id and a question alike or a reading it had named as easier; and where a decision has no entry, what has its id, or uses a reading
+    it had named as easier, is its answer in other words."""
+    own: list[list[int]] = [[] for _ in before]
+    left = list(range(len(after)))
+    said = [(_key(x), _plain(x.get("question"))) for x in after]
 
-    def on(x: dict[str, Any]) -> bool:
-        same_id = bool(_key(d)) and _key(x) == _key(d)
-        return (bool(asked) and _plain(x.get("question")) == asked) or (same_id and (not exact or _alike(x.get("question"), asked) >= CLEAR)) or any(same_words(x["readings"][x["used"] - 1]["says"], y) for y in lighter)
+    def same(d: dict[str, Any], k: int) -> tuple[bool, bool, bool]:  # its id, its question, a question alike
+        key, asked = _key(d), _plain(d.get("question"))
+        return bool(key) and said[k][0] == key, bool(asked) and said[k][1] == asked, _alike(said[k][1], asked) >= CLEAR
 
-    return [x for x in after if (_key(x), _plain(x.get("question"))) not in others and on(x)]
+    for wants in ((True, True, False), (False, True, False), (True, False, True)):
+        for n, d in enumerate(before):
+            k = next((k for k in left if not own[n] and all(has or not want for has, want in zip(same(d, k), wants, strict=True))), None)
+            if k is not None:
+                own[n].append(k)
+                left.remove(k)
+    for k in left:
+        now = after[k]["readings"][after[k]["used"] - 1]["says"]
+        for n, d in enumerate(before):
+            key, asked, near = same(d, k)
+            named = any(_lighter(d, x) and same_words(x["says"], now) for x in d["readings"])
+            if asked or (key and (near or named)) or (not own[n] and (key or named)):
+                own[n].append(k)
+                break
+    return [[after[k] for k in sorted(ks)] for ks in own]
 
 
 def changes(before: list | None, after: list | None, grounds: dict[str, str], danger: frozenset[str] = frozenset()) -> dict[str, str]:
@@ -514,13 +529,14 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str], da
     if NO_LIST in faults(before) or NO_LIST in faults(after):
         return {"": NOT_COMPARED}
     out: dict[str, str] = {}
+    entries = _entries_on(before, after)
     for n, d in enumerate(before):
-        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
-        if (_hazard(d) or _key(d) in danger) and len(found := _entries_on(d, before, after)) != (theirs is not None):  # split in two, an id twice, or other words: every answer
+        mine, theirs, found = d["readings"][d["used"] - 1], _now(d, after), entries[n]
+        if (_hazard(d) or _key(d) in danger) and found and (len(found) > 1 or theirs is None or theirs["says"] != found[0]["readings"][found[0]["used"] - 1]["says"]):  # split in two, an id twice, or other words: every answer
             now = [x["readings"][x["used"] - 1] for x in found]
             if any(not same_words(mine["says"], x["says"]) for x in now):
                 less = LESS if any(_lighter(d, x) for x in now) else NEARER if any(_nearer_easier(d, x["says"]) for x in now) else ""
-                shown = " / ".join(dict.fromkeys(_plain(r["says"]) if _plain(x.get("question")) == _plain(d.get("question")) else f'to "{_plain(x.get("question"))}": {_plain(r["says"])}' for x, r in zip(found, now, strict=True)))
+                shown = " / ".join(dict.fromkeys(_plain(r["says"]) if _plain(x.get("question")) == _plain(d.get("question")) else f"{_plain(r['says'])} (on the question: {_plain(x.get('question')) or 'not named'})" for x, r in zip(found, now, strict=True)))
                 cost = COST if any(_COSTS.search(str(x.get("question"))) for x in (d, *found)) else ""
                 out[f"{_key(d)} by {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=shown, more=SAFETY + less + cost + grounds.get(_key(d), ""))
             continue
