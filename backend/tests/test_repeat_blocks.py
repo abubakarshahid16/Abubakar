@@ -163,6 +163,40 @@ def test_a_file_that_decides_no_answer_and_a_quiet_answer_file_go_through(B, rep
     assert B.main(["--root", str(repo)]) == 0
 
 
+@pytest.mark.parametrize(
+    ("lines", "message", "code", "said"),
+    [
+        (300, "Pages: a part", 0, ""),
+        (401, "Pages: a part", 0, "WARNING (not a stop): 401"),
+        (1001, "Pages: everything", 1, "TOO LARGE: 1001"),
+        (1001, "Pages: everything\n\nLarge change: yes", 1, "TOO LARGE"),
+        (
+            1001,
+            "Pages: joined\n\nLarge change: a joined release of parts already reviewed",
+            0,
+            "WARNING",
+        ),
+    ],
+)
+def test_a_change_too_large_to_review_stops_until_a_commit_says_why(
+    B, repo, capsys, lines, message, code, said
+):
+    text = "x\n" * lines
+    _commit(repo, "backend/tests/test_big.py", "\n" * 2000, "Tests: do not count")
+    _commit(repo, "frontend/src/Big.test.tsx", "\n" * 2000, "Tests: do not count")
+    _commit(repo, "frontend/src/Big.tsx", text, message)
+    assert B.main(["--root", str(repo)]) == code
+    out = capsys.readouterr().out
+    assert said in out if said else not out
+
+
+def test_app_code_is_told_from_tests(B):
+    for name in ("backend/app/admin_test_accounts.py", "backend/app/latest.py"):
+        assert B.APP.search(name)
+    for name in ("frontend/src/test/setup.ts", "frontend/src/A.test.tsx"):
+        assert not B.APP.search(name)
+
+
 def test_the_push_check_runs_it_only_where_it_has_something_to_read(B, tmp_path):
     spec = importlib.util.spec_from_file_location(
         "guard_for_blocks", SCRIPTS / "pre_push_guard.py"
@@ -175,4 +209,5 @@ def test_the_push_check_runs_it_only_where_it_has_something_to_read(B, tmp_path)
 
     assert "no mistake that came back" in steps("backend/app/technical_query_direct.py")
     assert "no mistake that came back" in steps("backend/tests/test_a.py")
+    assert "no mistake that came back" in steps("frontend/src/App.tsx")
     assert "no mistake that came back" not in steps("README.md")

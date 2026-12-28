@@ -21,7 +21,7 @@ so a machine now refuses the push. Only what the branch changed against
     the tests `lessons.py` learned from the red runs since;
   * no second number reader or text fold outside `numparse` (`check_second_number_reader.py`, the CI test
     `test_w2_number_parser`: three PRs of one batch were sent back for it);
-  * no mistake that came back (`repeat_blocks.py`): tests and files that decide answers;
+  * no mistake that came back (`repeat_blocks.py`): tests, files that decide answers, changes too large to review;
   * no client data added (`check_client_identifiers.py`), on every push.
 
 It also WARNS (never blocks) when the branch is behind `origin/main` (R2).
