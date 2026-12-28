@@ -34,7 +34,7 @@ import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
 import { NO_EDIT, editOf, isTyped, replyOf, takenIn, type ReplyEdit } from "./technicalQueryEdit";
-import { RUN_POINT, pointGroups, splitMarks } from "./technicalQueryReadable";
+import { RUN_POINT, beforeSending, pointGroups, splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
 
@@ -708,8 +708,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const decisionMarks = selected ? [...splitMarks(questionMarks, unconfirmedNames.length > 0).shown, ...(costSaid ? ["The reply states a cost or schedule position. Check it is COMPANY\u2019s before you approve."] : [])] : [];
   /** Approved: nothing is "to check before approval" any more (seen on an approved CFC, 24 Dec 2026); the points are kept in the team notes. */
   const decided = Boolean(selected && DECIDED.includes(selected.status));
+  const unknownToReply = beforeSending(selected?.status, decisionMarks);
   if (selected) {
-    if (decided) decisionMarks.forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">{RUN_POINT.test(mark) ? "Found by the app." : "Listed before approval."}</strong> {mark}</p> }));
+    if (decided) decisionMarks.filter((mark) => !unknownToReply.includes(mark)).forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">{RUN_POINT.test(mark) ? "Found by the app." : "Listed before approval."}</strong> {mark}</p> }));
     const marks = splitMarks(questionMarks, unconfirmedNames.length > 0);
     problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).forEach((p) => teamNotes.push({ key: `problem-${p.words}`, node: <p data-testid="query-problem"><strong className="font-semibold">{p.words}.</strong> {p.why}</p> }));
     if (!selected.confirmed_question && !(selected.ready && questionDraft.trim())) teamNotes.push({ key: "unchecked", node: <p>{questionDraft.trim() ? "The question was suggested by the AI from the email and its files. Nobody has checked it yet." : "No question found. Type it in the box under the question."}</p> });
@@ -914,8 +915,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {nowBox ? null : recordNote}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
+          {unknownToReply.length > 0 && <div data-testid="before-sending" className="mt-3"><Notice tone="warn" title="Look at this before you send the approved reply">{unknownToReply.map((line) => <p key={line}>{line}</p>)}</Notice></div>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
-            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={unknownToReply.some((m) => m.startsWith("Not read, ")) ? [] : (attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
             onUseAnswer={mayRemark ? (words) => intoRemark(current.id, words) : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
             open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: decideNotes(current.letter?.notes ?? []).decide.length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
