@@ -21,7 +21,7 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   /* THE SCALE of the kit (owner, 24 Dec 2026: "text or font to be world class"): seven sizes and two weights beside the plain one. */
-  --size-note: 14px; --size-list: 15px; --size-text: 16px; --size-lead: 18px; --size-head: 22px; --size-figure: 28px;
+  --size-note: 14px; --size-list: 15px; --size-text: 16px; --size-lead: 18px; --size-head: 22px; --size-part: 26px; --size-figure: 28px;
   --size-page: clamp(26px, 1.5vw + 14px, 34px);
   --weight-strong: 600; --weight-head: 650;
   --t-xs: 0.875rem;

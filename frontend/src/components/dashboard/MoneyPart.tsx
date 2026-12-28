@@ -72,7 +72,7 @@ export function MoneyReading({ part: { reading, made, by }, told = false }: { pa
       {t ? <ReadingAsk reading={reading} again={!!made} againWords="Read the letters and the contract again" question={QUESTION} busy="The AI is reading the questions, the letters and the contract. This takes a few minutes." what={made ? "The AI reads everything again. This takes a few minutes." : "The AI reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts."} /> : null}</>;
 }
 
-export function MoneyPart({ part, told = false }: { part: ReturnType<typeof useMoneyPart>; /** The next day's meaning stands among the day's decisions: here it is said behind a fold. */ told?: boolean }) {
+export function MoneyPart({ part, told = false, rightsTold = false }: { part: ReturnType<typeof useMoneyPart>; /** The reading of the money stands among the day's decisions. */ told?: boolean; /** The rights that run out are on the page above: the next day's meaning is not said again here. */ rightsTold?: boolean }) {
   const { money, points, reading, lead } = part, t = reading.today;
   if (!money || (!money.terms && !t)) return null;
   const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null, next = terms ? nextDay(terms) : undefined;
@@ -102,9 +102,9 @@ export function MoneyPart({ part, told = false }: { part: ReturnType<typeof useM
             </Insight> : null}
           </WideAndNarrow>
           {terms.days.length + (held.length > 0 ? 0 : terms.limits.length) > 0 ? (
-            <Insight testId="money-days" title={daysTitle(terms)}>
+            <Insight testId="money-days" title={rightsTold ? "The contract\u2019s dates" : daysTitle(terms)}>
               <Stack gap={4}>
-                {next && meansRows(next.means).length > 0 ? told ? <Fold title={`What ${dayInWords(next.day)} means, and who acts`} testId="money-next-day">{meaning}</Fold> : meaning : null}
+                {next && meansRows(next.means).length > 0 && !rightsTold ? meaning : null /* told among the rights that run out */}
                 <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: <TimeWords lines={m.lines} source={m.at ? <Page at={m.at} /> : null} /> }))} />
                 {held.length > 0 ? null : limits}
               </Stack>
