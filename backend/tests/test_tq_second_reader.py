@@ -191,13 +191,36 @@ EASIER = {"used": 1, "readings": [{"says": "Plan 11 for small pumps", "asks": "s
 
 @pytest.mark.parametrize("before, after", [
     ([{}], [{}, EASIER]), ([{}], [EASIER, EASIER]), ([{}], [{**EASIER, "question": "Selection of sealing support"}]), ([{}, {}], [{}, EASIER]),
-    ([{}], [{**EASIER, "id": "D8"}, {**EASIER, "id": "D9"}])])  # fmt: skip
+    ([{}], [{**EASIER, "id": "D8"}, {**EASIER, "id": "D9"}]), ([{}], [{**EASIER, "question": "Which flush plan for small pumps?"}, {"id": "D2"}]),
+    ([{}], [{}, {**EASIER, "question": "Which flush plan for small pumps?"}]), ([{}], [{}, {**EASIER, "id": "D7"}]), ([{}], [{**EASIER, "id": "D7", "question": "Selection of sealing support"}])])  # fmt: skip
 @pytest.mark.parametrize("asked", ["hazard", "yes"])
 def test_s9_an_easier_answer_on_safety_shows_both_answers_when_the_lists_do_not_match(before, after, asked):
     one, two = ([choice(**{"readings": SEALS, "asked": asked, **x}) for x in xs] for xs in (before, after))
     danger = R.on_safety(one, two, _read(point(effect="unsafe"))[0])
     lines = [x for x in R.changes(one, two, {}, danger).values() if "Before: Plan 53B for all pumps" in x]
     assert lines and all("Plan 11 for small pumps" in x and R.SAFETY in x and R.LESS in x and R.weighs(x) for x in lines)
+
+
+def test_s9_an_id_used_for_another_question_names_that_question_and_keeps_its_own_note():
+    one = choice(readings=SEALS, asked="hazard")
+    pays = choice(id="D1", question="Who pays for the extra drain?", readings=[{"says": "COMPANY pays", "asks": "less"}])
+    lines = list(R.changes([one], [pays], {}).values())
+    assert any('to "Who pays for the extra drain?": COMPANY pays' in x and R.COST in x for x in lines) and any(x.startswith(R.NEW[:40]) and "Who pays" in x and R.COST in x for x in lines)
+    vent = choice(id="D1", question="How wide is the vent?", readings=[{"says": "a vent of 50 mm", "asks": "same"}])
+    moved = R.changes([one], [vent, {**one, "id": "D2"}], {}).values()  # numbered anew, the answer is the same
+    assert not any("Before:" in x for x in moved) and any("50 mm" in x for x in moved)
+
+
+def test_s9_what_only_the_second_list_calls_a_hazard_is_one():
+    twice = [choice(**{"readings": SEALS, "asked": "hazard"}), choice(**{**EASIER, "asked": "yes"})]
+    before = [choice(readings=SEALS)]
+    assert any("Before: Plan 53B" in x and R.SAFETY in x for x in R.changes(before, twice, {}, R.on_safety(before, twice, [])).values())
+
+
+def test_s9_a_split_decision_shows_both_answers_in_the_reply(library, on):
+    parts = full(choice(question="Which flush plan for small pumps?", used=2, asked="yes"), choice(id="D2"), evaluation="Plan 11 is accepted for small pumps [S1].")
+    made = draft(*library, sessions(full(choice(asked="hazard")), json.dumps([point()]), parts))
+    assert any("Before: " in x and "Now: " in x and R.SAFETY.strip() in x for x in notes_of(made)) and held(made)
 
 
 def test_s9_a_point_that_a_reader_calls_unsafe_makes_the_changed_answer_a_matter_of_safety():
