@@ -308,3 +308,20 @@ def test_equal_words_are_equal_and_no_wider_and_the_page_names_them(standards, q
         _says(f"p{n}", *[text] * 8, *["Other words."] * 2)
     answer = _find(standards, q)
     assert (answer["ids"], [a["read"] for a in answer["also"]]) == (["p0"], also)
+
+
+@pytest.mark.parametrize(
+    ("q", "title", "text"),
+    [
+        ("welds", "Shop Checks", "The welds are checked."),
+        ("pipe supports", "Steel Structures", "The pipes stand on supports."),
+        ("tank painting", "Steel Structures", "The tanks get a coating."),
+        ("bolt torque", "Flanged Joints", "The bolts get a torque."),
+        ("pump vibration", "Rotating Machines", "The pumps are checked for vibration."),
+        ("weld repair", "Fabrication", "Welding repair is allowed once."),
+    ],
+)
+def test_a_short_word_that_is_no_name_keeps_its_endings_in_the_text(standards, q, title, text):
+    _doc("a", f"{title} SAES-Z-930.pdf", "", role=STD)
+    _says("a", *[text] * 8, *["Other words."] * 2)
+    assert _find(standards, q)["ids"] == ["a"]

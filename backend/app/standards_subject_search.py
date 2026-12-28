@@ -49,6 +49,8 @@ _EQUAL = (
 _WORD = re.compile(r"[a-z0-9]+")
 #: A word as short as this is looked for as a whole word only: "ups" is not in "upstream".
 _SHORT = 4
+#: In the text only a short name is asked for whole; any other short word keeps its endings ("weld" finds "welds" and "welding").
+_SHORT_NAMES = frozenset({"ups", "ndt", "nde", "h2s", "psv", "hvac", "cctv"})
 #: A standard is found by its text alone from so many passages, and from such a share of them: one mention is no subject.
 #: Fewer are enough when its own title has one of the words (a coating standard that speaks of steel).
 _PASSAGES, _SHARE, _SHARE_NAMED = 3, 0.08, 0.03
@@ -91,8 +93,8 @@ def _units(q: str) -> list[Unit]:
 
 
 def _printed(form: str) -> str:
-    """The form as the text index is asked for it: short words whole, longer ones with any ending, a term with a space or a hyphen."""
-    end = "" if len(form) <= _SHORT and " " not in form else "*"
+    """The form as the text index is asked for it: a short name whole, other words with any ending, a term with a space or a hyphen."""
+    end = "" if form in _SHORT_NAMES else "*"
     return " OR ".join(f'"{one}"{end}' for one in dict.fromkeys((form, form.replace(" ", "-", 1))))
 
 
