@@ -177,6 +177,13 @@ def _given_up(attachment: dict[str, Any]) -> bool:
     return not attachment.get("document_id") and attachment.get("scan_status") == attachment_safety.UNREADABLE and attachment.get("scan_detail") == GIVEN_UP
 
 
+def _papers_in(message_id: str) -> tuple[set[str], bool]:
+    """The files of an e-mail that are in the library, those of its zips too, and whether one was given up."""
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT id, document_id, split_at, scan_status, scan_detail FROM query_attachments WHERE message_id=?", (message_id,))]
+    return {r["id"] for r in rows if r["document_id"] or r["split_at"]}, any(_given_up(r) for r in rows)
+
+
 #: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
 _WAITED: set[tuple[str, str]] = set()
 
@@ -256,7 +263,7 @@ def _process_message(
         if row["provider_message_id"] == message.provider_message_id
     )
     failed: Exception | None = None
-    came_late = False  # a file given up before is here now: the e-mail is looked at again as if it had just come complete
+    before, waited = _papers_in(stored_message["id"])
     for source, stored in zip(
         message.attachments, [a for a in stored_message["attachments"] if not a.get("split_from") and not a.get("from_zip")], strict=True
     ):
@@ -278,7 +285,6 @@ def _process_message(
                 technical_query_zip.open_attachment(item["id"], stored["id"], content, actor_user_id, admin_role)
             else:
                 item = take_in(item["id"], stored["id"], source["filename"], content, actor_user_id, admin_role) or item
-            came_late = came_late or late
         except upload_mod.UploadError as exc:  # no real PDF or Word file: trying again gives the same
             log.info("gmail import: an attachment was not accepted (%s)", exc.code)
             _not_stored(stored["id"], exc.message)
@@ -288,7 +294,8 @@ def _process_message(
             else:
                 log.warning("gmail import: an attachment was not stored (%s)", type(exc).__name__)
                 _not_stored(stored["id"], GIVEN_UP)
-    if failed:  # the other files are in; the reply is prepared when this one is too
+    came_late = waited and bool(_papers_in(stored_message["id"])[0] - before)  # a file given up before is here now: the e-mail is looked at again
+    if failed and not came_late:  # the other files are in; the reply is prepared when this one is too
         raise failed
     if came_late:
         with connect() as conn:
@@ -299,6 +306,8 @@ def _process_message(
     if not technical_query_files.closed(item.get("id")):  # a repeated import (a file could not be fetched the first time): only for a new e-mail
         if not (came_late and technical_query_bundle.prepare_again(item["id"])):
             auto_prepare(item.get("id"), actor_user_id, repeated=duplicate)
+    if failed:
+        raise failed
     return {"query_id": item.get("id"), "duplicate": duplicate}
 
 

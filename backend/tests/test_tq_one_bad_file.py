@@ -176,6 +176,40 @@ def test_one_file_comes_late_while_another_still_fails_and_the_reply_is_prepared
     assert _files()["form.pdf"][0] and _files()["enclosure.pdf"][2] == gmail_worker.GIVEN_UP and len(again) == 1
 
 
+@pytest.mark.parametrize("in_zip", [False, True])
+def test_a_late_file_is_used_although_another_one_stops_the_import_again(poll, monkeypatch, in_zip):
+    again = []
+    monkeypatch.setattr("app.technical_query_auto.refresh", lambda *a, **_k: again.append(a[0]))
+    one, two = _pdf(["Invented first"]), _pdf(["Invented second"])
+    client = _Gmail([("form.pdf", GOOD)] + ([("papers.zip", _zip({"one.pdf": one, "two.pdf": two}))] if in_zip else [("one.pdf", one), ("two.pdf", two)]))
+    take, get = gmail_worker.take_in, client.attachment
+    broken = {"one.pdf": ValueError("x"), "two.pdf": ValueError("x"), "papers.zip": ValueError("x")}
+
+    def ask(message, name):
+        if name in broken:
+            raise broken[name]
+        return get(message, name)
+
+    def store_it(q, a, name, *rest):
+        if in_zip and name in broken:
+            raise broken[name]
+        return take(q, a, name, *rest)
+
+    client.attachment = ask
+    monkeypatch.setattr(gmail_worker, "take_in", store_it)
+    assert _by_hand(client, last_try=True)
+    broken = {"two.pdf": httpx.ConnectError("no network")}
+    with pytest.raises(httpx.ConnectError):
+        _by_hand(client)
+    assert _files()["one.pdf"][0] and len(again) == 1
+    broken = {"two.pdf": ValueError("x")}
+    assert _by_hand(client, last_try=True)
+    assert len(again) == 1 and _files()["two.pdf"][2] == gmail_worker.GIVEN_UP
+    broken = {}
+    assert _by_hand(client)
+    assert _files()["two.pdf"][0] and len(again) == 2
+
+
 def test_a_file_sent_again_later_is_not_called_unread(poll):
     poll(_Gmail([("enclosure.pdf", NO_PDF), ("form.pdf", GOOD)]))
     with db.connect() as conn:
