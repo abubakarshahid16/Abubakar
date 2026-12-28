@@ -99,6 +99,8 @@ def test_a_reply_is_written_with_its_sources_and_nothing_else_changes(ai):
     assert text["sources"][0]["found"] == "yes" and text["sources"][0]["document_id"] == "contract"
     assert text["faults"] == [] and text["blanks"] == [] and text["notes"] == ["Keep a copy."]
     after = _row()
+    assert (after.pop("step"), before.pop("step")) == (4, 1)  # a text is written: the letter moves to "preparing the reply" by itself
+    after.pop("step_name"), before.pop("step_name")
     assert after.pop("draft") == "written" and before.pop("draft") is None and after == before  # still a letter without a reply
     seen, _ = ai
     assert "Please send the pump data sheets." in seen[0][1] and "nothing is sent by you" in seen[0][0]
@@ -447,11 +449,13 @@ def mailbox(monkeypatch):
     monkeypatch.setattr(letter_reply.technical_query_inbox, "today", lambda: date(2031, 11, 6))
 
 
-def _mail(at="2031-11-05T08:00:00+00:00", n="p1"):
+def _mail(at="2031-11-05T08:00:00+00:00", n="p1", needed=True):
     with db.connect() as conn:
         letters.ensure(conn)
         conn.execute("INSERT OR REPLACE INTO letter_mail(letter,reference,mailbox_id,provider_message_id,received_at,subject,body,left_out,raw_hash,raw_ref,kept_at) VALUES (?,?,?,?,?,?,?,'[]','h','r','t')",
                      (KEY, f"{MINE}00015", "m", n, at, "Letter", "Please find attached."))
+    if needed:  # the project team said a reply is needed
+        letters.stage(KEY, "u", {"reply_needed": True})
 
 
 def test_a_new_letter_from_the_mail_is_answered_by_itself_once(ai, mailbox):
@@ -473,6 +477,16 @@ def test_an_old_letter_that_is_mailed_again_starts_nothing(ai, mailbox, monkeypa
         conn.execute("DELETE FROM letter_mail WHERE provider_message_id='p1'")
     monkeypatch.setattr(letter_reply, "FRESH_DAYS", 1)  # the letter itself is two days old
     assert letter_reply.for_new_letters() == 0
+
+
+def test_a_new_letter_waits_until_someone_says_a_reply_is_needed(ai, mailbox):
+    _mail(needed=False)
+    assert letter_reply.for_new_letters() == 0
+    letters.stage(KEY, "u", {"reply_needed": False})
+    assert letter_reply.for_new_letters() == 0
+    letters.stage(KEY, "u", {"reply_needed": True})
+    assert letter_reply.for_new_letters() == 1
+    _done()
 
 
 def test_a_new_letter_waits_for_its_attachment(ai, mailbox):

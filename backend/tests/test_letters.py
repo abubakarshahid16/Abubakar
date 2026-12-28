@@ -7,10 +7,10 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from starlette.datastructures import UploadFile
 
-from app import access, db, letter_log, letter_reader, letters
+from app import access, db, letter_log, letter_reader, letter_stages, letters
 from app import technical_queries as tq
 from app.api import letters as api
 from tests.test_letter_reader import MINE, _in, _out
@@ -928,3 +928,240 @@ def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():
     row = _row(A + "15")
     assert row["dated"] is None and row["unread_dates"] == ["Date: 05/12/2031", "Reply date: 05/01/2032"]
 
+
+
+def _office_log(*lines: tuple) -> bytes:
+    """A log as an office keeps it: its own stage, the contractor's status, and the departments a matter went to (invented values)."""
+    book = Workbook()
+    ws = book.active
+    ws.append(["SR", "Letter No.", "Date", "Subject", "Reply Required", "Due Date", "OUT", "IN", "Stage", "Status", "TR Status"])
+    for n, line in enumerate(lines, 1):
+        ws.append([n, *line])
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_the_log_stage_the_contractors_status_and_the_departments_are_read_and_y_and_n_count():
+    went, back = "To: AAA\nREF-1\n1 Dec 31", "REF-2\n4 Dec 31"
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Y", None, went, back, "3. In Evaluation - PMT", "Open", "Under sign"),
+            (MINE + "00016", date(2031, 12, 1), "VALVES", "N", None, None, None, None, "Open", None),
+            (MINE + "00017", date(2031, 12, 1), "PIPES", "maybe", None, None, None, None, "Open", None),
+        )
+    )
+    assert [r.reply_wanted for r in rows] == [True, False, None]
+    assert (rows[0].stage, rows[0].their_status) == ("3. In Evaluation - PMT", "Under sign")
+    assert rows[0].sent_to == "To: AAA REF-1 1 Dec 31" and rows[0].came_back == "REF-2 4 Dec 31"
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["log_stage"], line["their_status"], line["sent_to"], line["came_back"]) == (
+        "3. In Evaluation - PMT", "Under sign", "To: AAA REF-1 1 Dec 31", "REF-2 4 Dec 31")
+    assert _row(A + "16")["state"] == letters.NOTHING_ASKED
+
+
+@pytest.mark.parametrize(
+    ("stage", "status", "state", "on_hold"),
+    [
+        ("Cancelled", "Open", letters.CLOSED, False),
+        ("Duplicate Request", "Open", letters.CLOSED, False),
+        (None, "Cancelled", letters.CLOSED, False),
+        ("On Hold", "Open", letters.OPEN, True),
+        (None, "Hold", letters.OPEN, True),
+        (None, "On hold lifted, open", letters.OPEN, False),
+        (None, "Hold released", letters.OPEN, False),
+        (None, "Not on hold", letters.OPEN, False),
+        (None, "Open - contractor asks cancellation", letters.OPEN, False),
+        (None, "Open, not duplicate", letters.OPEN, False),
+        (None, "Cancellation under review", letters.OPEN, False),
+        ("2. In Evaluation - DOA", "Open", letters.OPEN, False),
+    ],
+)
+def test_a_cancelled_line_is_closed_and_a_line_on_hold_is_never_late(stage, status, state, on_hold):
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 1, 5), "PUMPS", "Yes", date(2031, 1, 15), None, None, stage, status, None)))
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["state"], line["on_hold"]) == (state, on_hold)
+    assert bool(line["days_late"]) is (state == letters.OPEN and not on_hold)
+
+
+@pytest.mark.parametrize(("stage", "state", "replies"), [("Cancelled", letters.OPEN, 0), ("On Hold", letters.WRITTEN, 1)])
+def test_a_reply_line_that_is_cancelled_or_on_hold_answers_nothing(stage, state, replies):
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None),
+        )
+    )
+    letters.load_log(rows, "u1")
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    reply, _ = letter_log.read(_office_log((B + "0014-31", date(2031, 12, 9), "Reply", "No", None, None, None, stage, "Open", None)))
+    letters.load_log(reply, "u1")
+    line = _row(A + "15")
+    assert (line["state"], len(line["replies"])) == (state, replies)
+
+
+@pytest.mark.parametrize("first_is_dropped", [False, True])
+def test_a_duplicate_line_never_closes_the_live_line_of_the_same_number(first_is_dropped):
+    live = (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None)
+    dropped = (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, "Duplicate Request", "Open", None)
+    rows, _ = letter_log.read(_office_log(*((dropped, live) if first_is_dropped else (live, dropped))))
+    letters.load_log(rows, "u1")
+    assert _row(A + "15")["state"] == letters.OPEN
+
+
+@pytest.mark.parametrize("opening", ["Cancelled", "Canceled", "Duplicate", "Duplicated", "Letter cancelled", "8. Cancelled", "Request duplicate"])
+@pytest.mark.parametrize("why", ["", " by client", " - superseded", " of ABC-1", ".", " (see remark)"])
+def test_a_dropped_line_is_dropped_whatever_it_says_after(opening, why):
+    assert letters._log_says({"status": "Open", "stage": opening + why}, letters._DROPPED)
+
+
+@pytest.mark.parametrize("before", ["", "3. ", "Open - ", "Kept "])
+@pytest.mark.parametrize("after", ["", " by client", " until data is released", " till the hold point is removed", " for approval"])
+def test_on_hold_is_held_whatever_it_waits_for(before, after):
+    assert letters._log_says({"status": before + "on hold" + after}, letters._HELD)
+
+
+@pytest.mark.parametrize("said", ["Hold lifted", "On hold was lifted", "Hold, released", "On hold removed", "Not on hold", "No longer on hold", "Hold has been released, open", "On hold (lifted)", "On hold; released", "On hold. Released", "On hold / released", "Hold is now lifted", "Hold has now been lifted", "On hold since 3 Dec, released 10 Dec", "On hold status lifted", "Released from on hold", "Removed from on hold", "On hold - lifted", "On hold, now released", "Open", "Household items"])
+def test_a_hold_that_is_lifted_or_negated_is_no_hold(said):
+    assert not letters._log_says({"status": said}, letters._HELD)
+
+
+def _stage_of(**change):
+    letters.stage(A + "15", "u1", change)
+    return _row(A + "15")
+
+
+def test_a_letter_moves_from_received_to_issued_and_a_person_can_always_correct_it():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    assert (_row(A + "15")["step"], _row(A + "15")["step_name"]) == (1, "Received")
+    assert _stage_of(step=3)["step"] == 3
+    assert (_stage_of(reply_needed=True, next_date="2031-12-20", note="  with the  team ")["next_date"], _row(A + "15")["note"]) == ("2031-12-20", "with the team")
+    letters.link(A + "15", B + "14-31", True, "u1")  # the signed reply is loaded and linked: step 6 by itself, and not yet "answered"
+    line = _row(A + "15")
+    assert (line["step"], line["state"]) == (6, letters.WRITTEN)
+    assert _stage_of(step=5)["step"] == 5  # a correction backwards stands
+    issued = _stage_of(step=7)
+    assert (issued["step"], issued["state"], issued["days_late"]) == (7, letters.ANSWERED, 0)
+    with db.connect() as conn:
+        said = [line["what"] for line in letter_stages.history(conn, A + "15")]
+    assert said[0] == "step: Reply issued" and "reply needed: yes" in said and "step: In evaluation, project team" in said
+
+
+def test_set_aside_and_no_reply_needed():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    assert (_stage_of(aside="hold")["on_hold"], _row(A + "15")["days_late"]) == (True, 0)
+    assert _stage_of(aside="cancelled")["state"] == letters.CLOSED
+    assert _stage_of(aside=None, reply_needed=False)["state"] == letters.NOTHING_ASKED
+    assert _stage_of(reply_needed=None)["state"] == letters.OPEN
+    for bad in ({"step": 9}, {"aside": "gone"}, {"next_date": "soon"}, {"note": "x" * 301}):
+        with pytest.raises(ValueError):
+            letters.stage(A + "15", "u1", bad)
+    with pytest.raises(LookupError):
+        letters.stage(A + "99", "u1", {"step": 2})
+
+
+def test_reply_needed_moves_to_preparing_and_a_linked_reply_is_step_six_without_any_step_set_by_hand():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    assert _stage_of(reply_needed=True)["step"] == 4
+    assert _stage_of(step=3)["step"] == 3  # a correction backwards stands
+    letters.link(A + "15", B + "14-31", True, "u1")
+    line = _row(A + "15")
+    assert (line["step"], line["state"]) == (6, letters.WRITTEN)
+
+
+def test_a_log_that_says_issued_later_outranks_an_earlier_mark():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    _stage_of(step=2)
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, "7. Distributed", "Closed", None)))
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["step"], line["state"], line["days_late"]) == (7, letters.ANSWERED, 0)
+
+
+def test_a_letter_with_no_file_can_be_marked_and_its_history_read(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None)))
+    letters.load_log(rows, "u1")
+    assert api.put_stage(A + "15", api.LetterStageIn(reply_needed=True), scope=ALL())["rows"][0]["step"] == 4
+    assert api.get_history(A + "15", scope=ALL())["lines"][0]["what"] == "reply needed: yes"
+    with pytest.raises(HTTPException) as none:
+        api.put_stage(A + "99", api.LetterStageIn(step=2), scope=ALL())
+    assert none.value.status_code == 404
+
+
+def test_a_note_alone_does_not_reopen_a_letter_whose_reply_is_linked():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    before = _row(A + "15")["state"]
+    assert _stage_of(note="filed")["state"] == before == letters.ANSWERED
+
+
+def test_the_register_as_excel_loads_back_with_the_same_values(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Y", date(2031, 12, 11), "To: AAA", "REF-2", "3. In Evaluation - PMT", "Open", "Under sign"),
+            (MINE + "00016", date(2031, 12, 2), "VALVES", "N", None, None, None, None, "Info", None),
+        )
+    )
+    letters.load_log(rows, "u1")
+    letters.stage(A + "15", "u1", {"note": "=1+1"})
+    got = api.get_register(scope=ALL())
+    assert got.headers["content-disposition"].endswith('.xlsx"')
+    again, left = letter_log.read(got.body)
+    assert left == 0 and [r.reference for r in again] == [r.reference for r in rows]
+    first = again[0]
+    assert (first.subject, first.dated, first.due, first.reply_wanted, first.sent_to, first.came_back, first.their_status, first.status) == (
+        "PUMPS", date(2031, 12, 1), date(2031, 12, 11), True, "To: AAA", "REF-2", "Under sign", "Open")
+    assert first.stage == "3. In evaluation, project team"
+    assert (again[1].status, again[1].reply_wanted) == ("Info", False)
+    cells = [c for row in load_workbook(io.BytesIO(got.body))["Contractor IN"].iter_rows() for c in row]
+    assert not [c for c in cells if c.data_type == "f"]
+
+
+def test_the_register_keeps_a_hold_of_the_stage_cell_and_a_reply_only_the_log_names(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    book = Workbook()
+    ws = book.active
+    ws.append(["Letter No.", "Date", "Subject", "Reply Required", "Due Date", "Reply Reference No.", "Stage", "Status"])
+    ws.append([MINE + "00015", date(2031, 1, 5), "PUMPS", "Yes", date(2031, 1, 15), None, "On Hold", "Open"])
+    ws.append([MINE + "00016", date(2031, 1, 5), "VALVES", "Yes", date(2031, 1, 15), B + "0014-31", None, "Open"])
+    out = io.BytesIO()
+    book.save(out)
+    rows, _ = letter_log.read(out.getvalue())
+    letters.load_log(rows, "u1")
+    was = [(_row(A + n)["state"], _row(A + n)["on_hold"], len(_row(A + n)["replies"])) for n in ("15", "16")]
+    again, _ = letter_log.read(api.get_register(scope=ALL()).body)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM letter_log")
+    letters.load_log(again, "u1")
+    assert [(_row(A + n)["state"], _row(A + n)["on_hold"], len(_row(A + n)["replies"])) for n in ("15", "16")] == was
+
+
+def test_a_letter_of_the_same_series_is_never_linked_as_the_reply():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d3", f"{MINE}00016.pdf", _in(number="00016"))
+    letters.read_files()
+    for other in (A + "16", A + "15"):
+        with pytest.raises((ValueError, LookupError)):
+            letters.link(A + "15", other, True, "u1")
+
+
+def test_the_register_keeps_a_named_number_the_app_holds_nothing_of(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(_log((MINE + "00015", date(2031, 1, 5), B + "0002-31 " + B + "0003-31", "PUMPS", "Yes", None, None, None, None, "Open")))
+    letters.load_log(rows, "u1")
+    again, _ = letter_log.read(api.get_register(scope=ALL()).body)
+    assert again[0].answers == rows[0].answers and len(rows[0].answers) == 2

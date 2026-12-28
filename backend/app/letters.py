@@ -31,7 +31,13 @@ from datetime import UTC, date, datetime
 from itertools import pairwise
 from typing import Any
 
-from . import access, correspondence_store, letter_reader, technical_queries
+from . import (
+    access,
+    correspondence_store,
+    letter_reader,
+    letter_stages,
+    technical_queries,
+)
 from .db import connect
 
 log_ = logging.getLogger(__name__)
@@ -257,9 +263,19 @@ def load_log(rows: list, actor: str | None) -> int:
                 "replies": list(row.replies),
                 "replied_on": row.replied_on.isoformat() if row.replied_on else None,
                 "status": row.status,
+                "stage": row.stage,
+                "their_status": row.their_status,
+                "sent_to": row.sent_to,
+                "came_back": row.came_back,
             }
             # a letter with two lines: the later one goes before, but never empties what the first one says
             old = lines.get(key(row.reference), {})
+            # a line that is cancelled or a duplicate never ends the live line of the same number
+            if old and _log_says(facts, _DROPPED) != _log_says(old, _DROPPED):
+                if _log_says(facts, _DROPPED):
+                    facts, old = old, {}
+                else:
+                    old = {}
             lines[key(row.reference)] = {
                 **facts,
                 **{k: v for k, v in old.items() if facts[k] in (None, [])},
@@ -327,11 +343,46 @@ def choose(
         )
 
 
+def _replies_in_app(conn) -> tuple[set[str], set[str]]:
+    """(letters whose linked reply stands in the app as a file and is not shown as waiting, letters whose linked reply the log shows as sent)."""
+    log = _log_lines(conn)
+    rows = conn.execute(
+        "SELECT k.letter, k.reply, EXISTS (SELECT 1 FROM letter_files f WHERE f.letter = k.reply AND f.is_letter = 1) AS filed FROM letter_links k WHERE k.state=?",
+        (CONFIRMED,),
+    ).fetchall()
+    signed = {r["letter"] for r in rows if r["filed"] and not _reply_step(log.get(r["reply"], {}))}
+    sent = {r["letter"] for r in rows if sent_by(log.get(r["reply"], {}).get("status")) and not _reply_step(log.get(r["reply"], {}))}
+    return signed, sent
+
+
+def _app_step(written: dict[str, int], signed: set[str], sent: set[str], mine: dict, line: dict, letter: str) -> int:
+    """The furthest step that can be seen: issued (the log says so), signed reply loaded, words written or approved, reply needed."""
+    if letter_stages.log_step(line.get("stage")) == 7 or line.get("replied_on") or letter in sent:
+        return 7
+    if letter in signed:
+        return 6
+    return max(written.get(letter, 0), 4 if mine.get("reply_needed") else 0)
+
+
+def stage(letter: str, actor: str | None, change: dict) -> None:
+    """A person marks where a letter stands: its step, set aside, reply needed, next date, note. Each change goes into its history."""
+    with connect() as conn:
+        if not known(conn, letter):
+            raise LookupError(letter)
+        letter_stages.ensure(conn)
+        mine = letter_stages.kept(conn).get(letter, {})
+        seen = _app_step(letter_stages.events(conn), *_replies_in_app(conn), mine, _log_lines(conn).get(letter, {}), letter)
+        for line in letter_stages.set_for(conn, letter, actor, now(), change, seen):
+            _note(conn, letter, line, actor)
+
+
 def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
     """A person confirms, makes or refuses the link between a letter and a reply."""
     with connect() as conn:
         if letter == reply or not known(conn, letter) or not known(conn, reply):
             raise LookupError(letter)
+        if agreed and _parts(letter)[0] == _parts(reply)[0]:
+            raise ValueError("a reply comes from the other side: this number is of the same series as the letter, so it was not linked")
         state = CONFIRMED if agreed else REFUSED
         conn.execute(
             "INSERT INTO letter_links(reply,letter,state,set_by,set_at) VALUES (?,?,?,?,?) ON CONFLICT(reply,letter) DO UPDATE"
@@ -451,7 +502,7 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
         x["newer"], x["later"] = [], []
         if x["side"] == OUT:
             continue
-        waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
+        waits = {r for r in linked.get(x["letter"], {}) if _reply_step(log.get(r) or {}) == WRITTEN}
         dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
         since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
         found = [
@@ -466,6 +517,30 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
             x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
+#: A line of the log that is dropped or parked, read from its status or stage cell by one rule each.
+#: DROPPED: the cell OPENS with "cancelled" or "duplicate" (after a step number, "letter" or "request"); what follows only says why.
+#: PARKED: the cell opens with "hold" or "held", or says "on hold" anywhere, unless that hold is negated or itself lifted. A parked letter is
+#: still unanswered, but no day of it counts as late.
+_DROPPED = re.compile(r"(?:\d+\W+)?(?:(?:letter|request) )?(?:cancell?ed|duplicated?)\b.*")
+_HELD = re.compile(r"(?:(?:\d+\W+)?(?:hold|held)\b|.*\bon[ -]?hold\b).*")
+#: A lift counts anywhere after the hold, unless the words between say it is still to come ("until data is released").
+_NOT_HELD = re.compile(
+    r"\b(?:not|no longer)(?: \w+)? on[ -]?hold\b"
+    r"|\b(?:released|removed) from (?:on[ -]?)?hold\b"
+    r"|^(?:(?!\b(?:hold|held)\b).)*\b(?:hold|held)\b(?:(?!\b(?:until|till|unless|when|once|pending|await\w*|to be|not|for)\b).)*\b(?:lifted|released|removed)\b"
+)
+
+
+def _log_says(line: dict, words: re.Pattern) -> bool:
+    cells = (str(line.get(k) or "").strip().lower() for k in ("status", "stage"))
+    return any(words.fullmatch(c) and not (words is _HELD and _NOT_HELD.search(c)) for c in cells)
+
+
+def _reply_step(line: dict) -> str | None:
+    """A reply's own line: its status, and a stage that parks it, say it still waits."""
+    return WRITTEN if _log_says(line, _HELD) else _step(line.get("status"))
+
+
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
     done = [r for r in replies if r["link"] == CONFIRMED and not r["step"]]
     closed = str(line.get("status") or "").lower() in (
@@ -473,7 +548,7 @@ def _state(facts: dict, line: dict, replies: list[dict]) -> str:
         "withdrawn",
         "info",
         "n/a",
-    )
+    ) or _log_says(line, _DROPPED)
     if done:
         return ANSWERED
     if closed:
@@ -623,8 +698,9 @@ def _missing(letters, seen: set, log: dict, named: set, held: set) -> dict[str, 
     }
 
 
-def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
-    """Every letter the caller may see, the newest first, with where it stands, and what does not fit."""
+def overview(scope: access.AccessScope, today: date, hidden: list[str] | None = None) -> dict[str, Any]:
+    """Every letter the caller may see, the newest first, with where it stands, and what does not fit. `hidden`, when given, receives the
+    numbers of the letters the caller may not open: for code alone, never written out."""
     with connect() as conn:
         if not _tables(conn):
             return {
@@ -646,6 +722,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             (r["reply"], r["letter"]): r["state"]
             for r in conn.execute("SELECT reply, letter, state FROM letter_links")
         }
+        set_by_person, written = letter_stages.kept(conn), letter_stages.events(conn)
+        signed, sent = _replies_in_app(conn)
         loaded = (
             conn.execute("SELECT MAX(loaded_at) FROM letter_log").fetchone()[0]
             if scope.is_admin
@@ -659,6 +737,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
     unsure, kept = held - letters - waiting, letters | shut
     series = {_parts(x)[0] for x in letters}
     seen = {x for x in letters if x in opened or (scope.is_admin and x not in shut)}
+    if hidden is not None:
+        hidden.extend((letters | shut) - seen)
     side, linked = sides(letters), _links(files, log, decided)
     shown = {
         x: (files.get(x) or log.get(x) or {}).get("reference")
@@ -678,7 +758,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 else "A reply you may not open",
                 # the log alone links them, and neither line says that the answer went out: a person is asked
                 "link": PROPOSED if state == CONFIRMED and r in letters and (r, x) not in decided and sent_by(log.get(r, {}).get("status")) is None and not line.get("replied_on") else state,
-                "step": _step(log.get(r, {}).get("status"))
+                "step": _reply_step(log.get(r, {}))
                 if r in letters
                 else _named_only(line),
                 "document_id": _open(papers.get(r))
@@ -692,13 +772,32 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 and bool(papers.get(r))
                 and not _open(papers.get(r)),
             }
-            for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
+            for n, (r, state) in enumerate(sorted((r, s) for r, s in linked.get(x, {}).items() if not _log_says(log.get(r, {}), _DROPPED)))
         ]
         where = side.get(_parts(x)[0])
+        mine = {} if where == OUT else set_by_person.get(x, {})
+        needed = line.get("wanted") if mine.get("reply_needed") is None else bool(mine["reply_needed"])
         state = (
-            _step(line.get("status")) if where == OUT else _state(facts, line, replies)
+            _step(line.get("status")) if where == OUT else _state(facts, {**line, "wanted": needed}, replies)
         )
+        logged = letter_stages.log_step(line.get("stage"))
+        step, followed = None, False
+        if where != OUT:
+            followed = bool(mine.get("step")) or mine.get("reply_needed") is not None or x in written  # the office follows this letter here: nothing is answered before the reply is issued
+            step = letter_stages.step_of(mine, _app_step(written, signed, sent, mine, line, x), logged)
+            if state != NOTHING_ASKED and (mine.get("step") or (followed and x in signed)):
+                if step == 7:
+                    state = ANSWERED
+                elif state == ANSWERED or (step in (5, 6) and state in WAITING):
+                    state = WRITTEN
+        aside = mine.get("aside")
+        if aside in ("cancelled", "duplicate") and state != ANSWERED:
+            state = CLOSED
+        # a finished letter shows no step, unless the office or the log gave it one, or it was followed to its issue
+        if state in (CLOSED, NOTHING_ASKED, ANSWERED) and not mine.get("step") and not logged and not (followed and step == 7):
+            step = None
         due, due_from = _due(facts, line)
+        on_hold = (aside == "hold" or _log_says(line, _HELD)) and state in (*WAITING, WRITTEN)
         dated = facts.get("dated") or line.get("dated")
         # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
         due_doubt = bool(
@@ -708,7 +807,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         )
         late = (
             (today - date.fromisoformat(due)).days
-            if due and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
+            if due and not on_hold and not due_doubt and state in (*WAITING, WRITTEN) and where != OUT
             else 0
         )
         read_kind = facts.get("kind") or _kind_of_log(line)
@@ -747,6 +846,17 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "attachments": len(papers.get(x, [])) - (x in opened),
                 "in_log": x in log,
                 "log_status": line.get("status"),
+                "log_stage": line.get("stage"),
+                "their_status": line.get("their_status"),
+                "sent_to": line.get("sent_to"),
+                "came_back": line.get("came_back"),
+                "on_hold": on_hold,
+                "step": step,
+                "step_name": letter_stages.STEPS.get(step),
+                "aside": aside,
+                "reply_needed": needed,
+                "next_date": mine.get("next_date") if scope.is_admin else None,
+                "note": mine.get("note") if scope.is_admin else None,
                 "mails": mail if scope.is_admin else [],
             }
         )
