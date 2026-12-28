@@ -62,7 +62,7 @@ def test_the_question_is_known(question):
     assert first_matter.asked(question)
 
 
-@pytest.mark.parametrize("question", ["what is the most urgent CFC", "most urgent tq", "what should I decide first about the pump", "what is most urgent for the welding team", "what is important in the contract", ""])
+@pytest.mark.parametrize("question", ["what is the most urgent CFC", "most urgent tq", "what should I decide first about the pump", "what is most urgent for the welding team", "what is important in the contract", "which is more important?", "which one is more urgent", ""])
 def test_a_question_with_a_condition_goes_its_own_way(question):
     assert not first_matter.asked(question)
 

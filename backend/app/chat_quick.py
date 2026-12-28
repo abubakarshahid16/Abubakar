@@ -558,7 +558,7 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         if matter:
             parts.append(_matter(matter))
             how.append(_how_first(matter))
-            if the_first and not alone:  # it can be asked beside something else: what it covers is said
+            if not alone:  # it can be asked beside something else: what it covers is said
                 parts[-1]["points"].append({"text": "This is over all contractor questions and letters. For one kind, ask \u201cwhat is the most urgent CFC\u201d.", "to": None})
             named += sorted(first_matter.rests_on(scope, matter))
             everything = True

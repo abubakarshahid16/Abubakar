@@ -24,7 +24,7 @@ ASK = "What should I decide first?"
 #: "what is most urgent", "what should I do first today": every word has its place, so nothing that narrows the question is dropped.
 _ASKS = re.compile(
     r"^(?:(?:so|ok|okay|and|please|pls|tell me|show me) )*"
-    r"(?:(?:(?:what|which(?: one| thing| matter)?) )?(?:is |s )?(?:the |our |my )?(?:single )?(?:most|more) (?:urgent|important|pressing|critical)(?: (?:thing|matter|issue|point|decision))?"
+    r"(?:(?:(?:what|which(?: one| thing| matter)?) )?(?:is |s )?(?:the |our |my )?(?:single )?most (?:urgent|important|pressing|critical)(?: (?:thing|matter|issue|point|decision))?"
     r"|what(?: is| s)? urgent|what comes first|what (?:should|must|shall|do) (?:i|we|kjo) (?:have to |need to )?(?:decide|do|handle|act on|look at|start with) first)"
     r"(?: (?:now|today|right|for|us|kjo|me|please|pls|in|our|my|the|project))*$"
 )
