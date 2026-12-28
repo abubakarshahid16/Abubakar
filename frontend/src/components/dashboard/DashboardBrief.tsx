@@ -20,6 +20,7 @@ import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
+import { useLast } from "./lastFigures";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
 import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
@@ -32,7 +33,7 @@ import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, READING_FIGURES, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
@@ -42,6 +43,8 @@ export const OWN_FIGURES = "These figures cover only the questions and papers yo
 /** Work on the app's own papers: real, but no contractor waits for it, so it stands under what has a clock (owner, 24 Dec 2026). */
 const QUIET: ReadonlySet<NeedId> = new Set(["same_number", "missing", "role"]);
 const CHANGES = 7;
+/** Up to so many lines of changes stand in a low card of their own, not beside a tall one. */
+const FEW_CHANGES = 3;
 
 /** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
 const clock = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
@@ -69,32 +72,34 @@ export function DashboardBrief(props: DashboardBriefProps) {
 }
 
 function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
-  const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
-  const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
+  const [brief, setBrief] = useLast<Brief | null | undefined>("brief", undefined);
+  const [reviews, setReviews] = useLast<ReviewDashboard | null | undefined>("reviews", undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const [people, setPeople] = useState<Figures | null>(null);
+  const [people, setPeople] = useLast<Figures | null>("people", null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [before, setBefore] = useState<string | null>(null);
+  const [before, setBefore] = useLast<string | null>("before", null);
   const seen = useRef(false);
 
   const load = useCallback(() => Promise.all([
     dashboardBrief().then((r) => { if (r.ok && !seen.current) { seen.current = true; setBefore(visit(r.data.as_of)); } setBrief(r.ok ? r.data : null); }),
     reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
-  ]), []);
+  ]), [setBrief, setReviews, setBefore]);
   usePoll(load, false);
   // the list of missing standards reads every citation: once per visit is enough
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
-  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
+  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [setPeople]);
 
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
+  // the headline is drawn once, with everything that decides it: another one a moment later reads as a mistake
+  if (brief && work && (day.waiting || money.waiting)) return <Band titleId="dashboard-title" title={READING_FIGURES} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>{null}</Band>;
   if (brief && work) {
-    const list = needs(figures);
+    const list = needs(figures), changed = groupChanges(brief.changes, saudiDay).length;
     const beside = { points: money.points, time: money.time, sure: money.sure, old: money.old, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
     const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
     const row = (key: "lose" | "save" | "delay", one: string, many: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? []).filter((a) => !a.key.endsWith("-save"))]), /* a saving told again inside its own matter is no second one */ proven = points.filter((p) => p.proven !== false), open = points.length - proven.length;
@@ -114,8 +119,9 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
             {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
             <Pair>
               <WhoHasIt brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} />
-              {brief.changes.length > 0 ? <Changed brief={brief} onOpen={onOpen} /> : null /* the band says it */}
+              {changed > FEW_CHANGES ? <Changed brief={brief} onOpen={onOpen} /> : null}
             </Pair>
+            {changed > 0 && changed <= FEW_CHANGES ? <Changed brief={brief} onOpen={onOpen} /> : null /* a few lines would leave a tall card empty; none: the band says it */}
           </>}>
             <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
               <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />

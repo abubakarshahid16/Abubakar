@@ -183,9 +183,11 @@ export function needs(f: Figures): Need[] {
   return out;
 }
 
+/** The title while the figures that decide it are not all here. */
+export const READING_FIGURES = "Reading today\u2019s figures";
 /** The page's first sentence: what is late and what waits for approval; with neither, the first thing on the list. */
 export function headline(f: Figures, list: Need[]): string {
-  if (f.brief === undefined) return "Reading today\u2019s figures";
+  if (f.brief === undefined) return READING_FIGURES;
   if (f.brief === null) return "Today\u2019s figures could not be read";
   const q = f.brief.queries;
   const late = q?.late.count ?? 0, waiting = q?.waiting.count ?? 0;
@@ -202,7 +204,7 @@ export function headline(f: Figures, list: Need[]): string {
   const first = list[0];
   if (first) return `${n(first.count)} ${first.what}`;
   if (missingFigures(f).length > 0) return "Some of today\u2019s figures could not be read";
-  if ([f.reviews, f.missing, f.delivery].some((x) => x === undefined)) return "Reading today\u2019s figures";
+  if ([f.reviews, f.missing, f.delivery].some((x) => x === undefined)) return READING_FIGURES;
   return "Nothing needs you right now";
 }
 

@@ -2,6 +2,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { forgetLast } from "./lastFigures";
+
 import type { Today, TodayCard } from "../../api/today";
 import { dayOf, kjoQuestions, TodayPart, type Point } from "./TodayPart";
 
@@ -13,7 +15,7 @@ const serve = (...answers: Array<Partial<Today> | number>) => vi.stubGlobal("fet
   const a = answers.length > 1 ? answers.shift()! : answers[0]!;
   return new Response(JSON.stringify(typeof a === "number" ? {} : { ...READY, ...a }), { status: typeof a === "number" ? a : 200, headers: { "Content-Type": "application/json" } });
 }));
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); calls.length = 0; });
+afterEach(() => { forgetLast(); vi.unstubAllGlobals(); vi.useRealTimers(); calls.length = 0; });
 const show = (onOpen = vi.fn()) => { render(<TodayPart day="2026-03-10" actions={<i>buttons</i>} counted={(b) => <div>counted {b}</div>} onOpen={onOpen} />); return onOpen; };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
@@ -199,8 +201,9 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
   const onOpen = vi.fn(), letter = point({ title: "Fence letter", side: "lose", questions: [q(5)] });
   render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
   const lose = within((await screen.findByRole("heading", { name: "Where can KJO lose money?" })).closest("section")!);
-  expect(lose.getByRole("heading", { name: "Fence letter" })).toBeVisible();
-  expect(lose.getByText("Also part of this: The fence moves")).toBeVisible();
+  // it leads the page, so here it is named with what belongs to it, and told whole behind its name
+  expect(lose.getByText(/^Fence letter, with: The fence moves/)).toBeVisible();
+  expect(lose.getByText("Also part of this: The fence moves")).toBeInTheDocument();
   for (const kept of ["Its whole reason.", "It may cost KJO.", "no sum known"]) expect(lose.getByText(kept, { exact: false })).toBeInTheDocument();
   expect(lose.getAllByText("KJO has already answered TQ-5. Read that reply before anything new is written.")[0]).toBeVisible(); // beside the first point, not only behind the fold
   fireEvent.click(lose.getByText("TQ-7"));

@@ -63,7 +63,7 @@
   & .kit-asks__more .kit-decision__also > li { padding-top: 0; border-top: 0; }
   & .kit-asks__one > h3:focus { outline: none; }
   & .kit-about { display: grid; gap: 10px; margin-top: 16px; }
-  & .kit-about__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+  & .kit-about__pair { display: grid; gap: 10px; } /* one under the other: beside each other the shorter one left half the page empty */
   & .kit-about__one { display: grid; align-content: start; gap: 8px; min-width: 0; }
   & .kit-about :is(.kit-ask, .kit-reading, .kit-money__reading) { margin: 0; }
   & .kit-asks__none { margin: 0; font-size: var(--size-list); line-height: 1.45; color: var(--color-slateish-300); }

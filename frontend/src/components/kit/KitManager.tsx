@@ -86,6 +86,8 @@ function MoreDecisions({ decisions }: { decisions: Decision[] }) {
 }
 
 export interface Question { key: string; tone: "lose" | "save" | "delay" | "right"; ask: string; /** The most important first. */ points: Decision[]; /** Said when there is no point. */ none: string }
+/** A folded point: its name, for the first matter what else belongs to it, and when. */
+const foldTitle = (d: Decision) => `${foldName(d)}${d.first && d.also?.length ? `, with: ${d.also.map(foldName).join("; ")}` : ""}${d.when ? ` (${d.when.charAt(0).toLowerCase() + d.when.slice(1)})` : ""}`;
 /** The matter that leads the page is told whole at its top: where its question has another point, that one is told here and the first is folded. */
 const atTheTop = (points: Decision[]) => (points[0]?.first && points[1] && points[1].proven !== false ? [points[1], points[0], ...points.slice(2)] : points);
 /** One matter seen from the reader's own interest: a few questions, each with its most important point and the others folded under it. */
@@ -98,8 +100,9 @@ export function Questions({ id, title, lead, aside, questions, children }: { id:
         {questions.map(({ points, ...q }) => ({ ...q, points: atTheTop(points) })).map((q) => (
           <section key={q.key} className={`kit-asks__one kit-asks__one--${q.tone}`} aria-labelledby={`${id}-${q.key}`}>
             <h3 id={`${id}-${q.key}`} tabIndex={-1}>{q.ask}</h3>
-            {q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
-            {q.points.length > 1 ? <div className="kit-asks__more">{q.points.slice(1).map((p) => <Fold key={p.key} title={p.when ? `${foldName(p)} (${p.when.charAt(0).toLowerCase() + p.when.slice(1)})` : foldName(p)}><MoreDecisions decisions={[p]} /></Fold>)}</div> : null}
+            {q.points[0]?.first ? <><p className="kit-asks__none">The first matter of the day. It is told at the top of this page.</p>{q.points[0].known ? <p className="kit-asks__none"><strong>Known already:</strong> {q.points[0].known}</p> : null}</>
+              : q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
+            {q.points.length > (q.points[0]?.first ? 0 : 1) ? <div className="kit-asks__more">{q.points.slice(q.points[0]?.first ? 0 : 1).map((p) => <Fold key={p.key} title={foldTitle(p)}><MoreDecisions decisions={[p]} /></Fold>)}</div> : null}
           </section>
         ))}
       </div>
@@ -181,11 +184,11 @@ export function PageSwitch({ label, choices }: { label: string; choices: Array<{
   );
 }
 /** What stands under a page's points: whose words they are, what speaks against them, and how to ask again. Close lines, clear steps between them. */
-export function About({ title, quiet, said, pair, children }: { title: string; /** Nothing in it must be seen at once: it stands behind its title. */ quiet: boolean; /** Said in view all the same. */ said?: ReactNode; /** The lines of each reading, beside each other where there is room. */ pair: ReactNode; children: ReactNode }) {
+export function About({ title, quiet, said, pair, children }: { title: string; /** Nothing in it must be seen at once: it stands behind its title. */ quiet: boolean; /** Said in view all the same. */ said?: ReactNode; /** The lines of each reading, one under the other. */ pair: ReactNode; children: ReactNode }) {
   const both = <div className="kit-about__pair">{pair}</div>;
   return <div className="kit-about">{said}{quiet ? <Fold title={title} testId="today-reading">{both}</Fold> : both}{children}</div>;
 }
-/** One reading's own lines there, beside those of another one. */
+/** One reading's own lines there. */
 export function AboutOne({ children }: { children: ReactNode }) {
   return <div className="kit-about__one">{children}</div>;
 }

@@ -3,6 +3,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setToken } from "../../api/client";
+import { forgetLast } from "./lastFigures";
+
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
 import { addedTitle, dueTitle, headline, missingFigures, missingNote, missingTitle, needs, readingNote, readingTitle, shortTag, systemFindings, weeksTitle, type Figures } from "./needsYou";
@@ -142,7 +145,7 @@ describe("the page", () => {
       return json({ groups: [], total: 0 });
     });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { forgetLast(); vi.restoreAllMocks(); });
 
   it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
     answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
@@ -173,6 +176,40 @@ describe("the page", () => {
     expect(screen.getByTestId("weeks")).toHaveTextContent("5 questions came in and 1 reply was approved");
   });
 
+  it("comes back with the last figures at once, and never with those of another sign-in", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    first.unmount();
+    const again = show();
+    expect(screen.getByRole("list", { name: "Open questions by deadline" })).toBeInTheDocument(); // in the very first picture
+    again.unmount();
+    act(() => setToken("another"));
+    const other = show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+    // an answer asked for by the one who has gone is not kept for who comes next
+    act(() => setToken(null));
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    other.unmount();
+    show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+  });
+
+  it("shows nothing from memory once it can no longer be read", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    first.unmount();
+    answer = null;
+    const refused = show();
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull());
+    refused.unmount();
+    show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+  });
+
   it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
     const b = brief();
     answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };
@@ -200,9 +237,12 @@ describe("the page", () => {
       ],
       weeks: [{ from: "2026-03-01", counts: { submittal: 1 } }, { from: "2026-03-08", counts: { TQ: 1 } }],
     } } as unknown as Brief;
-    const open = vi.fn();
+    const open = vi.fn(), titles = new Set<string>(), watch = new MutationObserver(() => document.querySelectorAll("h1").forEach((h) => titles.add(h.textContent!)));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
     const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
+    watch.disconnect();
+    expect([...titles]).toEqual(["Reading today\u2019s figures", screen.getByRole("heading", { level: 1 }).textContent]); // one headline, never a first one and then another
     const list = within(doors).getAllByRole("list")[0]!;
     // the counts first, the drawn figures of the same work under them, in one part; the row of links leads there
     expect(within(doors).getByRole("heading", { name: "What changed yesterday and today" })).toBeInTheDocument();

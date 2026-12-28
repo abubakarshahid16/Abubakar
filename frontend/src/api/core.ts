@@ -52,6 +52,9 @@ let onUnauthenticated: (() => void) | null = null;
  *  never the token: the token's one destination is the Authorization header. */
 let tokenGeneration = 0;
 
+/** Which sign-in this is: what is kept in memory for one reader is never shown to the next. */
+export const signInCount = () => tokenGeneration;
+
 export function setToken(next: string | null) {
   token = next;
   tokenGeneration += 1;

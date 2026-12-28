@@ -2,6 +2,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { forgetLast } from "./lastFigures";
+
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
 import { actOn, matterOf, Why } from "./cardActs";
@@ -30,7 +32,7 @@ function Page({ onOpen }: { onOpen: () => void }) {
   return <>{part.lead ? <Decisions id="d" title="To decide" decisions={[part.lead]} /> : null}<MoneyPart part={part} /></>;
 }
 const show = () => { const onOpen = vi.fn(); render(<Page onOpen={onOpen} />); return onOpen; };
-beforeEach(() => answer(MONEY));
+beforeEach(() => { forgetLast(); return answer(MONEY); });
 
 it("shows what a delay costs, when the next money day comes, and says who acts with one button a card", async () => {
   const onOpen = show();

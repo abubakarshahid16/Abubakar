@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { forgetLast } from "./lastFigures";
+
 import type { DashboardBrief } from "../../api/dashboardBrief";
 import { dashboardInsight, type Insight } from "../../api/dashboardInsight";
 import type { WorkKind } from "../../api/dashboardWork";
@@ -30,7 +32,7 @@ function Page({ brief: b, onOpen, naming }: { brief: DashboardBrief; onOpen: (to
   useEffect(() => { void dashboardInsight().then((r) => { if (r.ok) setFigures(r.data); }); }, []);
   return <><WhoHasIt brief={b} figures={figures} onFigures={setFigures} naming={naming} /><NamedMost figures={figures} onOpen={onOpen} /></>;
 }
-afterEach(() => { vi.unstubAllGlobals(); calls.length = 0; });
+afterEach(() => { forgetLast(); vi.unstubAllGlobals(); calls.length = 0; });
 
 it("says for which open work nobody is named, and in plain words when all have a person", () => {
   const rows = loads(KINDS);
