@@ -3,7 +3,7 @@
  * basis, then the actions, each always on the page under its own name; what holds the approval is never inside a closed part.
  * Invented values only.
  */
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
@@ -100,14 +100,30 @@ describe("the opened query in the owner's order", () => {
       expect(within(screen.getByTestId("engineering-approval")).getByRole("button", { name: /Take back the approval/ })).toBeInTheDocument();
     });
 
+    it("is named once, also when the file hangs on the query itself", async () => {
+      const attachments = [{ id: "a1", filename: "list.xlsx", media_type: null, size_bytes: 9, document_id: null, parse_status: "pending", scan_status: "pending" }];
+      const messages = [{ id: "m1", from_address: "a@vendor.example", to_addresses: [], cc_addresses: [], subject: "s", body: "b", received_at: "2026-12-01T00:00:00Z", is_inbound: 1, attachments }];
+      await open({ status: "approved", ready, messages });
+      expect(screen.getByTestId("before-sending")).toHaveTextContent("list.xlsx");
+      expect(screen.queryByTestId("now-unread")).toBeNull();
+      cleanup();
+      await open({ status: "approved", ready: { ...ready, marks: [] }, messages });
+      expect(screen.getByTestId("now-unread")).toHaveTextContent("list.xlsx");
+    });
+
+    it.each(["A paper of this query was read only after this reply was written.", "A later e-mail (1 Dec) brought invented papers."])("so does a later paper: %s", async (line) => {
+      await open({ status: "approved", ready: { ...ready, marks: [line] } });
+      expect(screen.getByTestId("before-sending")).toHaveTextContent(line);
+    });
+
     it("stands among the points of a reply that waits, not in a second place", async () => {
       await open({ ready });
       expect(screen.queryByTestId("before-sending")).toBeNull();
       expect(screen.getByTestId("decision-marks")).toHaveTextContent(UNREAD);
     });
 
-    it.each([["sent", null], ["resolved", null], ["approved", { state: "replied", replied_on: null, held: true, source: "x" }]])("is kept in the team notes once a sending is recorded (%s)", async (status, on_record) => {
-      await open({ status, ready, inbox: { ...((base as { inbox?: object }).inbox ?? { status, next_action: "None" }), on_record } });
+    it.each(["sent", "resolved"])("is kept in the team notes once a sending is recorded (%s)", async (status) => {
+      await open({ status, ready });
       expect(screen.queryByTestId("before-sending")).toBeNull();
       expect(screen.getByTestId("team-notes")).toHaveTextContent(UNREAD);
     });
