@@ -103,7 +103,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
     return (
       <>
         <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} />
-          <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money?.terms ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
+          <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money && (money.money.terms || money.reading.today) ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
         <div className="kit-manager">
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />
           <DoorsPart brief={brief} work={work} onOpen={onOpen} figures={<>
@@ -121,7 +121,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
               <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />
             </Fold>
           </DoorsPart>
-          <MoneyPart part={money} told={day.today !== null} />
+          <MoneyPart part={money} told={day.today !== null} rightsTold={!!kjo?.questions} />
           <NewsPart />
         </div>
       </>

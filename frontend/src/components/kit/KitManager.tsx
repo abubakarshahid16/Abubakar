@@ -149,7 +149,8 @@ export function Doors({ id, title, doors, children }: { id: string; title: strin
 
 /** The way to each part of a long page, one press each. */
 export function JumpTo({ label, places }: { label: string; places: Array<{ /** Of the part's heading; the first one that is on the page. */ ids: string[]; name: string }> }) {
-  const go = (ids: string[]) => { const at = ids.map((id) => document.getElementById(id)).find(Boolean); if (!at) return; at.tabIndex = -1; at.scrollIntoView({ behavior: "smooth", block: "start" }); at.focus({ preventScroll: true }); };
+  const calm = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const go = (ids: string[]) => { const at = ids.map((id) => document.getElementById(id)).find(Boolean); if (!at) return; at.tabIndex = -1; at.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); at.focus({ preventScroll: true }); };
   return <nav className="kit-jump" aria-label={label}><span aria-hidden="true">{label}:</span>{places.map((p) => <button key={p.name} type="button" onClick={() => go(p.ids)}>{p.name}</button>)}</nav>;
 }
 
