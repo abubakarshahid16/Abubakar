@@ -2,7 +2,8 @@
 approval stays what it was; the e-mail to the contractor is not prepared until a person says that the point is settled.
 
 A SOURCE REPLACED SINCE (audit of 28 Dec 2026) holds the e-mail the same way, worked out when it is asked: a paper the approved reply cites is
-now marked as replaced by a newer one. A person who has looked says it is settled; another paper replaced later holds it again.
+now marked as replaced by a newer one. A person who has looked says it is settled; another paper replaced later holds it again. Where a
+person's own point holds it too, that one is shown and settled first, and then this one is asked by itself (E11).
 
 Kept in the query's history (`query_events`): who, when, why, and the reply version it speaks of. A newer reply needs its own approval, so a
 hold ends with the reply it was put on. Nothing is sent from here, and no AI step."""
@@ -62,4 +63,4 @@ def put(conn, row: dict[str, Any], reason: str | None, user_id: str | None) -> N
     if reason is not None:
         _event(conn, row["id"], HELD_EVENT, user_id, _head(row) + " ".join(reason.split()))
     elif why(row) is not None:
-        _event(conn, row["id"], SETTLED_EVENT, user_id, _head(row) + " ".join(replaced(row)))
+        _event(conn, row["id"], SETTLED_EVENT, user_id, _head(row) + ("" if _put(row) is not None else " ".join(replaced(row))))
