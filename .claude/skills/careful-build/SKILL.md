@@ -32,8 +32,8 @@ Then build one small part at a time: its failing test, then its code.
 3. It passes only when both say yes to the same commit. One proven fault of one reviewer is enough to stop it. A finding
    without a file, an input and a wrong result does not count; wishes about style do not either.
 4. Repair only what was found, but every place with the same kind of fault, not only the one named. Then two new reviewers (not the old
-   ones) get the repair (`git diff <commit read before>..HEAD`), the whole functions it touches and the list of what was found. They do not read
-   the unchanged rest again, unless the repair changed the way itself.
+   ones) get the owner's request, the same yes or no list, what was found, and the repair commits (`git show` each; not a merge of main), and
+   read the whole functions these touch. They do not read the unchanged rest again, unless the repair changed the way itself.
 5. At most three rounds. Still a no after the third: the way is wrong. Stop, write it down
    (`python3 scripts/lessons.py mistake failed-repair ...`), and choose another way.
 

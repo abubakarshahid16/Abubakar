@@ -190,6 +190,13 @@ def test_a_change_too_large_to_review_stops_until_a_commit_says_why(
     assert said in out if said else not out
 
 
+def test_app_code_is_told_from_tests(B):
+    for name in ("backend/app/admin_test_accounts.py", "backend/app/latest.py"):
+        assert B.APP.search(name)
+    for name in ("frontend/src/test/setup.ts", "frontend/src/A.test.tsx"):
+        assert not B.APP.search(name)
+
+
 def test_the_push_check_runs_it_only_where_it_has_something_to_read(B, tmp_path):
     spec = importlib.util.spec_from_file_location(
         "guard_for_blocks", SCRIPTS / "pre_push_guard.py"

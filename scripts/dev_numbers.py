@@ -14,13 +14,12 @@ import re
 import subprocess
 import sys
 import time
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from repeat_blocks import APP, LARGE, TOO_LARGE
+from repeat_blocks import APP, LARGE, TOO_LARGE, added_lines
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -37,30 +36,25 @@ def _git(root: Path, *args: str) -> str:
     ).stdout
 
 
-def merged(root: Path, main: str, since: int, until: int) -> dict[str, Counter]:
+def merged(root: Path, main: str, since: int, until: int) -> dict[str, dict[str, int]]:
     """Each merged change of the period: {its merge commit: {app file: lines it added}}."""
     out = {}
     log = _git(root, "log", main, "--first-parent", "--merges", "--format=%H %ct")
     for line in log.splitlines():
         commit, when = line.split()
         if since <= int(when) < until:
-            rows = _git(
-                root, "diff", "--no-renames", "--numstat", f"{commit}^1", commit
-            )
-            parts = [row.split("\t") for row in rows.splitlines()]
-            out[commit] = Counter(
-                {f: int(a) for a, _, f in parts if a != "-" and APP.search(f)}
-            )
+            out[commit] = added_lines(root, f"{commit}^1", commit)
     return out
 
 
-def still_there(root: Path, main: str, changes: dict[str, Counter]) -> int:
+def still_there(root: Path, main: str, changes: dict[str, dict[str, int]]) -> int:
     """How many of the added lines stand on main today, by `git blame`."""
     own = {
         c for m in changes for c in _git(root, "rev-list", f"{m}^1..{m}").splitlines()
     }
-    today = set(_git(root, "ls-tree", "-r", "--name-only", main).splitlines())
-    names = {f for added in changes.values() for f in added} & today
+    first = list(changes)[-1]  # the log is newest first
+    touched = _git(root, "diff", "--name-only", "--diff-filter=d", f"{first}^1", main)
+    names = [f for f in touched.splitlines() if APP.search(f)]
 
     def kept(name: str) -> int:
         blame = _git(root, "blame", "--porcelain", main, "--", name)

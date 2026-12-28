@@ -74,6 +74,19 @@ def test_two_periods_beside_each_other(monkeypatch, tmp_path):
     assert "1 changes, middle size 226" in now and "0 of 226 lines rewritten" in now
 
 
+def test_a_file_that_only_moved_is_neither_new_nor_rewritten(monkeypatch, tmp_path):
+    numbers = _load(monkeypatch)
+    _git(tmp_path, NOW - 9 * DAY, "init", "-q", "-b", "main")
+    _git(tmp_path, NOW - 9 * DAY, "commit", "-q", "--allow-empty", "-m", "start")
+    text = "".join(f"line {n}\n" for n in range(450))
+    _change(tmp_path, NOW - 8 * DAY, {"backend/app/api/a.py": text})
+    (tmp_path / "backend/app/api/a.py").unlink()
+    _change(tmp_path, NOW - 2 * DAY, {"backend/app/b.py": text})
+    before, now = numbers.report(tmp_path, "main", 7, NOW).splitlines()
+    assert "0 of 450 lines rewritten" in before
+    assert "1 changes" in now and "no app lines" in now
+
+
 def test_an_empty_period_is_said_and_is_no_zero(monkeypatch, tmp_path):
     numbers = _load(monkeypatch)
     _git(tmp_path, NOW, "init", "-q", "-b", "main")

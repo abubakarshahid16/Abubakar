@@ -27,7 +27,7 @@ WALL = ("monotonic", "perf_counter", "time")
 #: New lines of app code (tests, styles and lists left out) above which a change is told to be split, and above which it is stopped.
 LARGE, TOO_LARGE = 400, 1000
 APP = re.compile(
-    r"(?!.*[/._]tests?[/._])(?:backend/app|frontend/src)/.*\.(?:py|tsx?)$"
+    r"(?!.*(?:/tests?/|/test_|\.test\.))(?:backend/app|frontend/src)/.*\.(?:py|tsx?)$"
 )
 #: The one line that lets a large change through: a joined release, moved code, or a part that cannot stand alone.
 WHY_LARGE = re.compile(r"(?mi)^large change:[ \t]*(\S.{29,})$")
@@ -170,13 +170,16 @@ def changed_again(root: Path, files: list[str], base: str) -> list[str]:
     return out
 
 
-def new_lines(root: Path, base: str) -> int:
-    """How many lines of app code this branch adds."""
-    rows = _git(
-        root, "diff", "--no-renames", "--numstat", f"{base}...HEAD"
-    ).splitlines()
-    parts = [row.split("\t") for row in rows]
-    return sum(int(a) for a, _, name in parts if a != "-" and APP.search(name))
+def added_lines(root: Path, *span: str) -> dict[str, int]:
+    """{app file: lines added}; a file that only moved adds none."""
+    out = {}
+    for row in _git(root, "diff", "-M", "--numstat", *span).splitlines():
+        count, _, name = row.split("\t")
+        name = re.sub(r"\{.* => (.*)\}", r"\1", name).split(" => ")[-1]
+        name = name.replace("//", "/")  # an emptied part of "a/{b => }/c"
+        if count != "-" and APP.search(name):
+            out[name] = int(count)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -211,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"A SHORT TIME LIMIT IN A TEST fails on a busy computer. Measure time.process_time() instead, or allow more than {SHORT} seconds."
         )
-    size = new_lines(root, args.base)
+    size = sum(added_lines(root, f"{args.base}...HEAD").values())
     if size > TOO_LARGE and not WHY_LARGE.search(
         _git(root, "log", f"{args.base}..HEAD", "--format=%B")
     ):
@@ -220,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
             f"TOO LARGE: {size} new lines of app code. Split it into parts that each work alone (about {LARGE}), or put one line into a commit message:"
         )
         print(
-            "  Large change: <why it cannot be split; or: a joined release of parts already reviewed>"
+            "  Large change: <why it cannot be split; or: a joined release of parts already reviewed> (30 characters or more)"
         )
     elif size > LARGE:
         print(

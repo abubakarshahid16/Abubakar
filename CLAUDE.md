@@ -10,7 +10,8 @@ Keep it short: a new rule replaces an old line; a procedure goes into a skill, a
 ## The goal
 The app reviews any contractor document against the standards and contracts we hold and writes a comment sheet (CRS) a senior
 engineer of the client would sign; answers TQ and CFC e-mails; has a chat over project papers; prepares new standards by itself.
-All 11 menus stay, easy for a manager who is a layman. One common method for every AI engine. TQ and CFC come first.
+All 11 menus stay, easy for a manager who is a layman. One common method for every AI engine. TQ and CFC come first, new e-mails before old
+ones, and a usable feature is finished before the next is started.
 The owner is not a coder: write to the owner in plain everyday words. Product name everywhere: Sanad, "Highly Intelligent System".
 
 ## Who does what
@@ -28,21 +29,24 @@ The owner is not a coder: write to the owner in plain everyday words. Product na
 3. It writes the checklist from those standards; a second model attacks it. A checklist is saved and reused for the same type.
 4. Each item is judged by opening its clause and the paper. Code checks quotes, clauses, numbers and units.
 5. Every comment carries standard, clause, page and quote, and "AI, to be checked" until an engineer signs.
-6. Standard not held: say so, use engineering knowledge, labelled; it never blocks the draft. A missing value is a Question.
+6. Standard not held: say so, use engineering knowledge, labelled; it never blocks the draft. A value missing or left to the vendor is a
+   Question, never Pass or Fail.
 - Pass or Fail only when code compared a value; any other finding is labelled AI reading, AI opinion or Question. Rules label a
   result, never block it, except privacy, money, data deletion and engineer sign-off. A rule not yet approved may be used, and says so.
 - A failed AI step is shown in the run and on the sheet and never raises confidence.
 - An engineer's sign-off is mandatory before anything goes to the contractor; until then every file is the team copy.
+- An engineer approves every reply. No unauthorized e-mail. Say what is missing instead of guessing a decision.
 
 ## How we build (one order of work)
 1. **Look first.** `python3 scripts/lessons.py show` once per job. Research the cause and how others solved it before a fix. Reuse what
    exists. Repair the shared engine, never one document, query or wording.
-2. **Say when it is right**: a check somebody can run (failing test, count, screenshot), written before the code. Big feature or
+2. **Say when it is right**: a check somebody can run (failing test, count, screenshot), written before the code; the planner's
+   acceptance criteria where there are any. Big feature or
    risky change: skill `careful-build`. Before calling an answer change better: skill `prove-better`.
 3. **Small parts.** One finished item per pull request, about 400 new lines of app code at most. The push check says it above 400
    and stops above 1,000 unless a commit says why.
 4. **Test near**: only the touched tests, only failed ones again; a shaky test is repaired at its cause, never weakened.
-5. **Fresh reviewer who did not write it**, for the exact commit:
+5. **Fresh reviewer who did not write it**, a different model where possible, for the exact commit:
 
    | Risk | Examples | Reviewers |
    |---|---|---|
@@ -54,11 +58,14 @@ The owner is not a coder: write to the owner in plain everyday words. Product na
 6. **Push once.** `bash scripts/session_hooks.sh` in every clone before its first push: the repository is public and these hooks are the
    only check until a pull request is open. Push a branch without a pull request while working; open it when finished and reviewed;
    no push while its tests run unless they are red. The whole suite once per release, not per part.
-7. **Twice the same failure: stop.** Find the cause, change the way, write it down with
+7. **Twice the same failure: stop**, find the cause, change the way. Write down every mistake, the first too:
    `python3 scripts/lessons.py mistake <kind> "<what>" --rule "<what prevents it>"` (general words, never client text).
-8. **Install when tests, review and safety checks pass**, bundled, with a verified way back; no needless full database copy. Then walk
-   the live app as a user (all 11 pages, http://127.0.0.1:5173) and fix what you find. Preview before that: http://localhost:5175.
-9. **Measure**: `python3 scripts/dev_numbers.py` for changes, size and rework; report before and after. Targets, never a reason to
+8. **Install when the tests of the joined parts, review and safety checks pass**, with a verified way back; no needless full database
+   copy. Then health check; walk the live app as a user (all 11 pages, http://127.0.0.1:5173), after every install and daily, and fix
+   what you find; record the live commit, time and evidence and update the status file. Finished work is seen before that in the
+   preview, http://localhost:5175: marked PREVIEW, practice data only, mail and sending off.
+9. **Measure**: `python3 scripts/dev_numbers.py` for changes, size and rework; beside it the minutes of development, AI, review,
+   tests, GitHub and install, and strict accuracy. Report before and after. Targets, never a reason to
    skip a check: feedback in 10 minutes, install 2 to 5, one reply under 5, 90% strict accuracy with no wrong decision.
 - Real data decides, in a protected copy on the Mac; invented data only for faults, security and automated tests. Signed COMPANY
   answers stay hidden from the AI that writes. A reply is decided once and written once; a failed step is repeated alone.
