@@ -2747,6 +2747,8 @@ class LetterClauseOut(BaseModel):
     document: str
     page: int
     clause: str
+    note: str
+    whole: bool
     quotes: list[str]
     sentences: list[str]
     more_sentences: int
@@ -2770,9 +2772,9 @@ def query_letter_clauses(query_id: str, scope: access.AccessScope = Depends(acce
         raise HTTPException(status_code=404, detail="technical query not found")
     newest = (_safe_item(item, scope).get("drafts") or [None])[-1]
     # the query's own papers are what the contractor sent: no clause that COMPANY decides by
-    readable = frozenset(scope.allowed_document_ids) - _attachment_documents(item)
+    own = frozenset(_attachment_documents(item))
     with connect() as conn:
-        return {"draft_id": (newest or {}).get("id"), **technical_query_deciding.clauses(conn, (newest or {}).get("letter"), readable)}
+        return {"draft_id": (newest or {}).get("id"), **technical_query_deciding.clauses(conn, (newest or {}).get("letter"), frozenset(scope.allowed_document_ids), own)}
 
 
 class CheckMailSendIn(ReviewSentIn):

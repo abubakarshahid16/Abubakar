@@ -27,7 +27,10 @@ function Clause({ clause, busy, onRemark }: { clause: LetterClause; busy: boolea
         </summary>
         <div className="mt-2 max-w-prose">
           {clause.pieces.length
-            ? <p data-testid="letter-clause-text" className="max-h-96 overflow-y-auto whitespace-pre-wrap border-l-2 border-ink-500 pl-3 text-sm leading-6 text-slateish-100">{clause.pieces.map((p, i) => (p.used ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>))}</p>
+            ? <>
+              <p data-testid="letter-clause-text" className="max-h-96 overflow-y-auto whitespace-pre-wrap border-l-2 border-ink-500 pl-3 text-sm leading-6 text-slateish-100">{clause.pieces.map((p, i) => (p.used ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>))}</p>
+              <p data-testid="letter-clause-end" className={`mt-2 text-sm ${clause.whole ? "text-slateish-300" : "text-warn-500"}`}>{clause.note}</p>
+            </>
             : <div className="text-sm text-warn-500">The app could not lay out this clause: read it on its page.{clause.quotes[0] ? <> The letter quotes: <InlineQuote text={clause.quotes[0]} /></> : null}</div>}
           {clause.sentences.length > 1 && <>
             <p className="mt-3 text-sm text-slateish-300">The letter also rests on it here:</p>
