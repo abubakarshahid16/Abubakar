@@ -95,8 +95,8 @@ def test_a_test_in_another_class_now_is_no_lesson(L, tmp_path):
 
 def test_a_broken_line_hides_no_other_mistake(L):
     L.mistake("page", "A button did nothing.", "Trace the click.")
-    with (L.folder() / "mistakes.jsonl").open("a") as f:
-        f.write('{"kind": "pa\n')
+    with (L.folder() / "mistakes.jsonl").open("ab") as f:
+        f.write(b'{"kind": "pa\xc3\n')
     assert "NOT THE FIRST TIME" in L.mistake("page", "Another button.", "")
 
 

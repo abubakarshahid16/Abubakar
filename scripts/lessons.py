@@ -206,7 +206,7 @@ def again(files: list[str], root: Path = REPO) -> list[tuple[str, int]]:
 
 def mistakes() -> list[dict]:
     try:
-        lines = (folder() / "mistakes.jsonl").read_text("utf-8").splitlines()
+        lines = (folder() / "mistakes.jsonl").read_text("utf-8", errors="replace").splitlines()
     except OSError:
         return []
     out = []
