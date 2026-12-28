@@ -4,8 +4,9 @@
  * what a delay costs and what we may hold on to, in dollars worked out by code from words proven on their page; and the days that decide about money. The
  * price cut is an estimate in whole weeks and says so, and what the app does not hold is said. A server without it, or a reader who may not see it: the part stays away.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 
+import { useLast } from "./lastFigures";
 import { readMoney, startMoney, type Money, type TermPage } from "../../api/money";
 import type { Today } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
@@ -44,11 +45,11 @@ function Reading({ t, by, told }: { t: Today; by: string; /** The page has said 
 
 /** The money part's figures and reading, and its points as cards: the first one that is a risk stands among the day's decisions (`lead`), the others here. */
 export function useMoneyPart(today: string | undefined, onOpen: Open) {
-  const [money, setMoney] = useState<Money | null>(null);
-  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, [today]);
+  const [money, setMoney] = useLast<Money | null>("money", null);
+  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, [today, setMoney]);
   const read = useCallback(() => readMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
   const start = useCallback(() => startMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
-  const reading = useReading(read, start, !!today), t = reading.today;
+  const reading = useReading("money-reading", read, start, !!today), t = reading.today;
   const made = t?.state === "ready" && t.made_at ? t.made_at : null;
   const day = made ? saudiDay(made) ?? today : today, on = day === today || !day ? "today" : longDay(day);
   const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";

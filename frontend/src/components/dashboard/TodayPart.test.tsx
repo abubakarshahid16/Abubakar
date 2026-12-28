@@ -2,6 +2,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { forgetLast } from "./lastFigures";
+
 import type { Today, TodayCard } from "../../api/today";
 import { dayOf, kjoQuestions, TodayPart, type Point } from "./TodayPart";
 
@@ -13,7 +15,7 @@ const serve = (...answers: Array<Partial<Today> | number>) => vi.stubGlobal("fet
   const a = answers.length > 1 ? answers.shift()! : answers[0]!;
   return new Response(JSON.stringify(typeof a === "number" ? {} : { ...READY, ...a }), { status: typeof a === "number" ? a : 200, headers: { "Content-Type": "application/json" } });
 }));
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); calls.length = 0; });
+afterEach(() => { forgetLast(); vi.unstubAllGlobals(); vi.useRealTimers(); calls.length = 0; });
 const show = (onOpen = vi.fn()) => { render(<TodayPart day="2026-03-10" actions={<i>buttons</i>} counted={(b) => <div>counted {b}</div>} onOpen={onOpen} />); return onOpen; };
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 

@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { useLast } from "./lastFigures";
 import { readToday, startToday, type Today, type TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
@@ -23,18 +24,18 @@ const time = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
 
 type Read = () => ReturnType<typeof readToday>;
 /** A reading the server holds; null when it offers nothing to this reader. */
-export function useReading(readToday: Read, startToday: Read, /** Wait with the first look. */ on = true) {
-  const [today, setToday] = useState<Today | null>(null);
+export function useReading(/** Whose last answer is shown again. */ name: string, readToday: Read, startToday: Read, /** Wait with the first look. */ on = true) {
+  const [today, setToday, known] = useLast<Today | null>(name, null);
   const [lost, setLost] = useState(false);
   const [asked, setAsked] = useState(0);
-  const [looked, setLooked] = useState(false);
+  const [looked, setLooked] = useState(known);
   useEffect(() => {
     if (!on) return undefined;
     let here = true;
     const enough = setTimeout(() => setLooked(true), FIRST_LOOK);
     void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setLooked(true); });
     return () => { here = false; clearTimeout(enough); };
-  }, [readToday, on]);
+  }, [readToday, on, setToday]);
   const running = today?.state === "running" && asked < TRIES;
   useEffect(() => {
     if (!running) return undefined;
@@ -42,14 +43,14 @@ export function useReading(readToday: Read, startToday: Read, /** Wait with the 
     // an answer that did not come is asked for again; the last known state stays
     const t = setTimeout(() => void readToday().then((r) => { if (!here) return; if (r.ok) { setToday(r.data); setLost(false); } setAsked((n) => n + 1); }), ASK_AGAIN);
     return () => { here = false; clearTimeout(t); };
-  }, [running, asked, readToday]);
+  }, [running, asked, readToday, setToday]);
   const start = useCallback(async () => { setLost(false); setAsked(0); const r = await startToday();
     if (r.ok) { setToday(r.data); return; }
     // the answer was lost, the start perhaps not: look before saying so, or a second press would start a second one
     const now = await readToday();
     if (now.ok) setToday(now.data);
     setLost(!(now.ok && now.data.state === "running"));
-  }, [readToday, startToday]);
+  }, [readToday, startToday, setToday]);
   return { today: today?.allowed ? today : null, /** Nothing is known yet: what is drawn now would change under the reader\u2019s hand. */ waiting: !looked, lost: lost || (today?.state === "running" && !running), start };
 }
 
@@ -127,7 +128,7 @@ const meet = (a: { ids: string[] }, b: { ids: string[] }) => a.ids.some((id) => 
 const rank = (p: { card: TodayCard }, first?: { card: TodayCard }) => (p.card === first?.card ? 0 : p.card.proven === false ? 2 : 1);
 
 interface PartProps { day: string; /** The points about money are still being read. */ waiting?: boolean; beside?: Beside; /** The reading for money: whose words it is and how to ask again, beside the day's own; `calm`: nothing of it must be seen at once. */ also?: ReactNode; calm?: boolean; /** What is quickest to clear, for the line over the counted things. */ quick?: string; /** The point about money, for who sees the counted things only. */ lead?: Decision; actions?: ReactNode; /** Draws the things to do from the counts; the page's own buttons stand in the heading that is shown. */ counted: (actions?: ReactNode, lead?: Decision) => ReactNode; onOpen: (to: Target) => void }
-export const useDay = (on = true) => useReading(readToday, startToday, on);
+export const useDay = (on = true) => useReading("day", readToday, startToday, on);
 export function TodayPart(props: PartProps) {
   return <TodayView {...props} reading={useDay()} />;
 }

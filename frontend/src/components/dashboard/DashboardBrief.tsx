@@ -20,6 +20,7 @@ import { StackBars, Steps } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { dashboardInsight, type Insight as Figures } from "../../api/dashboardInsight";
 import type { Work, WorkKind } from "../../api/dashboardWork";
+import { useLast } from "./lastFigures";
 import { visit } from "./lastVisit";
 import { DecisionPart, DoorsPart, lateOnUs, ManagerBand, SinceLast } from "./ManagerPage";
 import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./MoneyPart";
@@ -32,7 +33,7 @@ import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
 import { familyOf } from "../register/typeFamily";
 import {
-  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
+  addedTitle, changeWords, dayParts, dueNote, dueTitle, weekTitle, headline, MISSING_SHOWN, READING_FIGURES, missingFigures, missingFirst, missingNote, missingTitle, needOf, needs, plural, readingNote, readingTitle,
   shortTag, subjectOf, tagOf, weeksNote, weeksTitle, groupChanges, type Need, type NeedId, type Target,
 } from "./needsYou";
 
@@ -69,30 +70,32 @@ export function DashboardBrief(props: DashboardBriefProps) {
 }
 
 function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProps) {
-  const [brief, setBrief] = useState<Brief | null | undefined>(undefined);
-  const [reviews, setReviews] = useState<ReviewDashboard | null | undefined>(undefined);
+  const [brief, setBrief] = useLast<Brief | null | undefined>("brief", undefined);
+  const [reviews, setReviews] = useLast<ReviewDashboard | null | undefined>("reviews", undefined);
   const [missing, setMissing] = useState<MissingStandard[] | null | undefined>(undefined);
   const [chosen, setChosen] = useState<string | null>(null);
 
-  const [people, setPeople] = useState<Figures | null>(null);
+  const [people, setPeople] = useLast<Figures | null>("people", null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [before, setBefore] = useState<string | null>(null);
+  const [before, setBefore] = useLast<string | null>("before", null);
   const seen = useRef(false);
 
   const load = useCallback(() => Promise.all([
     dashboardBrief().then((r) => { if (r.ok && !seen.current) { seen.current = true; setBefore(visit(r.data.as_of)); } setBrief(r.ok ? r.data : null); }),
     reviewsApi.dashboard().then((r) => setReviews(r.ok ? r.data : null)),
-  ]), []);
+  ]), [setBrief, setReviews, setBefore]);
   usePoll(load, false);
   // the list of missing standards reads every citation: once per visit is enough
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
-  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, []);
+  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, [setPeople]);
 
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
+  // the headline is drawn once, with everything that decides it: another one a moment later reads as a mistake
+  if (brief && work && (day.waiting || money.waiting)) return <Band titleId="dashboard-title" title={READING_FIGURES} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>{null}</Band>;
   if (brief && work) {
     const list = needs(figures), changed = groupChanges(brief.changes, saudiDay).length;
     const beside = { points: money.points, time: money.time, sure: money.sure, old: money.old, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
