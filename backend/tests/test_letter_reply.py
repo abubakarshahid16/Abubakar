@@ -691,6 +691,94 @@ def test_a_lost_step_is_handed_to_the_writer_of_the_next_letter_on_the_matter(ai
     assert f"- {letter_reply.STEP_LOST}The fee in paragraph 3 is a guess." in ai[0][-1][1]
 
 
+def test_the_pages_of_a_long_letter_that_the_ai_did_not_open_are_named(ai):
+    with db.connect() as conn:
+        for n in range(2, 15):
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('d15',?,?,20,0)", (n, f"Item {n}." if n != 12 else "\n"))
+        conn.execute("UPDATE documents SET page_count=14 WHERE id='d15'")
+    said = [f for f in _write()["text"]["faults"] if f.startswith("The AI did not open")]
+    assert said == [letter_reply.UNOPENED_PAGES.format(n=3, pages="11, 13, 14")]
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET needs_ocr=1 WHERE document_id='d15' AND page_no=12")  # a scan that was never read
+    ai[0].clear()
+    assert letter_reply.UNOPENED_PAGES.format(n=4, pages="11, 12, 13, 14") in _write()["text"]["faults"]
+    ai[0].clear()
+    ai[1][:] = [lambda reader, _stop: reader.call("read_pages", {"document_id": "d15", "first_page": 11, "last_page": 14}) and _said()]
+    assert letter_reply.UNOPENED_PAGES.format(n=1, pages="12") in _write()["text"]["faults"]  # opened as words, and it has none: not seen
+    ai[0].clear()
+    ai[1][:] = [lambda reader, _stop: reader.call("read_pages", {"document_id": "d15", "first_page": 11, "last_page": 14}) and reader.pictured.add(("d15", 12)) or _said()]
+    assert [f for f in _write()["text"]["faults"] if f.startswith("The AI did not open")] == []
+
+
+def test_a_sentence_that_a_person_added_and_a_new_writing_drops_is_said_until_one_is_approved(ai):
+    mine = "CONTRACTOR closes the gate at night."
+    text = _write()["text"]
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter=f"{text['letter']}\n\n2. {mine}"), ALL())
+    for _version in (3, 4):
+        ai[0].clear()
+        text = _write(remark="Shorter.")["text"]
+        assert [f for f in text["faults"] if f.startswith(letter_reply.TYPED_LOST)] == [f"{letter_reply.TYPED_LOST}{mine}"]
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject="Pump curves", references=text["references"], letter=text["letter"]), ALL())
+    ai[0].clear()
+    assert not any(f.startswith(letter_reply.TYPED_LOST) for f in _write(remark="Again.")["text"]["faults"])
+
+
+def test_a_new_writing_that_keeps_a_persons_sentence_says_nothing(ai):
+    text = _write()["text"]
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter=f"{text['letter']}\n\n2. The gate is closed."), ALL())
+    ai[0].clear()
+    ai[1][:] = [_said("COMPANY does not send the data sheets.\n\n1. The gate is closed. [S1]")]
+    assert not any(f.startswith(letter_reply.TYPED_LOST) for f in _write()["text"]["faults"])
+
+
+def test_a_persons_sentence_that_was_kept_once_and_dropped_later_is_said_and_one_the_person_takes_out_is_not(ai):
+    mine = "CONTRACTOR closes the gate at night."
+    keeps = _said(f"COMPANY does not send the data sheets.\n\n1. {mine} [S1]")
+    text = _write()["text"]
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter=f"{text['letter']}\n\n2. {mine}"), ALL())
+    ai[0].clear()
+    ai[1][:] = [keeps]
+    text = _write()["text"]
+    assert not any(f.startswith(letter_reply.TYPED_LOST) for f in text["faults"])
+    ai[0].clear()
+    ai[1][:] = [_said()]
+    assert f"{letter_reply.TYPED_LOST}{mine}" in _write(remark="Shorter.")["text"]["faults"]
+    ai[0].clear()
+    ai[1][:] = [keeps]
+    text = _write()["text"]
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter="COMPANY does not send the data sheets."), ALL())
+    ai[0].clear()
+    ai[1][:] = [_said()]
+    assert not any(f.startswith(letter_reply.TYPED_LOST) for f in _write()["text"]["faults"])
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_scanned_page_that_nobody_could_read_is_named_also_among_the_first_ten(ai, failed):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no,needs_ocr) VALUES ('d15',2,'',0,0,1)")
+        if failed:
+            conn.execute("INSERT INTO page_ocr(document_id,page_no,text,char_count,engine,model,dpi,box_count,seconds,recognised_at,batch_no,error) VALUES ('d15',2,'',0,'invented','invented',150,0,1,'2031-12-01',0,'could not be read')")
+        conn.execute("UPDATE documents SET page_count=2 WHERE id='d15'")
+    assert letter_reply.UNOPENED_PAGES.format(n=1, pages="2") in _write()["text"]["faults"]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_persons_sentence_that_stands_in_an_approved_text_is_still_watched(ai, edited):
+    mine = "CONTRACTOR closes the gate at night."
+    text = _write()["text"]
+    api.edit_draft(KEY, api.TextIn(version=text["version"], subject=text["subject"], references=text["references"], letter=f"{text['letter']}\n\n2. {mine}"), ALL())
+    ai[0].clear()
+    ai[1][:] = [_said(f"COMPANY does not send the data sheets.\n\n1. {mine} [S1]")]
+    text = _write()["text"]
+    letter_reply.approve(_row_now(), text["version"], True, None)
+    if edited:  # only the subject, the sentence still stands
+        api.edit_draft(KEY, api.TextIn(version=text["version"], subject="Pump curves", references=text["references"], letter=text["letter"]), ALL())
+    ai[0].clear()
+    ai[1][:] = [_said()]
+    assert f"{letter_reply.TYPED_LOST}{mine}" in _write(remark="Shorter.")["text"]["faults"]
+
+
 def test_the_writer_hears_how_far_a_letter_of_ours_is_that_only_the_log_knows():
     row = {"document_id": None, "with_question": False, "replies": [], "log_status": None, "in_log": True}
     ours = {**row, "letter": "o1", "reference": "OUR-1", "side": letters.OUT, "state": letters.WRITTEN}
