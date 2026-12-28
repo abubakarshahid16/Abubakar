@@ -121,6 +121,21 @@ _FAILED = re.compile(r"does not match|not confirmed|not found|no source|not in t
                      r"|to be checked|needs confirmation|unverified", re.IGNORECASE)  # fmt: skip
 
 
+def open_marks(text: str) -> list[str]:
+    """Every check label that `letter_words` takes out of this text and that says something is still open: ONE list for the letter and for the
+    hold on approval (audit of 28 Dec 2026: "12 bar, needs confirmation." went into the form as "12 bar." and nothing held). Whatever a
+    bracket of the writer says beside such words counts too, because the whole bracket leaves the letter. Quiet: the app's own notes on a
+    difference it worked out, and the labels that have a reason of their own (a clause number, a part's evidence line)."""
+    from .technical_query_auto import _CLAUSE_LABEL_LOOSE, _PART_LABEL_LOOSE
+    from .technical_query_numbers import WORKED_OUT
+
+    found: list[str] = []
+    for line in (text or "").split("\n"):
+        found += [m.group(0).strip() for m in _LABEL.finditer(line)]
+        found += [m.group(0).strip() for m in _BARE_LABEL.finditer(_LABEL.sub("", line))]
+    return [x for x in found if not (WORKED_OUT.fullmatch(x) or _CLAUSE_LABEL_LOOSE.fullmatch(x) or _PART_LABEL_LOOSE.match(x))]
+
+
 def who(draft: dict[str, Any] | None) -> str | None:
     """"Claude (<model>)" / "the AI on this computer (<model>)" from the draft's own record; None for an engineer's own reply."""
     from . import model_words

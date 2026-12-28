@@ -6,7 +6,7 @@
   & .kit-page-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   & .kit-page-part > .kit-decide__head { margin-bottom: -2px; }
 
-  & .kit-wide-narrow { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; }
+  & .kit-wide-narrow { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; }
   @container kit-manager (width < 860px) { & .kit-wide-narrow { grid-template-columns: minmax(0, 1fr); } }
   & .kit-curve { margin: 0 0 10px; }
   & .kit-curve svg { display: block; width: 100%; height: auto; overflow: visible; }

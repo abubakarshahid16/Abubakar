@@ -37,7 +37,7 @@ export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, o
   const whole = wholeOf(work, today);
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
-      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} who={first.who} go={first.go} onGo={first.onGo} actions={actions} by={by} note={note} />
+      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} advice={first.advice} who={first.who} go={first.go} onGo={first.onGo} actions={actions} by={by} note={note} />
         : <TopLead id="dashboard-title" eyebrow={eyebrow} title={title ?? workHeadline(work)} actions={actions} note={note} />}
       {all > 0 || tally || next ? <TopTiles>
         {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
@@ -92,7 +92,7 @@ export function DecisionPart({ work, today, people, actions, lead, onName, onOpe
 }
 
 /** One door to every list, and folded under it the board with every step of every kind. */
-export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; work: Work; onOpen: Open; children?: ReactNode }) {
+export function DoorsPart({ brief, work, onOpen, figures, children }: { brief: Brief; work: Work; onOpen: Open; /** The drawn figures of the same work, right under its counts. */ figures?: ReactNode; children?: ReactNode }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
     ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || lettersPast(k) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
@@ -101,6 +101,7 @@ export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; wor
   ];
   return (
     <Doors id="work-title" title={["TQ", "CFC", "letter"].every((id) => kinds.some((k) => k.id === id)) ? "Track TQs, CFCs, letters and every other paper" : "All contractor work and papers"} doors={doors}>
+      {figures}
       <Fold title="Show every step of every kind of work" testId="work-steps-fold">
         <div className="kit-board-card">
           <WorkBoard id="board-title" title="Every step of every kind of work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}

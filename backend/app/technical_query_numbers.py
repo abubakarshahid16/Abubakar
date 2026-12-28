@@ -38,6 +38,8 @@ NOT_CHECKED = "(difference not checked by code: {reason})"
 MISMATCH_MARK = "A difference written in this reply does not match code's arithmetic (labelled “difference does not match”)."
 #: Code's own arithmetic labels only (an older wording included), removed when a line is labelled afresh; no other label is touched.
 _LABELS = re.compile(r"[ \t]?\(difference (?:checked by code|worked out by code|does not match:[^)]*|not checked by code:[^)]*)\)")
+#: Those of them that hold nothing: code got the same difference, or could not work it out.
+WORKED_OUT = re.compile(r"\(difference (?:checked by code|worked out by code|not checked by code:[^)]*)\)")
 
 
 def _num(text: str) -> str:
