@@ -12,7 +12,7 @@ export const CLAUSES_TITLE = "Read the clauses to their end";
 export const CLAUSES_WHY = "The AI can miss a condition in the very clause it quotes. Each place opens at the words the letter quotes, with the printed text before and after. Does the clause hold a condition, a limit or an exception that the letter does not say? The shaded part is where the app thinks the clause stands. It can be wrong, so look above and below it too.";
 export const CLAUSES_LIMIT = "Only clauses that the letter names stand here. Another clause or a later paper may still change the answer.";
 
-const placeOf = (c: LetterClause) => [c.document.replace(/\.(pdf|docx?|xlsx?)$/i, "") || "Source", c.clause && `clause ${c.clause}`, `page ${c.page}`].filter(Boolean).join(", ");
+const placeOf = (c: LetterClause) => `${c.document.replace(/\.(pdf|docx?|xlsx?)$/i, "") || "Source"}, page ${c.page}`;
 /** What the remark opens with; the person ends the sentence. */
 export const MISSING = (c: LetterClause) => `${placeOf(c)}: the reply does not say this: `;
 export const LATER = "A later paper changes this. Look also at: ";

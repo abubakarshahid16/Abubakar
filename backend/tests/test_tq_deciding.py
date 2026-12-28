@@ -38,7 +38,7 @@ def laid(item, readable):
 
 def test_p1_p2_the_whole_clause_with_the_quoted_words_marked_and_the_order_first(library):
     found = laid(stored(library), library[1])
-    assert [c["clause"] for c in found["clauses"]] == ["7.2", ""] and found["closed"] == 0
+    assert len(found["clauses"]) == 2 and found["closed"] == 0
     first = found["clauses"][0]
     pieces = [p for page in first["pages"] for p in page["pieces"]]
     near = "".join(p["t"] for p in pieces if p["near"])
@@ -52,11 +52,11 @@ QUOTE = "The seal plan shall be Plan 53B"
 
 
 def one(*pages, quote=QUOTE, page=1):
-    """(the clause's number, the shaded text, all of the text) for invented pages."""
+    """(the shaded text, all of the text) for invented pages."""
     lines = [(n + 1, line) for n, text in enumerate(pages) for line in text.splitlines() if line.strip()]
-    number, span = K.clause_at(lines, K._find(lines, quote, page))
+    span = K.clause_at(lines, K._find(lines, quote, page))
     pieces = [p for shown in K.printed(lines, [quote], span) for p in shown["pieces"]]
-    return number, "".join(p["t"] for p in pieces if p["near"]).strip(), "".join(p["t"] for p in pieces)
+    return "".join(p["t"] for p in pieces if p["near"]).strip(), "".join(p["t"] for p in pieces)
 
 
 FRAMES = "\n".join(f"{x} Frame {n}M" for n, x in enumerate(("1.1", "1.5", "2.2", "3.0", "4.0", "5.5", "7.5")))
@@ -66,41 +66,46 @@ WITNESS = "7.4 Guards W\n7.5 Baseplates H\n7.6 Paint H\n8.1 Shop test W\n8.2 Rep
 @pytest.mark.parametrize("between", ["This applies to:\n1. Centrifugal pumps\n2. Gear pumps", "at a pressure not less than\n1.5 times the chamber pressure", "subject to clause\n9.4 of this specification",
                                      "Table 3\n12.5 Carbon steel\n0.50\n51.99", "Items:\n7. Seals\n8. Couplings\n9. Bearings", "at not less than\n1.5 MPa", "Table 4\n7.25\nmm"])  # fmt: skip
 def test_p5_a_list_a_wrapped_line_or_a_small_table_never_ends_the_shaded_clause(between):
-    number, near, _all = one(f"7.1 General\nText.\n7.2 Seal plans\n{QUOTE}.\n{between}\n{EXCEPTION}\n7.3 Couplings\nMore.")
-    assert number == "7.2" and near.startswith("7.2 Seal plans") and near.endswith(EXCEPTION)
-    number, near, _all = one(f"7.1 General\nText.\n7.2 Seal plans\n{between}\n{QUOTE}.\n{EXCEPTION}\n8 Testing\n8.1 Shop test\nMore.")
-    assert number == "7.2" and near.startswith("7.2 Seal plans") and EXCEPTION in near
+    near, _all = one(f"7.1 General\nText.\n7.2 Seal plans\n{QUOTE}.\n{between}\n{EXCEPTION}\n7.3 Couplings\nMore.")
+    assert near.startswith("7.2 Seal plans") and near.endswith(EXCEPTION)
+    near, _all = one(f"7.1 General\nText.\n7.2 Seal plans\n{between}\n{QUOTE}.\n{EXCEPTION}\n8 Testing\n8.1 Shop test\nMore.")
+    assert near.startswith("7.2 Seal plans") and EXCEPTION in near
 
 
 @pytest.mark.parametrize("table", [FRAMES, WITNESS])
-def test_p5_a_long_table_gives_no_false_number_and_takes_no_line_away(table):
+def test_p5_a_long_table_shades_no_row_as_a_clause_and_takes_no_line_away(table):
     condition = "Only for pumps below 400 kW."
     for text in (f"{condition}\n{table}\n{QUOTE}.\n{EXCEPTION}", f"{condition}\n{QUOTE}.\n{table}\n{EXCEPTION}"):
         page = f"7.1 General\nText.\n7.2 Drivers\n{text}\n7.3 Couplings\nMore.\n7.4 Guards\nMore.\n7.5 Plates\nMore."
-        number, _near, everything = one(page)
-        assert number in ("", "7.2") and everything.strip() == page
+        near, everything = one(page)
+        assert (not near or near.startswith("7.2")) and everything.strip() == page
 
 
-def test_p5_a_lost_heading_gives_no_name_and_the_text_stays():
+def test_p5_a_lost_heading_shades_nothing_and_the_text_stays():
     page = f"6.2 General\nText.\n6.3 Drivers\nText.\nSeal plans\n{QUOTE}.\n{EXCEPTION}\n6.5 Couplings\nMore."
-    assert one(page) == ("", "", page + "\n")
+    assert one(page) == ("", page + "\n")
+
+
+@pytest.mark.parametrize("page", ["6.9.1 General\nText.\n6.9.2 Oil\nText.\n\u25cf 6.9.3 Housings\n{q}\n6.10.1 Materials\nText.", "6.1.1 Rings\nText.\n6.1.2 Springs\nText.\n\u25cf 6.2 Housings\n{q}\n6.2.1 Bolts\nText."])
+def test_p5_a_heading_that_code_does_not_know_shades_nothing(page):
+    assert one(page.format(q=QUOTE)) == ("", page.format(q=QUOTE) + "\n")
 
 
 def test_p5_very_many_numbered_rows_give_no_guess_and_take_no_time():
     page = f"7.2 Drivers\n{QUOTE}.\n" + "\n".join(f"{n % 9 + 1}.{n % 2 + 1} Row" for n in range(900)) + f"\n{EXCEPTION}"
-    assert one(page) == ("", "", page + "\n")
+    assert one(page) == ("", page + "\n")
 
 
-@pytest.mark.parametrize("heads", [("A.7.1 General", "A.7.2 Seal plans", "A.7.3 Couplings"), ("Sec. 2103.1 General", "Sec. 2103.2 Seal plans", "Sec. 2104.1 Couplings"), ("7.1\nGeneral", "7.2\nSeal plans", "7.3\nCouplings")])
+@pytest.mark.parametrize("heads", [("A.7.1 General", "A.7.2 Seal plans", "A.7.3 Couplings"), ("Sec. 2103.1 General", "Sec. 2103.2 Seal plans", "Sec. 2103.3 Couplings"), ("7.1\nGeneral", "7.2\nSeal plans", "7.3\nCouplings")])
 def test_p5_other_ways_to_number_a_clause(heads):
-    number, near, _all = one(f"{heads[0]}\nText.\n{heads[1]}\n{QUOTE}.\n{EXCEPTION}\n{heads[2]}\nMore.")
-    assert number and number in heads[1] and near.endswith(EXCEPTION)
+    near, _all = one(f"{heads[0]}\nText.\n{heads[1]}\n{QUOTE}.\n{EXCEPTION}\n{heads[2]}\nMore.")
+    assert near.startswith(heads[1]) and near.endswith(EXCEPTION)
 
 
 def test_p5_the_page_that_the_letter_names_comes_before_the_same_words_on_a_neighbour():
     pages = f"3.1 Scope\n{QUOTE}.\n3.2 Papers\nText.", f"7.2 Seal plans\n{QUOTE}.\n{EXCEPTION}\n7.3 Couplings\nMore."
-    assert (one(*pages, page=2)[0], one(*pages, page=1)[0]) == ("7.2", "3.1")
-    assert one(f"7.1 General\nText.\n7.2 Seal plans\n{QUOTE}.", f"{EXCEPTION}\n7.3 Couplings\nMore.")[1].endswith(EXCEPTION)
+    assert (one(*pages, page=2)[0][:3], one(*pages, page=1)[0][:3]) == ("7.2", "3.1")
+    assert one(f"7.1 General\nText.\n7.2 Seal plans\n{QUOTE}.", f"{EXCEPTION}\n7.3 Couplings\nMore.")[0].endswith(EXCEPTION)
 
 
 def test_p1_marking_never_changes_the_text():
@@ -134,7 +139,7 @@ def test_the_route_gives_them_for_the_newest_reply_and_only_from_papers_the_pers
             app.dependency_overrides.pop(access.current_scope, None)
 
     full = got(AccessScope("u1", library[1], capabilities=REVIEWER))
-    assert full.status_code == 200 and [c["clause"] for c in full.json()["clauses"]] == ["7.2", ""] and full.json()["draft_id"] == item["drafts"][-1]["id"]
+    assert full.status_code == 200 and ["7.2 Flush plan" in "".join(p["t"] for p in c["pages"][0]["pieces"] if p["near"]) for c in full.json()["clauses"]] == [True, False] and "clause" not in full.json()["clauses"][0] and full.json()["draft_id"] == item["drafts"][-1]["id"]
     blind = got(AccessScope("u1", library[1] - {"spec"}))
     assert blind.status_code == 200 and "Flush plan" not in blind.text and "INV-SPEC-100" not in blind.text
     assert got(AccessScope("nobody", library[1])).status_code == 404

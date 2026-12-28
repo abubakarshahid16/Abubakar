@@ -2746,7 +2746,6 @@ class LetterClauseOut(BaseModel):
     document_id: str
     document: str
     page: int
-    clause: str
     quotes: list[str]
     sentences: list[str]
     more_sentences: int

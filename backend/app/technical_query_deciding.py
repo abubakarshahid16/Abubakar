@@ -9,7 +9,7 @@ something, those of the instruction to the contractor before the reasons.
 
 NOTHING IS CUT. Two reviews of 28 Dec 2026 showed that code cannot tell surely where a clause ends (a table's row or a list looks like a heading), and
 a condition lost without a word is worse than none shown. So the printed text of the page stands there in full, with the page before and after it; the
-clause as code finds it is only shaded, and its number is said only where the headings around it follow each other.
+clause as code finds it is only shaded. Its number is not said: 11 of 537 names were wrong on stored replies, and the printed text holds it.
 
 Reading only, on this computer; no AI, nothing is stored or logged. A paper that the person may not open is counted, never named."""
 
@@ -85,12 +85,12 @@ def _number(text: str) -> tuple[int, ...]:
     return tuple(ord(x) if x.isalpha() else int(x) for x in text.split("."))
 
 
-def _follows(a: tuple[int, ...], b: tuple[int, ...], step: int = _STEP) -> bool:
-    """`b` can be the next heading after `a`: its first part inside, or the next one beside it or above it; fewer than `step` may be missed between them."""
+def _follows(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+    """`b` can be the next heading after `a`: its first part inside, or the next one beside it or above it; one or two may be missed between them."""
     same = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
-    if same == len(b) or (same < len(a) and not 1 <= b[same] - a[same] <= step):
+    if same == len(b) or (same < len(a) and not 1 <= b[same] - a[same] <= _STEP):
         return False
-    return all(x <= step for x in b[same + (same < len(a)):])
+    return all(x <= _STEP for x in b[same + (same < len(a)):])
 
 
 def _run(marks: list[tuple[int, tuple[int, ...]]]) -> list[tuple[int, tuple[int, ...]]]:
@@ -147,16 +147,16 @@ def _find(lines: list[Line], quote: str, page: int) -> tuple[int, int] | None:
     return min(places, key=lambda p: not lines[p[0]][0] <= page <= lines[p[1]][0], default=None)
 
 
-def clause_at(lines: list[Line], place: tuple[int, int]) -> tuple[str, tuple[int, int] | None]:
-    """(the clause's number, its first line and the one after its last) as code finds them; ("", None) where the number
-    of the next heading does not follow at once: one of the two may be a table's row, or the stored text has lost a heading between them (counted
-    on 519 clauses, 28 Dec 2026: every wrong name had this sign)."""
+def clause_at(lines: list[Line], place: tuple[int, int]) -> tuple[int, int] | None:
+    """(the first line of the clause, the one after its last) as code finds them. None where the number of the next heading is not the very next one
+    at its level or above: one of the two may be a table's row, or the stored text has lost a heading between them."""
     heads, (first, last) = headings(lines), place
     top = max((n for n in heads if n <= first), default=None)
     end = next((n for n in sorted(heads) if top is not None and n > last and heads[n][: len(heads[top])] != heads[top]), None)
-    if top is None or end is None or not _follows(heads[top], heads[end], 1):
-        return "", None
-    return (_HEAD.match(lines[top][1]) or W._CHAPTER.match(lines[top][1])).group(1), (top, end)
+    if top is None or end is None:
+        return None
+    here, after = heads[top], heads[end][:-1] if heads[end][-1] == 0 else heads[end]  # "8.0" is chapter 8
+    return (top, end) if len(after) <= len(here) and after == (*here[: len(after) - 1], here[len(after) - 1] + 1) else None
 
 
 def _page(value: Any) -> int | None:
@@ -185,9 +185,9 @@ def clauses(conn, letter: dict[str, Any] | None, readable: frozenset[str], own: 
                 texts[doc, page] = [(no, line) for no, text in W._pages(conn, doc, page) for line in (text or "").splitlines() if line.strip()]
             lines = texts[doc, page]
             place = _find(lines, quote, page) if quote else None
-            number, span = clause_at(lines, place) if place else ("", None)
-            key = (doc, page, number if place else quote)
-            row = found.setdefault(key, {"document_id": doc, "document": source.get("document") or "", "page": page, "clause": number, "lines": lines if place else [], "span": span, "quotes": [], "sentences": [], "weight": 0})
+            span = clause_at(lines, place) if place else None
+            key = (doc, page, span if place else quote)
+            row = found.setdefault(key, {"document_id": doc, "document": source.get("document") or "", "page": page, "lines": lines if place else [], "span": span, "quotes": [], "sentences": [], "weight": 0})
             if quote and quote not in row["quotes"]:
                 row["quotes"].append(quote)
             if under == "basis":  # the list of sources decides nothing by itself
@@ -199,6 +199,6 @@ def clauses(conn, letter: dict[str, Any] | None, readable: frozenset[str], own: 
         if entry.get("sources") and entry.get("in_letter") and "evaluation" in under:
             main = False
     rows = sorted(found.values(), key=lambda r: -r["weight"])  # as in the letter where they weigh the same
-    out = [{**{k: r[k] for k in ("document_id", "document", "page", "clause", "quotes")}, "sentences": [s if len(s) <= _LONGEST else s[:_LONGEST].rsplit(" ", 1)[0] + " \u2026" for s in r["sentences"][:_SENTENCES]],
+    out = [{**{k: r[k] for k in ("document_id", "document", "page", "quotes")}, "sentences": [s if len(s) <= _LONGEST else s[:_LONGEST].rsplit(" ", 1)[0] + " \u2026" for s in r["sentences"][:_SENTENCES]],
             "more_sentences": max(0, len(r["sentences"]) - _SENTENCES), "pages": printed(r["lines"], r["quotes"], r["span"])} for r in rows]  # fmt: skip
     return {"clauses": out, "first": FIRST, "closed": len(closed)}
