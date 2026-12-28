@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 5
+READER = 6
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
@@ -122,6 +122,7 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
         "reference": found.reference,
         "subject": found.subject,
         "dated": found.dated.isoformat() if found.dated else None,
+        "dated_said": found.dated_said,
         "date_doubt": found.date_doubt,
         "answers": list(found.answers),
         "mentions": list(found.mentions),
@@ -367,11 +368,26 @@ def _named_only(line: dict) -> str | None:
     return None if line.get("replied_on") else "In your log without a date"
 
 
-def _step(status: str | None) -> str | None:
-    """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
+#: A status that says the letter is gone, and words that say a step is still to do.
+_SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b")
+_NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b")
+_SIGNED_AND_SENT = re.compile(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on\W+\d|to contractor\b|by (?:e-?mail|hand|courier)\b)(?!.*\b(?:for|approval|signature|hold)\b).*)?\W*")
+
+
+def sent_by(status: str | None) -> bool | None:
+    """What a status of the log says of a letter of ours: True gone out, False a step still to do, None it does not say. One rule for the list of
+    letters and for what a reply may quote (second audit of 28 Dec 2026: "Draft" closed the contractor's letter)."""
     said = (status or "").lower()
-    # only the plain words clear it: "sent for signature" and "signed, will be sent" still wait
-    return WRITTEN if "sign" in said and not re.fullmatch(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on\W+\d|to contractor\b|by (?:e-?mail|hand|courier)\b)(?!.*\b(?:for|approval|signature|hold)\b).*)?\W*", said) else None
+    if _SIGNED_AND_SENT.fullmatch(said):  # only the plain words clear "sign": "sent for signature" and "signed, will be sent" still wait
+        return True
+    if "sign" in said or _NOT_SENT.search(said):
+        return False
+    return True if _SENT.search(said) else None
+
+
+def _step(status: str | None) -> str | None:
+    """A reply's own line in the log says it still waits: it answers nothing yet."""
+    return WRITTEN if sent_by(status) is False else None
 
 
 def first_order(rows: list[dict]) -> list[dict]:
@@ -654,7 +670,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "reference": shown.get(r, r)
                 if r in seen or r not in kept
                 else "A reply you may not open",
-                "link": state,
+                # the log alone links them, and neither line says that the answer went out: a person is asked
+                "link": PROPOSED if state == CONFIRMED and r in letters and (r, x) not in decided and sent_by(log.get(r, {}).get("status")) is None and not line.get("replied_on") else state,
                 "step": _step(log.get(r, {}).get("status"))
                 if r in letters
                 else _named_only(line),
@@ -700,6 +717,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "unread": x in named and x not in files,
                 "dated": dated,
                 "date_doubt": bool(facts.get("date_doubt")),
+                # dates that stand in the letter and could not be read: shown, so that nobody takes the letter as having none
+                "unread_dates": [f"{head}: {said}" for head, said in (("Date", facts.get("dated_said")), ("Reply date", None if facts.get("reply_by") else facts.get("reply_by_said"))) if said and re.search(r"\d", said)],
                 "kind": (choice["kind"] if choice else None) or read_kind,
                 "kind_by_person": bool(choice and choice["kind"]),
                 "signs": facts.get("signs", []),

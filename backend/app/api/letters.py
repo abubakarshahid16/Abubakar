@@ -79,6 +79,8 @@ class LetterOut(BaseModel):
     subject: str | None = None
     dated: str | None = None
     date_doubt: bool
+    #: Dates written in the letter that the app could not read, each with its label.
+    unread_dates: list[str] = []
     #: A file with this number is held, but no letter could be read in it (yet).
     unread: bool
     kind: str

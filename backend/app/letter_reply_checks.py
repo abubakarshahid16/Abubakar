@@ -77,8 +77,6 @@ _HEADS = (NOTE_DECIDES, NO_SOURCE, CLAIM_WAY, NO_DATE)
 #: The writer's own mark on each note of a reply (the re-check of 28 Dec 2026: no list of words finds every step). A note without a mark holds.
 BEFORE, KNOW = "Before this letter goes:", "To know:"
 _MARKED = re.compile(rf"^\W*(?:(?P<before>{BEFORE[:-1]})|{KNOW[:-1]})[\s*_`\"')\]]*(?::|[\u2013\u2014-](?=[\s*_`]))[\s*_`]*", re.IGNORECASE)  # a sign behind it, as in "-5", belongs to the note
-_SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b", re.IGNORECASE)
-_NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b", re.IGNORECASE)
 RIGHT, INCOMPLETE, WRONG, UNCLEAR = "right", "incomplete", "wrong", "unclear"
 _FIELDS = ("subject", "references", "letter", "decide", "notes", "sources")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -89,8 +87,7 @@ NO_FORM = "its answer could not be read"
 
 def shown_as_sent(row: dict[str, Any]) -> bool:
     """A letter of ours counts as gone out when a person's log gives it a status that says so and no step still to do."""
-    status = row["log_status"] or ""
-    return bool(row["in_log"] and row["state"] != letters.WRITTEN and _SENT.search(status) and not _NOT_SENT.search(status))
+    return bool(row["in_log"] and row["state"] != letters.WRITTEN and letters.sent_by(row["log_status"]))
 
 
 def _text(found: Any, named: bool = False) -> str:

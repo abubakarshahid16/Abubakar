@@ -892,3 +892,25 @@ def test_reading_a_letter_again_keeps_its_place_and_what_was_read(monkeypatch):
 @pytest.mark.parametrize(("status", "waits"), [("Under sign", True), ("Signed and sent", False), ("Signed, not sent", True), ("Signed, to be sent", True), ("Signed", True), ("Sent", False), ("Signed and sent on 4 May 2031", False), ("Signed and sent by email", False), ("Signed and sent on hold", True), ("Sent for signature", True), ("Signed, will be sent", True), ("Signed, has not been sent", True), ("Signed but never sent", True)])
 def test_a_reply_signed_and_sent_waits_for_nothing(status, waits):
     assert (letters._step(status) == letters.WRITTEN) == waits
+
+
+@pytest.mark.parametrize(("status", "said"), [("Draft", False), ("On hold", False), ("Not sent", False), ("In review", False), ("Cancelled", False), ("Under sign", False), ("Signed and sent", True), ("Sent", True), ("Closed", True), ("", None), (None, None), ("Done?", None)])
+def test_one_rule_for_what_a_status_says(status, said):
+    assert letters.sent_by(status) is said
+
+
+@pytest.mark.parametrize(("status", "state"), [("Draft", letters.WRITTEN), ("Not sent", letters.WRITTEN), ("Done?", letters.CONFIRM), (None, letters.CONFIRM), ("Sent", letters.ANSWERED)])
+def test_a_reply_that_the_log_does_not_show_as_sent_answers_nothing(status, state):
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    rows, _ = letter_log.read(_log((B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None, status)))
+    letters.load_log(rows, "u1")
+    assert _row(A + "15")["state"] == state
+
+
+def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():
+    _paper("d1", f"{MINE}00015.pdf", _in(dated="05/12/2031", by="05/01/2032", yours="XYZ-AB-PKG9-L-0009-31 dated 3 December 2030"))
+    letters.read_files()
+    row = _row(A + "15")
+    assert row["dated"] is None and row["unread_dates"] == ["Date: 05/12/2031", "Reply date: 05/01/2032"]
+

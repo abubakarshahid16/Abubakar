@@ -231,6 +231,8 @@ class Letter:
     mentions: tuple[str, ...]  # other letters named in its text
     reply_wanted: bool | None  # None = not said, or the tick could not be read
     reply_by: date | None
+    #: The Date line, when it is filled and cannot be read.
+    dated_said: str | None
     reply_by_said: (
         str | None
     )  # the words of the field, so that a person sees what could not be read
@@ -389,7 +391,9 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     subject = (
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
-    dated = day(_value(_DATE_LINE, head)) or day(head)
+    line = _value(_DATE_LINE, head)
+    unread = line if re.search(r"\d", line) and not day(line) else None
+    dated = day(line) or (None if unread else day(head))  # a filled Date line that cannot be read borrows no other date of the page
     parts = LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
     # "Yes [] : No [x]" prints both words and loses the tick: only a field with one word is an answer
@@ -408,6 +412,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         addressed=bool(_ADDRESSED.search(text)),
         subject=subject or None,
         dated=dated,
+        dated_said=unread,
         date_doubt=bool(dated and year and dated.year % 100 != int(year)),
         answers=answers,
         mentions=mentions,
