@@ -196,6 +196,20 @@ describe("the page", () => {
     expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
   });
 
+  it("shows nothing from memory once it can no longer be read", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    first.unmount();
+    answer = null;
+    const refused = show();
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull());
+    refused.unmount();
+    show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+  });
+
   it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
     const b = brief();
     answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };

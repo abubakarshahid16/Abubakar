@@ -46,7 +46,7 @@ function Reading({ t, by, told }: { t: Today; by: string; /** The page has said 
 /** The money part's figures and reading, and its points as cards: the first one that is a risk stands among the day's decisions (`lead`), the others here. */
 export function useMoneyPart(today: string | undefined, onOpen: Open) {
   const [money, setMoney] = useLast<Money | null>("money", null);
-  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, [today, setMoney]);
+  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here) setMoney(r.ok ? r.data : null); }); return () => { here = false; }; }, [today, setMoney]);
   const read = useCallback(() => readMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
   const start = useCallback(() => startMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
   const reading = useReading("money-reading", read, start, !!today), t = reading.today;

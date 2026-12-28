@@ -43,6 +43,8 @@ export const OWN_FIGURES = "These figures cover only the questions and papers yo
 /** Work on the app's own papers: real, but no contractor waits for it, so it stands under what has a clock (owner, 24 Dec 2026). */
 const QUIET: ReadonlySet<NeedId> = new Set(["same_number", "missing", "role"]);
 const CHANGES = 7;
+/** Up to so many lines of changes stand in a low card of their own, not beside a tall one. */
+const FEW_CHANGES = 3;
 
 /** "14:20" in Saudi time, as everywhere in the TQ and CFC inbox: the days on this page are Saudi days, so its times are too. */
 const clock = (iso: string) => formatSaudi(iso).split(", ")[1] ?? "";
@@ -89,7 +91,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
   const loadMissing = useCallback(() => documentsApi.missingStandards().then((r) => setMissing(r.ok ? r.data : null)), []);
   useEffect(() => { void loadMissing(); }, [loadMissing]);
   // who has the work, once a visit; when it cannot be read its parts stay away, and the rest of the page stands
-  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here && r.ok) setPeople(r.data); }); return () => { here = false; }; }, [setPeople]);
+  useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [setPeople]);
 
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
   const figures = { brief, reviews, missing, delivery, isAdmin };
@@ -159,8 +161,6 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
 const ROWS_SHOWN = 5;
 
 /** What happened today and yesterday over every kind of work, the same happenings of a day as one line. */
-/** Up to so many lines of changes stand in a low card of their own, not beside a tall one. */
-const FEW_CHANGES = 3;
 function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
   return (

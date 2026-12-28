@@ -33,7 +33,7 @@ export function useReading(/** Whose last answer is shown again. */ name: string
     if (!on) return undefined;
     let here = true;
     const enough = setTimeout(() => setLooked(true), FIRST_LOOK);
-    void readToday().then((r) => { if (!here) return; if (r.ok) setToday(r.data); setLooked(true); });
+    void readToday().then((r) => { if (!here) return; setToday(r.ok ? r.data : null); setLooked(true); });
     return () => { here = false; clearTimeout(enough); };
   }, [readToday, on, setToday]);
   const running = today?.state === "running" && asked < TRIES;
