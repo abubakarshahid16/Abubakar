@@ -31,8 +31,8 @@ _ASKS = re.compile(
 
 
 def asked(question: str) -> bool:
-    """Does the person ask for the one matter that comes first, of everything (never "the most urgent CFC")? With something beside it that it could
-    mean instead (an open question, an earlier answer) the caller lets the assistant think, which is told the same order."""
+    """Does the person ask for the one matter that comes first, of everything (never "the most urgent CFC")? Beside an open question
+    or an earlier answer too: there the answer says that it is over everything."""
     return _ASKS.match(" ".join(re.findall(r"[a-z]+|\d+", (question or "").lower().replace("what's", "what is")))) is not None
 
 

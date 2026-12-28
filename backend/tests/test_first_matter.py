@@ -10,6 +10,7 @@ from app import (
     access,
     assistant_opening,
     assistant_today,
+    chat,
     chat_analyst,
     chat_queries,
     chat_quick,
@@ -90,7 +91,8 @@ def test_the_dashboard_the_opening_and_the_answer_name_the_same_matter(two, clie
     assert said["answer"].startswith("**Decide first: The fence letter.**") and "KJO has already answered TQ-9001" in said["answer"] and "Start today" not in said["answer"]
     assert said["context_document_ids"] == ["mine"]  # a right taken away withholds the answer too
     assert "No AI wrote this" not in str(said["quick"]["how"])
-    assert chat_quick.answer("what is most urgent", allowed=frozenset({"mine"}), user_id="u1", is_admin=True, alone=False) is None  # something beside it could be meant
+    beside = chat_quick.answer("what is most urgent", allowed=frozenset({"mine"}), user_id="u1", is_admin=True, alone=False)
+    assert beside["answer"].startswith("**Decide first: The fence letter.**") and "This is over all contractor questions and letters." in beside["answer"]
     # it reopens for who may see every question, attachments of the questions included, and for nobody else
     kept = {"context_document_ids": ["mine", "attachment"], "quick": said["quick"]}
     readable = frozenset({"mine", "attachment"})
@@ -123,3 +125,12 @@ def test_a_fault_takes_away_the_matter_and_never_the_answer(two, monkeypatch, cl
     monkeypatch.setattr(assistant_today, "shown", lambda *a, **k: 1 / 0)
     assert first_matter.known(BOSS) is None and first_matter.for_the_reader(BOSS) == ("", frozenset())
     assert chat_quick.answer("what do I have to do today", allowed=frozenset({"mine"}), user_id="u1", is_admin=True)["answer"].startswith("**Start today")
+
+
+def test_in_chat_the_same_matter_comes_beside_an_open_question_and_after_another_answer(two):
+    made = chat.create_conversation(owner_user_id="u1")["id"]
+    for query in (None, "q03", None):  # the first words of a conversation, beside an open question, and as a later turn
+        said = chat.ask(made, "which is the most urgent?", tier="generated", model="claude", allowed_document_ids=frozenset({"mine"}), query_attachment_ids=frozenset(), include_unowned_records=True, query_id=query)["assistant_message"]
+        assert said["text"].startswith("**Decide first: The fence letter.**"), said["text"]
+    listed = chat.ask(made, "which is the most urgent CFC?", tier="generated", model="claude", allowed_document_ids=frozenset({"mine"}), query_attachment_ids=frozenset(), include_unowned_records=True)["assistant_message"]
+    assert "fence" not in listed["text"]

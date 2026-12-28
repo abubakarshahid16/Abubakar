@@ -528,7 +528,7 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     asked = read(question)
     reviews = asks_unsigned_reviews(question)
     letters_too = asked is None and not reviews and asks_letters(question)
-    the_first = asked is None and not web and alone and first_matter.asked(question)
+    the_first = asked is None and not web and first_matter.asked(question)
     if the_first:
         asked = {"library": [], "today": True, "news": False, "new": False}
     if asked is None and (reviews or letters_too):
@@ -558,6 +558,8 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         if matter:
             parts.append(_matter(matter))
             how.append(_how_first(matter))
+            if the_first and not alone:  # it can be asked beside something else: what it covers is said
+                parts[-1]["points"].append({"text": "This is over all contractor questions and letters. For one kind, ask \u201cwhat is the most urgent CFC\u201d.", "to": None})
             named += sorted(first_matter.rests_on(scope, matter))
             everything = True
         parts.append(_today(queries, after=matter is not None))
