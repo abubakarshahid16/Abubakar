@@ -84,7 +84,12 @@ export function DecidingClauses({ queryId, draftId, busy, onRemark }: { queryId:
   }, [queryId, draftId]);
   if (found === "failed") return <p data-testid="clauses-failed" className="mt-6 text-sm text-slateish-300">The clauses could not be laid out here. Open the sources below and read each to its end.</p>;
   if (!found || found.draft_id !== draftId) return null;
-  if (!found.clauses.length && !found.closed) return <p data-testid="clauses-unknown" className="mt-6 max-w-prose text-sm text-warn-500">{CLAUSES_UNKNOWN}</p>;
+  if (!found.clauses.length && !found.closed) return (
+    <section data-testid="clauses-unknown" aria-label={CLAUSES_TITLE} className="mt-6 border-t border-ink-700 pt-4">
+      <h4 className="text-base font-semibold text-slateish-100">{CLAUSES_TITLE}</h4>
+      <p className="mt-1 max-w-prose text-sm text-warn-500">{CLAUSES_UNKNOWN}</p>
+    </section>
+  );
   const many = Math.max(shown, found.first);
   return (
     <section data-testid="deciding-clauses" aria-label={CLAUSES_TITLE} className="mt-6 border-t border-ink-700 pt-4">
