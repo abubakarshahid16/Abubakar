@@ -2740,6 +2740,40 @@ def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(
     return technical_query_check_mail.preview(item, made)
 
 
+class LetterClauseOut(BaseModel):
+    """One place the letter rests on, its page and the neighbours in full, with the quoted words marked (`technical_query_deciding`)."""
+
+    document_id: str
+    document: str
+    page: int
+    quotes: list[str]
+    sentences: list[str]
+    more_sentences: int
+    pages: list[dict[str, Any]]
+
+
+class LetterClausesOut(BaseModel):
+    draft_id: str | None
+    clauses: list[LetterClauseOut]
+    first: int
+    closed: int
+
+
+@router.get("/api/technical-queries/{query_id}/letter-clauses", response_model=LetterClausesOut)
+def query_letter_clauses(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """The clauses the newest reply rests on, each in its printed text, for the person who checks it: only from papers this person may open. Reading only."""
+    from .. import technical_query_deciding
+
+    item = technical_queries.get(query_id, *_visible(scope))
+    if item is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    newest = (_safe_item(item, scope).get("drafts") or [None])[-1]
+    # the query's own papers are what the contractor sent: no clause that COMPANY decides by
+    own = frozenset(_attachment_documents(item))
+    with connect() as conn:
+        return {"draft_id": (newest or {}).get("id"), **technical_query_deciding.clauses(conn, (newest or {}).get("letter"), frozenset(scope.allowed_document_ids), own)}
+
+
 class CheckMailSendIn(ReviewSentIn):
     #: what the page showed the person: an approved reply to pass on, or one that waits for the check
     approved: bool = False
