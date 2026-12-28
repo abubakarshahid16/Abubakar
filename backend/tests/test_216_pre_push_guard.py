@@ -236,7 +236,8 @@ def test_each_kind_of_change_selects_its_checks(tmp_path):
     )
     assert "contract types" in names(["contracts/types.ts", "backend/app/x.py"])
     assert names(["frontend/src/a.tsx"]) == [
-        "no client data added"
+        "no mistake that came back",
+        "no client data added",
     ]  # no node_modules here: skipped, not failed
 
 
@@ -254,7 +255,7 @@ def test_a_longer_version_number_is_not_the_pinned_one(monkeypatch):
 def test_every_base_using_step_follows_the_base_asked_for(tmp_path):
     steps = guard.plan(["backend/app/x.py"], "py", tmp_path, "upstream/release")
     with_base = [cmd for _, cmd, _, _ in steps if "--base" in cmd]
-    assert len(with_base) == 2  # format-check and the client-data check
+    assert len(with_base) == 3  # format-check, repeated mistakes, client data
     for cmd in with_base:
         assert cmd[cmd.index("--base") + 1] == "upstream/release"
     assert not any("origin/main" in part for _, cmd, _, _ in steps for part in cmd)
@@ -290,7 +291,7 @@ def test_an_app_change_runs_the_house_rules_and_each_one_exists(monkeypatch, tmp
 def test_a_checkout_that_cannot_run_the_house_rules_says_so(
     monkeypatch, tmp_path, capsys
 ):
-    assert guard.find_test_python(tmp_path) is None  # no staged models here
+    monkeypatch.setattr(guard, "find_test_python", lambda root: None)  # no Python with the app's packages
     monkeypatch.setattr(guard, "changed_files", lambda base, root: ["backend/app/x.py"])
     monkeypatch.setattr(guard, "is_behind", lambda base, root: False)
     monkeypatch.setattr(guard, "find_python", lambda root: "py")

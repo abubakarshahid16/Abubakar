@@ -36,6 +36,8 @@ const KEYS_NOT_SHOWN = new Set([
   "this paper kind has no field list",
   "this paper kind's field list does not carry the field",
   "second opinion model is the same or unknown",
+  // matched in the server's note on a clause; "scope" is the contract's own word there, for the engineer who opens that clause
+  "It did not show that the rule covers this case: read the clause's scope and exemptions.",
 ]);
 /** Text inside another owner's panel in a file that is otherwise judged: C's evidence and draft-answer part (E5) of Technical Queries. */
 const OWNED_TEXT: { file: RegExp; text: RegExp; owner: string }[] = [

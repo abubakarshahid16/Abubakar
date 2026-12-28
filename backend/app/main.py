@@ -15,7 +15,8 @@ from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import readable_refs as readable_refs_mod
 from . import sealed_access as sealed_access_mod, source_page
-from . import document_copies
+from . import document_copies, standard_finder
+from . import standards_inventory as standards_inventory_mod
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -1843,26 +1844,22 @@ def review_dashboard_figures(scope: access.AccessScope) -> dict:
             key = "not enough was read to recommend a code"
             reasons[key] = reasons.get(key, 0) + 1
 
-    # WHAT THE SUBMITTALS CITE THAT THE LIBRARY DOES NOT HOLD. Read from the
-    # submittals' own chunk text, which is two documents here, rather than by
-    # re-running the applicability selection for a tile.
+    # WHAT THE SUBMITTALS CITE THAT THE LIBRARY DOES NOT HOLD: what each paper names is remembered with its text, and the
+    # library's names are read once (28 Dec 2026: every opening read and searched the whole text of every submittal, 1.2 to 10 s).
     referenced: set[str] = set()
     missing: set[str] = set()
     if submittals:
         library = applicability_mod._library(allowed)
-        for document_id in submittals:
-            text = " ".join(
-                row["text"] or "" for row in connect().execute(
-                    "SELECT text FROM chunks WHERE document_id = ?",
-                    (document_id,)))
-            names = applicability_mod.rule_names(datasheets_mod.referenced_standards(text))
+        find = standard_finder.StandardFinder(library).find
+        for cited in standards_inventory_mod.named_by_submittals(allowed):
+            names = applicability_mod.rule_names(cited)
             # THE SAME RULE THE CRS USES, from its one home. This inline copy
             # compared identifiers against document ids and reported every
             # cited standard missing: the tile read "21 of 21 cited standards
             # are not in the library" from phase 6 until this line.
             for name in names:
                 referenced.add(applicability_mod.normalise_identifier(name))
-            for name in applicability_mod.missing_references(library, names):
+            for name in applicability_mod.missing_references(library, names, find):
                 missing.add(applicability_mod.normalise_identifier(name))
 
     for reason, count in newest.reasons().items():

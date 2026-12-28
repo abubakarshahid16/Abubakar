@@ -46,6 +46,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from . import datasheets, errors, evidence_authority, fts_index, standard_ids, standards, submittal_review
 from .claude_auto_approve import lists_cited
@@ -1090,7 +1091,7 @@ def rule_names(names: list[str]) -> list[str]:
     return [n for n in names if not evidence_authority.is_guidance({"document_number": n})]
 
 
-def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
+def missing_references(library: list[dict], referenced: list[str], find: Callable[[str], dict | None] | None = None) -> list[str]:
     """The standards a submittal CITES that the library does not hold.
 
     ONE HOME FOR THIS RULE, because two copies were both wrong: the dashboard
@@ -1105,6 +1106,7 @@ def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
 
     Returns the cited names in the submittal's own spelling, one per standard
     (two spellings of one missing standard are listed once), in citation order.
+    `find`: `StandardFinder.find` over the same library, for who asks about many papers; the same answer, the library read once.
     """
     missing: list[str] = []
     seen: set[str] = set()
@@ -1113,7 +1115,7 @@ def missing_references(library: list[dict], referenced: list[str]) -> list[str]:
         if not key or key in seen:
             continue
         seen.add(key)
-        if find_standard(library, name) is None:
+        if (find(name) if find else find_standard(library, name)) is None:
             missing.append(name.strip())
     return missing
 

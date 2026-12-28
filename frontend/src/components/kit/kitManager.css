@@ -176,12 +176,17 @@
   /* first on the page: from edge to edge, running into the dark band under it */
   & .kit-manager--top { margin: 0 calc(-1 * var(--kit-gutter, 0px)); }
   & .kit-manager--top + .kit-band { background: linear-gradient(180deg, var(--kit-band-bg), transparent 200px), radial-gradient(120% 150% at 90% -30%, #274673 0%, transparent 55%), var(--kit-band-bg); }
-  & .kit-manager--top .kit-scene { min-height: clamp(190px, 20cqw, 270px); border-radius: 0; box-shadow: none; }
+  /* as high as the window allows while the first matter's button stays on the first screen */
+  & .kit-manager--top .kit-scene { min-height: clamp(210px, min(30cqw, 100svh - 370px), 440px); border-radius: 0; box-shadow: none; }
   & .kit-manager--top .kit-scene__words { box-sizing: border-box; padding-inline-start: var(--kit-gutter, 28px); }
   & .kit-manager--top .kit-scene button.kit-btn::after { border-radius: 0; }
-  & .kit-manager--top .kit-scene::before { background: linear-gradient(0deg, var(--kit-band-bg) 0%, transparent 34%), linear-gradient(90deg, rgb(11 20 36 / 0.88) 0%, rgb(11 20 36 / 0.66) 34%, rgb(11 20 36 / 0) 62%); }
+  & .kit-manager--top video.kit-scene__picture { object-position: 50% 38%; }
+  & .kit-manager--top .kit-scene__words:has([data-lettering]) { width: 100%; }
+  & .kit-scene h2[data-lettering] { --name-room: 52cqw; font-size: clamp(30px, 5cqw, 72px); letter-spacing: 0; }
+  & .kit-manager--top .kit-scene::before { background: linear-gradient(0deg, var(--kit-band-bg) 0%, transparent 34%), linear-gradient(90deg, rgb(11 20 36 / 0.88) 0%, rgb(11 20 36 / 0.66) 36%, rgb(11 20 36 / 0) 68%); }
   @container kit-manager (width < 640px) {
-    & .kit-manager--top .kit-scene { min-height: 230px; }
+    & .kit-manager--top .kit-scene { min-height: 260px; }
+    & .kit-scene h2[data-lettering] { --name-room: calc(100cqw - 2 * var(--kit-gutter, 20px)); }
     & .kit-manager--top .kit-scene::before { background: linear-gradient(180deg, rgb(15 27 45 / 0) 20%, var(--kit-band-bg) 62%); }
     & .kit-manager--top .kit-scene__words { padding: 0 var(--kit-gutter, 20px) 8px; }
   }

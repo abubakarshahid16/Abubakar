@@ -796,7 +796,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     hold, grounds, untrue = C.after(chosen, after) if chosen else ([], {}, [])
     settled = done | (C.followed(chosen["kept"], after) if chosen else frozenset())
     lines, beside = [x for x in lines if x not in untrue], [x for x in beside if x.removeprefix("- ") not in untrue]
-    told_now = R.changes(decisions, after, grounds)
+    told_now = R.changes(decisions, after, grounds, R.on_safety(decisions, after, points))
     parts = parts_of(text)  # read whole before (`_written_whole`)
     whole_lines = R.joined([(o, line) for o, line in told if line in lines], told_now, _BRACKET.sub(" ", "\n".join([*parts["evaluation"], *parts["resolution"]])))
     told_now = list(told_now.values())

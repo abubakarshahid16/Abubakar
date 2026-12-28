@@ -91,13 +91,6 @@ def test_t2_a_decided_point_the_second_letter_ignores_holds(library, on):
     assert any("Decided: Plan 11" in x for x in notes_of(made))
 
 
-def test_t2_an_easier_reading_nobody_decided_is_still_not_used(library, on):
-    other = choice(id="D2", question="Which seal?", readings=[{"says": "a double seal", "asks": "more"}, {"says": "one seal", "asks": "less"}])
-    decisions, points = [choice(readings=READINGS), other], C.R.objections(json.dumps([LESS]), lambda *a: True)[0]
-    eased = [choice(readings=READINGS, used=2), {**other, "used": 2}]
-    assert C.R.eased(decisions, eased, points, frozenset({"d1"})) is True and C.R.eased(decisions, [eased[0], other], points, frozenset({"d1"})) is False
-
-
 @pytest.mark.parametrize("other", [{"pick": "open"}, {"pick": "Open", "quote": None}])
 def test_t3_what_no_page_settles_holds_and_does_not_go_back(library, on, other):
     seen, made = play(library, [full(choice(readings=READINGS))], [LESS], "Plan 11", **other)
@@ -204,13 +197,13 @@ def test_t2_a_third_value_in_the_second_letter_is_said_with_its_own_words(now):
     assert not C.followed(out["changed"], second) and C.after(out, second)[0] and now in C.R.changes([choice(readings=CLEARANCE, used=2)], second, {})["d1"]
 
 
-def test_t2_an_easier_answer_nobody_decided_is_used_and_said_but_never_on_safety(library, on, monkeypatch):
+def test_t2_an_easier_answer_nobody_decided_is_used_and_said_also_on_safety(library, on, monkeypatch):
     monkeypatch.setattr(settings, "technical_query_chooser_enabled", False)
     side = point(decision="D2", effect="wrong", question="Which paint?", better="two coats")
-    for asked, used in (("yes", True), ("hazard", False)):
+    for asked in ("yes", "hazard"):
         _seen, made = play(library, [full(choice(asked=asked)), full(choice(asked=asked, used=2), evaluation="Plan 11 is accepted [S1].")], [side])
-        assert ("Plan 11 is accepted" in made["result"]["answer"]) is used
-        assert any(("answers this question otherwise" if used else "is not used") in x for x in notes_of(made))
+        assert "Plan 11 is accepted" in made["result"]["answer"]
+        assert any("answers this question otherwise" in x and (C.R.SAFETY in x) is (asked == "hazard") for x in notes_of(made))
 
 
 def test_t1_a_decision_nobody_asked_is_no_question():
@@ -253,13 +246,10 @@ def test_t2_a_near_miss_is_not_the_picked_answer(one, two):
 DETECTOR = [{"says": "one gas detector", "asks": "more"}, {"says": "no detector", "asks": "less"}]
 
 
-def test_t6_a_safer_second_letter_is_used_and_a_new_easier_one_is_not():
+def test_t6_the_first_letter_stays_only_where_the_second_list_cannot_be_read():
     before, stays = [choice(asked="hazard", readings=DETECTOR)], C.R.first_stays
-    three = {"says": "three detectors with voting and a trip", "asks": "more"}
-    assert not stays(before, [choice(asked="hazard", readings=[three])], [])
-    assert stays(before, [choice(asked="hazard", readings=[{"says": "a fence only", "asks": "less"}])], [])
-    assert stays(before, None, []) and not stays([choice()], None, [])
-    assert stays(before, [choice(asked="hazard", readings=DETECTOR, used=2)], []) and stays([choice()], [choice(asked="hazard", used=2)], [])
+    assert stays(before, None, []) and not stays([choice()], None, []) and not stays(None, None, [])
+    assert not stays(before, [choice(asked="hazard", readings=DETECTOR, used=2)], []) and not stays([choice()], [choice(asked="hazard", used=2)], [])
 
 
 def test_t6_every_question_answered_otherwise_is_named():
@@ -332,7 +322,7 @@ def test_t8_two_decisions_in_the_same_words_stay_two():
     one = choice(id="D1", question="Is the deviation accepted?", asked="hazard", readings=[{"says": "a trip", "asks": "more"}, {"says": "a fence only", "asks": "less"}])
     two = {**one, "id": "D2"}
     turned = [one, {**two, "used": 2}]
-    assert C.R.first_stays([one, two], turned, []) and list(C.R.changes([one, two], turned, {})) == ["d2"]
+    assert list(C.R.changes([one, two], turned, {})) == ["d2"]
     other = {**two, "readings": [{"says": "no", "asks": "same"}]}
     assert C.R.changes([one, other], [one, other], {}) == {}
 

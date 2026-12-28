@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Letter, Letters } from "../../api/letters";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), load: vi.fn(), choose: vi.fn(), reply: vi.fn(), asks: vi.fn(), draft: vi.fn(), write: vi.fn(), stopDraft: vi.fn(), edit: vi.fn(), approve: vi.fn(), writeAll: vi.fn(), stage: vi.fn(), history: vi.fn() }));
 vi.mock("../../api/letters", async (original) => ({ ...(await original<object>()), lettersApi: api }));
 import { LettersList } from "./LettersList";
 import { calmTitle, initials, tasks, trend, unsentReplies, weeks, type Week } from "./letterWords";
@@ -452,4 +452,30 @@ it("a date in the letter that could not be read is shown, and the list asks to c
   expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
   choose(15);
   expect(screen.getByText(/Reply date: 05\/01\/2032\. Read it on the letter/)).toBeTruthy();
+});
+
+it("a person marks where a letter stands: reply needed, and the next step with one press", async () => {
+  const stood = { ...DATA, rows: [letter(15, { step: 1, step_name: "Received", reply_needed: null })] };
+  api.list.mockImplementation(() => ok(stood));
+  api.draft.mockImplementation(() => ok(null));
+  api.stage.mockImplementation(() => ok(stood));
+  render(<LettersList asked={letter(15).letter} />);
+  expect(await screen.findByText("Step 1 of 7: Received")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Reply needed" }));
+  expect(api.stage).toHaveBeenCalledWith(letter(15).letter, { reply_needed: true });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mark: with document control" }).hasAttribute("disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Mark: with document control" }));
+  expect(api.stage).toHaveBeenCalledWith(letter(15).letter, { step: 2 });
+});
+
+it("the signed reply is loaded and linked from the letter itself", async () => {
+  const stood = { ...DATA, rows: [letter(15, { step: 5, step_name: "Under signature", reply_needed: true })] };
+  api.list.mockImplementation(() => ok(stood));
+  api.draft.mockImplementation(() => ok(null));
+  api.load.mockImplementation(() => ok({ filename: "a.pdf", state: "loaded", words: "loaded", letter: "XYZ-AB-PKG9-L-14-31" }));
+  api.reply.mockImplementation(() => ok(stood));
+  render(<LettersList asked={letter(15).letter} />);
+  fireEvent.change(await screen.findByLabelText("Load the signed reply"), { target: { files: [new File(["x"], "a.pdf")] } });
+  await waitFor(() => expect(api.reply).toHaveBeenCalledWith(letter(15).letter, "XYZ-AB-PKG9-L-14-31", true));
+  expect(await screen.findByText("Loaded and linked as the reply: XYZ-AB-PKG9-L-14-31")).toBeTruthy();
 });

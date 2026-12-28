@@ -1,57 +1,62 @@
-/* The page before sign-in (LoginView.tsx), in the colours of the kit's band. Nothing stands beside this page, so the window is its measure. */
-main.sign-in { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh; background: var(--color-ink-900); }
-.sign-in__band { padding: 28px 24px 30px; background: radial-gradient(120% 110% at 92% -10%, #274673 0%, transparent 58%), radial-gradient(90% 80% at 0% 110%, #12474f 0%, transparent 60%), var(--kit-band-bg); color: var(--kit-band-fg); }
-main.sign-in .sign-in__band h1 { margin: 0; font-size: var(--size-page); line-height: 1.12; font-weight: var(--weight-head); letter-spacing: -0.024em; text-wrap: balance; color: var(--kit-band-fg); }
-main.sign-in .sign-in__band p { margin: 10px 0 0; max-width: 46ch; font-size: var(--size-lead); line-height: 1.5; color: var(--kit-band-soft); }
-main.sign-in .sign-in__band p.sign-in__line { margin-top: 6px; font-size: var(--size-head); line-height: 1.3; font-weight: var(--weight-strong); color: var(--kit-band-accent, #5fd4c8); }
-.sign-in__picture { display: none; }
-.sign-in__side { display: grid; align-items: start; justify-items: center; padding: 32px 24px 40px; }
-.sign-in__form { width: 100%; max-width: 400px; }
-main.sign-in .sign-in__form h2 { margin: 0; font-size: var(--size-figure); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; color: var(--color-slateish-100); }
-main.sign-in .sign-in__form :is(input.kit-input, button.kit-btn--primary) { width: 100%; min-height: 48px; }
-.sign-in__after { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--color-ink-600); font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
+/* The page before sign-in (LoginView.tsx). Nothing stands beside this page, so the window is its measure.
+   THE FILM IS THE PAGE (owner, 28 Dec 2026): it lies over the whole window, the words stand on its shaded side, the form on a frosted card.
+   Without a picture on this computer the same page stands on the band's dark colours. */
+main.sign-in {
+  position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 28px;
+  min-height: 100vh; min-height: 100dvh; padding: 32px 20px 64px; color: var(--kit-band-fg);
+  background: radial-gradient(90% 90% at 88% 0%, #274673 0%, transparent 60%), radial-gradient(90% 80% at 0% 110%, #12474f 0%, transparent 60%), var(--kit-band-bg);
+}
+
+/* the picture, the film over it and the shade over both keep to the window: a page that grows does not stretch them */
+.sign-in__photo, main.sign-in::before { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.6s ease; }
+.sign-in__photo { z-index: -2; object-fit: cover; object-position: 50% 60%; }
+main.sign-in::before { content: ""; z-index: -1; background: linear-gradient(180deg, rgb(8 16 30 / 0.84) 0, rgb(8 16 30 / 0.78) 320px, rgb(8 16 30 / 0.3) 100%); }
+main.sign-in[data-photo] .sign-in__photo, main.sign-in[data-photo]::before { opacity: 1; }
+main.sign-in button.kit-film__stop { inset: auto 14px 10px auto; }
+
+/* THE PROJECT'S NAME IS THE HERO, the app's name stands calm above it. The block of the name takes its width (--block) from the words' column */
+.sign-in__words { min-width: 0; container-type: inline-size; }
+.sign-in__app { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+main.sign-in .sign-in__app h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: var(--weight-head); letter-spacing: -0.02em; color: var(--kit-band-fg); }
+main.sign-in .sign-in__line { margin: 0; white-space: nowrap; font-size: 17px; line-height: 1.3; font-weight: var(--weight-strong); color: var(--kit-band-accent); }
+main.sign-in .sign-in__project { margin: 18px 0 0; --block: min(100cqi - 12px, 300px); }
+.project-name-line { display: block; font-size: calc(var(--block) / var(--ems)); line-height: 1; --name-room: 300vw; /* the block sets the size, not the room */ }
+.project-name-line + .project-name-line { margin-top: 0.08em; }
+.project-name-line .project-name { line-height: 1; vertical-align: top; }
+main.sign-in .sign-in__what { margin: 16px 0 0; max-width: 42ch; font-size: var(--size-text); line-height: 1.5; color: #e3eaf4; }
+:root[data-look] main.sign-in .sign-in__what { text-wrap: balance; }
+
+/* the card: frosted, almost closed, so that its words read the same whatever the film shows behind it */
+.sign-in__side { display: grid; justify-items: center; min-width: 0; }
+.sign-in__card {
+  --glass: rgb(255 255 255 / 0.9); --glass-edge: rgb(255 255 255 / 0.75); --field: #fff;
+  box-sizing: border-box; width: 100%; max-width: 440px; padding: 28px 24px 22px; border: 1px solid var(--glass-edge); border-radius: 20px;
+  background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: 0 2px 6px rgb(4 10 22 / 0.24), 0 28px 70px -12px rgb(4 10 22 / 0.6); color: var(--color-slateish-200);
+}
+:root[data-theme="dark"] .sign-in__card { --glass: rgb(14 24 41 / 0.88); --glass-edge: rgb(255 255 255 / 0.2); --field: #131f33; }
+main.sign-in .sign-in__card h2 { margin: 0; font-size: var(--size-figure); line-height: 1.2; font-weight: var(--weight-head); letter-spacing: -0.02em; color: var(--color-slateish-100); }
+main.sign-in .sign-in__card :is(input.kit-input, button.kit-btn--primary) { width: 100%; min-height: 50px; border-radius: 10px; }
+main.sign-in .sign-in__card input.kit-input { background: var(--field); }
+/* a browser that fills in a kept password paints the field pale blue: it keeps the page's own colour */
+main.sign-in .sign-in__card input.kit-input:is(:-webkit-autofill, :autofill) { box-shadow: inset 0 0 0 60px var(--field); -webkit-text-fill-color: var(--color-slateish-100); caret-color: var(--color-slateish-100); }
+.sign-in__after { margin-top: 18px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--color-slateish-400) 30%, transparent); font-size: var(--size-list); line-height: 1.5; color: var(--color-slateish-300); }
+/* one quiet line with an arrow at its end; everything else about staying signed in opens under it */
+main.sign-in .sign-in__after .kit-fold__title { display: flex; align-items: center; justify-content: space-between; min-height: 28px; list-style: none; font-size: var(--size-list); font-weight: 500; color: var(--color-slateish-300); }
+.sign-in__after .kit-fold__title::-webkit-details-marker { display: none; }
+.sign-in__after .kit-fold__title::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.sign-in__after details[open] > .kit-fold__title::after { margin-top: 4px; transform: rotate(-135deg); }
 
 @media (min-width: 900px) {
-  main.sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr); grid-template-rows: 1fr; }
-  .sign-in__band { display: flex; flex-direction: column; justify-content: center; gap: clamp(28px, 6vh, 64px); padding: 48px clamp(40px, 6vw, 104px); }
-  main.sign-in .sign-in__band h1 { font-size: clamp(52px, 6vw, 84px); }
-  main.sign-in .sign-in__band p.sign-in__line { font-size: clamp(20px, 2vw, 26px); }
-  .sign-in__side { align-items: center; padding: 48px 40px; }
+  main.sign-in { grid-template-columns: minmax(0, 1fr) minmax(400px, 440px); align-content: center; align-items: center; gap: clamp(32px, 6vw, 120px); padding: 40px clamp(40px, 7vw, 150px); }
+  main.sign-in::before { background: linear-gradient(90deg, rgb(8 16 30 / 0.88) 0, rgb(8 16 30 / 0.78) 48%, rgb(8 16 30 / 0.12) 82%, rgb(8 16 30 / 0.12) 100%); }
+  main.sign-in .sign-in__app h1 { font-size: clamp(30px, 2.6vw, 48px); }
+  main.sign-in .sign-in__line { font-size: clamp(18px, 1.35vw, 25px); }
+  main.sign-in .sign-in__project { margin-top: clamp(20px, 4vh, 40px); --block: max(72cqi, min(100cqi - 12px, 420px)); }
+  main.sign-in .sign-in__what { margin-top: clamp(20px, 3.4vh, 34px); font-size: clamp(18px, 1.15vw, 22px); line-height: 1.55; }
+  .sign-in__side { justify-items: stretch; }
+  .sign-in__card { padding: 36px 36px 26px; border-radius: 24px; }
+  main.sign-in button.kit-film__stop { inset: auto auto 16px clamp(40px, 7vw, 150px); }
 }
-@media (min-width: 900px) and (min-height: 620px) { .sign-in__picture { display: block; width: 100%; max-width: 540px; } }
-
-.sign-in__sheet { fill: #1a2941; stroke: #2f4262; }
-.sign-in__sheet--top { fill: #22344f; stroke: #405779; }
-.sign-in__line { fill: #5b7196; }
-.sign-in__line--answer { fill: #8ea3c4; }
-.sign-in__found { fill: rgb(95 211 201 / 0.2); stroke: var(--kit-band-accent); stroke-width: 2; }
-.sign-in__found path { fill: none; stroke-dasharray: 5 6; }
-.sign-in__found circle { fill: var(--kit-band-accent); }
-.sign-in__answer rect { fill: #1d2f4b; stroke: #4a6289; }
-.sign-in__answer circle { fill: var(--kit-band-accent); }
-.sign-in__answer path { fill: none; stroke: #0f1b2d; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.sign-in__source { fill: rgb(95 211 201 / 0.28); }
-
-/* a still picture of the project behind the words: it lies under everything and takes no room, so nothing moves when it arrives. The dark
-   veil keeps the words readable whatever the picture shows. */
-.sign-in__band { position: relative; isolation: isolate; overflow: hidden; }
-.sign-in__photo { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; opacity: 0; transition: opacity 0.5s ease; }
-.sign-in__band::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 0.5s ease; background: linear-gradient(180deg, rgb(11 20 36 / 0.84) 0, rgb(11 20 36 / 0.76) max(350px, 45%), rgb(11 20 36 / 0.08) max(560px, 64%), rgb(11 20 36 / 0.08) calc(100% - 200px), rgb(11 20 36 / 0.8) calc(100% - 70px)); }
-.sign-in__band[data-photo] .sign-in__photo, .sign-in__band[data-photo]::before { opacity: 1; }
-.sign-in__band[data-photo] .sign-in__picture { visibility: hidden; }
-@media (max-width: 899.98px), (max-height: 619.98px) { .sign-in__band::before { background: rgb(11 20 36 / 0.78); } }
-@media (max-width: 899.98px) { .sign-in__photo { object-position: 50% 80%; } .sign-in__band button.kit-film__stop { top: 12px; bottom: auto; } } /* the name stands at the foot */
-@media (prefers-reduced-motion: reduce) { .sign-in__photo, .sign-in__band::before { transition: none; } }
-
-/* the project's name: the caption of the picture, at the band's foot. In a narrow window its place is always kept free, so nothing moves
-   when it is known. Its letters get smaller with their number (--letters, a letter is about 0.56 of its height wide): it is never cut. */
-main.sign-in .sign-in__band p.sign-in__project { position: absolute; left: 24px; bottom: 22px; max-width: none; margin: 0; white-space: nowrap; font-size: min(var(--size-figure), calc((100vw - 48px) / (var(--letters) * 0.56))); line-height: 1.25; font-weight: var(--weight-head); letter-spacing: -0.02em; color: var(--kit-band-fg); }
-@media (max-width: 899.98px) { .sign-in__band { padding-bottom: 72px; } }
-@media (min-width: 900px) {
-  main.sign-in .sign-in__band p.sign-in__project { left: clamp(40px, 6vw, 104px); bottom: clamp(12px, 5vh, 48px); font-size: min(clamp(26px, 3vw, 44px), calc(42vw / (var(--letters) * 0.56))); }
-}
-/* no room for the drawing, the words and the name: the words go up, so that they stand on the sky and not on the platform */
-@media (min-width: 900px) and (max-height: 799.98px) {
-  .sign-in__band[data-named] { justify-content: flex-start; padding-top: clamp(32px, 10vh, 80px); }
-  .sign-in__band[data-named] .sign-in__picture { display: none; }
-}
+@media (prefers-reduced-motion: reduce) { .sign-in__photo, main.sign-in::before { transition: none; } }
+@media (prefers-reduced-transparency: reduce) { .sign-in__card { --glass: #fff; } :root[data-theme="dark"] .sign-in__card { --glass: #0e1829; } }

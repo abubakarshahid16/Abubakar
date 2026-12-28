@@ -38,10 +38,26 @@ Never on in a folder with the app's papers or database (the switch refuses it), 
 The filter drops every step that names a paper, a database, a data folder or a place outside the folder, and
 never passes on the content of a file, an edit, a search or a connector. What is learned stays on that computer.
 
+**Where our work really happens, ECC's recorder can never start** (seen 28 Dec 2026: 4 steps, 0 lessons): the project's threads
+run in the cloud without the programs of a settings file. So the same idea, watch, count, give the lesson back, is built from what
+does run there, git and GitHub, in `scripts/lessons.py`: it reads our red test runs by itself, the push check runs the tests that
+sent three branches back before, says when a file is changed again and again, and keeps one list of all other mistakes that every
+session writes to and reads.
+
 ECC's installer is not run on our own folder: its `hooks-runtime` module writes its own `.claude/settings.json`
 there and switches on all 30 programs. Left out of those: `gateguard` (refuses the first edit of every file and asks
 questions, which costs allowance), format and type check after every answer (up to 5 minutes), saving of whole
 session summaries (holds the text of our messages), reminders, notifications and what we have no use for.
+
+## Three steps of ECC's way of building, in our own short form (owner, 28 Dec 2026)
+
+| ECC | Ours | When |
+|---|---|---|
+| `plan-prd`: questions before a plan | skill `careful-build`, part 1 | big feature |
+| `santa-method`: two fresh reviewers, both must agree, three rounds at most | skill `careful-build`, part 2 | risky change |
+| `hookify`: a repeated mistake becomes a block | `scripts/repeat_blocks.py`, run by the push check | each push of tests or answer files |
+
+Left out: `gateguard` for every file (cost), `skill-comply` and `ui-demo` (later, if needed).
 
 ## Taking more
 

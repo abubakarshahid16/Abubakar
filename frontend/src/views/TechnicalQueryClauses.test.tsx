@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LetterClause } from "../api/technicalQueries";
-import { CLAUSES_LIMIT, CLAUSES_UNKNOWN, DecidingClauses, LATER, MISSING } from "./TechnicalQueryClauses";
+import { CLAUSES_LIMIT, CLAUSES_TITLE, CLAUSES_UNKNOWN, DecidingClauses, LATER, MISSING } from "./TechnicalQueryClauses";
 
 const letterClauses = vi.hoisted(() => vi.fn());
 vi.mock("../api/technicalQueries", () => ({ letterClauses }));
@@ -51,7 +51,8 @@ describe("the clauses a reply decides by", () => {
   it("is never silently absent: a reply that ties no sentence to a clause says so", async () => {
     found([]);
     render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={null} />);
-    expect((await screen.findByTestId("clauses-unknown")).textContent).toBe(CLAUSES_UNKNOWN);
+    expect((await screen.findByTestId("clauses-unknown")).textContent).toBe(CLAUSES_TITLE + CLAUSES_UNKNOWN);
+    expect(screen.getByRole("heading", { name: CLAUSES_TITLE })).toBeTruthy(); // a line without a heading was read over (28 Dec 2026)
   });
 
   it("says so where a clause has no text, where loading failed, and shows nothing of another version", async () => {

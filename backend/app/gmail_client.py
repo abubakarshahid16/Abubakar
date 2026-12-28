@@ -105,7 +105,25 @@ class GmailApiClient:
         payload = self._request(
             "GET", f"/messages/{message_id}", params={"format": "full"}
         )
+        self._fetch_large_text(message_id, payload.get("payload") or {})
         return normalize_message(payload)
+
+    def _fetch_large_text(self, message_id: str, part: dict[str, Any]) -> None:
+        """A very large text is not in the message: Gmail names it by an id, as it does a file, and it is fetched and put in its place (E13,
+        28 Dec 2026: the question came in empty). A text Gmail does not have is said in the mail; any other failure is the message's own,
+        which is tried again."""
+        for child in part.get("parts") or []:
+            self._fetch_large_text(message_id, child)
+        body = part.get("body") or {}
+        if str(part.get("mimeType", "")).lower() not in {"text/plain", "text/html"} or part.get("filename") or body.get("data") or not body.get("attachmentId"):
+            return
+        try:
+            text = _in_its_letters(self.attachment(message_id, body["attachmentId"]), _headers(part).get("content-type", ""))
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (400, 404, 410):
+                raise
+            text = ""
+        part["body"] = {**body, "data": base64.urlsafe_b64encode((text if text.strip() else TEXT_NOT_READ).encode()).decode()}
 
     def profile(self) -> dict[str, Any]:
         return self._request("GET", "/profile")
@@ -238,6 +256,22 @@ def _decode(data: str | None) -> str:
     )
 
 
+OTHER_NOT_READ = "[The formatted version of this e-mail is very large and could not be read. Open the e-mail itself.]"
+TEXT_NOT_READ = "[The text of this e-mail is very large and could not be read. Open the e-mail itself.]"
+
+
+def _in_its_letters(data: bytes, content_type: str) -> str:
+    """A text fetched as a file, in the letters its own header names where it is not UTF-8."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        named = re.search(r"charset\s*=\s*[\"']?([\w.:-]+)", content_type, re.IGNORECASE)
+        try:
+            return data.decode(named[1] if named else "utf-8", errors="replace")
+        except LookupError:  # a name nobody knows
+            return data.decode("utf-8", errors="replace")
+
+
 #: A plain version that holds less than this share of the words of the other version is not the same text ("please view this in HTML").
 SAME_TEXT = 0.6
 
@@ -296,6 +330,12 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
+    if plain.strip() and TEXT_NOT_READ in rich:  # the version that came is read, and it is said that the other did not come
+        rest = rich.replace(TEXT_NOT_READ, "").strip()
+        if plain.strip() != TEXT_NOT_READ:
+            return (_with_the_rest(plain, rest) if rest else plain).rstrip() + "\n\n" + OTHER_NOT_READ
+        if not rest:
+            return plain
     if plain.strip():
         from .technical_query_company_words import mail
 
