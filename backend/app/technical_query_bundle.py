@@ -336,6 +336,15 @@ def _write_again(row) -> bool:
     return True
 
 
+def prepare_again(query_id: str) -> bool:
+    """`_write_again` for a query no person has worked on; False when one has: its question and reply stay as they are."""
+    with connect() as conn:
+        if conn.execute(_UNTOUCHED, (query_id,)).fetchone() is None:
+            return False
+        row = conn.execute("SELECT id AS query_id, owner_user_id FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    return _write_again(row)
+
+
 #: The random id a signing or printing service stamps on each copy (8-4-4-4-12 hexadecimal): two copies of one form differ in it.
 _COPY_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.IGNORECASE)
 

@@ -409,7 +409,7 @@ def _split(row: dict, files: list[File], free: bool, alone: bool, unread: list[s
         moved += group
         numbers.append(group[0].number)
     # it may be a form nobody has read; a list in a sheet is none, whatever number its name carries (live copy, 23 Dec 2026)
-    formlike = [n for n in unread if str(n).lower().endswith((".doc", ".pdf", ".docx")) or (_named(n) and not str(n).lower().endswith(_SHEETS))]
+    formlike = [n for n in unread if str(n).lower().endswith((".doc", ".pdf", ".docx", ".zip")) or (_named(n) and not str(n).lower().endswith(_SHEETS))]
     closes = alone and not todo.own and not kept and not formlike
     said = f"forms={len(todo.forms) + bool(todo.own)};opened={opened}" + (f";kept here, a person works on their query: {', '.join(kept)}" if kept else "")
     said += f";kept open, not read: {', '.join(formlike)}" if formlike else ""

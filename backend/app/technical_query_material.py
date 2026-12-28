@@ -407,7 +407,7 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
                 "are not given: the benchmark holds them out (the tested query's own answer or a held-out number)",
             ),
             (blocked, "are not given: they are blocked"),
-            (not_read, "have not been read yet and are not given"),
+            (not_read, "have not been read and are not given"),
             (cut_out, "are not given: the size limit was reached"),
             (maybe_reply, "are not given: COMPANY has answered this query before, and they may hold that answer"),
         )

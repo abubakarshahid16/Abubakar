@@ -287,7 +287,7 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
         and "att-marked" not in text
     )
     assert (
-        "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
+        "(2 attachment(s) of this query have not been read and are not given.)"  # the fixture's e-mail brings one too
         in text
     )
 
