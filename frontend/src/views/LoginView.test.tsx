@@ -168,7 +168,7 @@ describe("RoleBadge", () => {
 
 it("a picture of the project comes in behind the words only when it is loaded, and has no words of its own", () => {
   const { container } = render(<LoginView onLogin={vi.fn()} connected />);
-  const photo = container.querySelector("img.sign-in__photo")!, band = photo.parentElement!;
+  const photo = container.querySelector("img.sign-in__photo")!, band = container.querySelector("main.sign-in")!;
   expect(photo).toHaveAttribute("src", "/api/project-view/sign-in-picture");
   expect(photo).toHaveAttribute("alt", "");
   expect(band).not.toHaveAttribute("data-photo");
@@ -182,11 +182,19 @@ it("says the project's name where this computer holds one, and nothing in its pl
   const serve = (name: string | null) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name }), { status: 200, headers: { "Content-Type": "application/json" } })));
   serve("Zorvo Field");
   const one = render(<LoginView onLogin={vi.fn()} connected />);
-  expect(await screen.findByText("Zorvo Field")).toBeVisible();
+  await waitFor(() => expect(one.container.querySelector(".sign-in__project")).toHaveTextContent("Zorvo Field"));
   one.unmount();
   serve(null);
   const none = render(<LoginView onLogin={vi.fn()} connected />);
   await waitFor(() => expect(fetch).toHaveBeenCalled());
   expect(none.container.querySelector(".sign-in__project")).toBeNull();
   vi.unstubAllGlobals();
+});
+
+it("how long a sign-in lasts is one closed line, with the shared computer and the role under it", () => {
+  const { container } = render(<LoginView onLogin={vi.fn()} connected />);
+  const fold = container.querySelector<HTMLDetailsElement>(".sign-in__after details")!;
+  expect(fold.open).toBe(false);
+  expect(fold.querySelector("summary")).toHaveTextContent("You stay signed in for 8 hours");
+  expect(fold).toHaveTextContent("On a shared computer, sign out when you finish. Your role decides which documents you can see.");
 });

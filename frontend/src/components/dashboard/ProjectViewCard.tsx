@@ -25,10 +25,13 @@ export function useProjectCard() {
   return { open, name, picture, /** Not answered yet, and it stood here the last time: its room is kept. */ room };
 }
 
+/** A longer name would get too small in one line: it stays the plain heading, which may take two. */
+const LETTERED = 24;
+
 export function ProjectViewCard({ card, onOpen }: { card: ReturnType<typeof useProjectCard>; onOpen: (to: Target) => void }) {
   if (!card.open) return card.room ? <SceneRoom /> : null;
   return (
-    <Scene testId="project-3d" title={card.name ?? "The project in 3D"} picture={card.picture} film={PROJECT_FILM}
+    <Scene testId="project-3d" title={card.name ?? "The project in 3D"} lettering={card.name !== null && card.name.length <= LETTERED} picture={card.picture} film={PROJECT_FILM}
       action={<Button variant="primary" onClick={() => onOpen({ view: "dashboard", id: VIEW_3D })}>Open the 3D view</Button>} />
   );
 }

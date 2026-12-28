@@ -1,0 +1,8 @@
+/* The project's name (ProjectName.tsx). The face is one cut of Archivo (SIL Open Font License, public/fonts/Archivo-LICENSE.txt), served by the app itself. */
+@font-face { font-family: "Sanad Steel"; src: url("/fonts/Archivo-Expanded-740.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
+.project-name { position: relative; display: inline-block; margin-left: -0.07em; /* the first letter's own edge stands on the line */ font-family: "Sanad Steel", "Inter App", sans-serif; font-size: min(1em, calc(var(--name-room, 100vw) / var(--name-width))); line-height: 1.2; font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; color: #fff; }
+.project-name canvas { position: absolute; max-width: none; pointer-events: none; opacity: 0; }
+.project-name[data-drawn] canvas { opacity: 1; transition: opacity 0.5s ease; }
+.project-name[data-drawn] .project-name__text { color: transparent; transition: color 0s 0.5s; }
+@media (prefers-reduced-motion: reduce) { .project-name[data-drawn] canvas, .project-name[data-drawn] .project-name__text { transition: none; } }
+@media print, (forced-colors: active) { .project-name canvas { display: none; } .project-name[data-drawn] .project-name__text { color: inherit; } }
