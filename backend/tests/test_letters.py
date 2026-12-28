@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from openpyxl import Workbook
 from starlette.datastructures import UploadFile
 
-from app import access, db, letter_log, letters
+from app import access, db, letter_log, letter_reader, letters
 from app import technical_queries as tq
 from app.api import letters as api
 from tests.test_letter_reader import MINE, _in, _out
@@ -896,7 +896,7 @@ def test_a_reply_signed_and_sent_waits_for_nothing(status, waits):
 
 @pytest.mark.parametrize(("status", "said"), [("Draft", False), ("On hold", False), ("Not sent", False), ("In review", False), ("Cancelled", False), ("Under sign", False), ("Signed and sent", True), ("Sent", True), ("Closed", True), ("", None), (None, None), ("Done?", None),
     ("Sent, awaiting response", True), ("Open - awaiting reply", True), ("Issued for review", True), ("Closed - approved", True), ("Sent. No reply yet", True), ("Closed - not required", True), ("Closed, hold lifted", True), ("Open - reply not yet received", True),
-    ("Signed and sent by email, cancelled", False), ("Signed and sent by hand, not yet delivered", False), ("Will be sent", False), ("Ready to send", False), ("Issued for approval", True), ("Approved", False), ("Under review", False), ("Not yet issued", False), ("Hold", False)])
+    ("Signed and sent by email, cancelled", False), ("Signed and sent by hand, not yet delivered", False), ("Will be sent", False), ("Ready to send", False), ("Issued for approval", True), ("Approved", False), ("Under review", False), ("Not yet issued", False), ("Hold", False), ("Not been sent", False), ("Has not been sent", False), ("Not yet been sent", False), ("Not been issued yet", False), ("Never sent", False), ("Never issued", False)])
 def test_one_rule_for_what_a_status_says(status, said):
     assert letters.sent_by(status) is said
 
@@ -915,6 +915,11 @@ def test_a_reply_date_that_is_empty_words_or_readable_is_not_called_unread(said)
     _paper("d1", f"{MINE}00015.pdf", _in(by=said))
     letters.read_files()
     assert _row(A + "15")["unread_dates"] == []
+
+
+@pytest.mark.parametrize(("said", "date"), [("05/12/2031", True), ("5-Dec-31", True), ("6th of December 2", True), ("5 Dec 31", True), ("05/12", True), ("5 Dec", True), ("Page 1 of 1", False), ("Within 7 days", False), ("At the earliest, maybe", False), ("XYZ-AB-PKG9-LTR-0009-31", False), ("Clause 7.1.9 applies", False)])
+def test_what_counts_as_a_written_date(said, date):
+    assert bool(letter_reader.FIGURES.search(said)) is date
 
 
 def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():

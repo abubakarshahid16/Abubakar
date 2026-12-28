@@ -292,8 +292,12 @@ def numbers(text: str | None) -> tuple[str, ...]:
     return tuple(found)
 
 
-#: A date written in figures, "05/12/2031" or "5-Dec-31": `day` does not read it. A page number or a sum under an empty field is none.
-FIGURES = re.compile(r"(?<!\d)\d{1,4}\s?[./-]\s?(?:\d{1,2}|[A-Za-z]{3,9})\s?[./-]\s?\d{2,4}(?!\d)")
+#: A date that stands there, with figures or a month's name ("05/12/2031", "5-Dec-31", "6th of December 2", "5 Dec"): when `day` cannot read it, it
+#: is shown. A page number under an empty field, a letter number or "within 7 days" is none.
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])"
+FIGURES = re.compile(
+    rf"(?<!\d)\d{{1,4}}\s?[./-]\s?(?:\d{{1,2}}|{_MONTH})\s?[./-]\s?\d{{2,4}}(?!\d)|(?<!\d)\d{{1,2}}(?:st|nd|rd|th)?(?:\s+of)?[\s.,-]*{_MONTH}"
+    rf"|(?<![a-z]){_MONTH}[\s.,-]*\d|^\W*\d{{1,2}}[./]\d{{1,2}}\b", re.IGNORECASE)
 
 
 def day(text: str | None) -> date | None:
