@@ -20,34 +20,35 @@ from typing import NamedTuple
 from . import document_register_search as word_search
 from . import fts_index
 
-#: One line, one thing. A line is for words that stand for each other in any project; a part, a brand or a wider subject is no equal word.
+#: One line, one thing (second reader, 28 Dec 2026): the forms of a line stand for each other in every project. A part, a wider subject or a thing used
+#: beside it is no equal word: a hoist is no crane, "sound practice" is no noise, a pneumatic pressure test is no hydrotest.
 _EQUAL = (
     ("painting", "paint", "coating"),
-    ("hydrotest", "hydrotesting", "hydrostatic test", "pressure test"),
+    ("hydrotest", "hydrotesting", "hydrostatic test", "hydrostatic testing"),
     ("earthing", "grounding"),
-    ("lifting equipment", "lifting appliance", "crane", "hoist"),
-    ("noise", "acoustic", "sound"),
-    ("lighting", "illumination", "luminaire"),
-    ("firefighting", "fire protection"),
-    ("hvac", "air conditioning", "ventilation"),
-    ("ndt", "nde", "nondestructive"),
-    ("h2s", "hydrogen sulfide"),
-    ("psv", "relief valve", "safety valve"),
-    ("escape", "egress", "evacuation"),
-    ("bolting", "bolt", "fastener"),
+    ("lighting", "illumination"),
+    ("firefighting", "fire fighting"),
+    ("hvac", "heating ventilation and air conditioning", "heating ventilating and air conditioning"),
+    ("ndt", "nde", "nondestructive testing", "non destructive testing", "nondestructive examination", "non destructive examination"),
+    ("h2s", "hydrogen sulfide", "hydrogen sulphide"),
+    ("psv", "pressure safety valve", "relief valve"),
+    ("escape", "egress"),
+    ("bolting", "bolt"),
     ("lubrication", "lube"),
     ("sulphur", "sulfur"),
     ("aluminium", "aluminum"),
     ("colour", "color"),
     ("galvanising", "galvanizing"),
-    ("sewer", "sewage", "wastewater"),
+    ("sewer", "sewage", "sewerage"),
     ("scaffolding", "scaffold"),
-    ("generator", "genset"),
+    ("genset", "generator set", "generating set"),
     ("ups", "uninterruptible power supply"),
-    ("cctv", "video surveillance"),
+    ("cctv", "closed circuit television"),
     ("spares", "spare parts"),
 )
-_LETTERS = re.compile(r"[a-z]+(?: [a-z]+)*")
+_WORD = re.compile(r"[a-z0-9]+")
+#: A word as short as this is looked for as a whole word only: "ups" is not in "upstream".
+_SHORT = 4
 #: A standard is found by its text alone from so many passages, and from such a share of them: one mention is no subject.
 #: Fewer are enough when its own title has one of the words (a coating standard that speaks of steel).
 _PASSAGES, _SHARE, _SHARE_NAMED = 3, 0.08, 0.03
@@ -65,21 +66,44 @@ class Answer(NamedTuple):
     also: tuple[tuple[str, str], ...]  #: (word as typed, the equal word looked for too)
 
 
-def _equal(q: str) -> list[tuple[str, tuple[str, ...]]]:
-    """(the words as typed, their equal words) of the lines of `_EQUAL` that this search touches."""
-    text = f" {' '.join(re.findall(r'[a-z0-9]+', q.casefold()))} "
-    out = []
-    for line in _EQUAL:
-        typed = next((w for w in sorted(line, key=len, reverse=True) for form in (w, w + "s") if f" {form} " in text), None)
-        if typed:
-            out.append((typed, tuple(w for w in line if w != typed and typed not in w and w not in typed)))
-    return [(typed, others) for typed, others in out if others]
+class Unit(NamedTuple):
+    typed: str  #: the word or the known term, as typed
+    others: tuple[str, ...] = ()  #: its equal forms
 
 
-def _in_text(conn, words: list[str], equal: dict[str, tuple[str, ...]], ids: frozenset[str]) -> dict[str, float]:
-    """{document id: the share of its passages that have every word}, of the caller's papers only."""
-    each = [" OR ".join(f'"{form}"*' for form in (w, *equal.get(w, ()))) for w in words]
-    asked = "{text section} : (" + " AND ".join(f"({one})" for one in each) + ")"
+def _units(q: str) -> list[Unit]:
+    """The typed words, a term of `_EQUAL` as one ("relief valves", "non-destructive testing"), less the filler words."""
+    words, out, at = _WORD.findall(q.casefold()), [], 0
+    forms = sorted(((form.split(), line) for line in _EQUAL for form in line), key=lambda f: -len(f[0]))
+    while at < len(words):
+        for form, line in forms:
+            here = words[at : at + len(form)]
+            if here == form or here == [*form[:-1], form[-1] + "s"]:
+                own = " ".join(form)
+                out.append(Unit(own, tuple(o for o in line if o != own)))
+                at += len(form)
+                break
+        else:
+            if words[at] not in word_search._FILLER:
+                out.append(Unit(word_search._word(words[at]).same))
+            at += 1
+    return list(dict.fromkeys(out))
+
+
+def _printed(form: str) -> str:
+    """The form as the text index is asked for it: short words whole, longer ones with any ending, a term with a space or a hyphen."""
+    end = "" if len(form) <= _SHORT and " " not in form else "*"
+    return " OR ".join(f'"{one}"{end}' for one in dict.fromkeys((form, form.replace(" ", "-", 1))))
+
+
+def _in_name(form: str, row: dict) -> bool:
+    least = word_search._WHOLE if len(form) <= _SHORT or " " in form else word_search._START
+    return any(word_search._level(word_search._word(form), str(row.get(c) or "")) >= least for c in ("title", "name", "number"))
+
+
+def _in_text(conn, units: list[tuple[str, ...]], ids: frozenset[str]) -> dict[str, float]:
+    """{document id: the share of its passages that have every unit, in any of its forms}, of the caller's papers only."""
+    asked = "{text section} : (" + " AND ".join("(" + " OR ".join(_printed(form) for form in forms) + ")" for forms in units) + ")"
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'chunks_fts'").fetchone():
         return {}  # no paper was ever read here
     hits: dict[str, int] = {}
@@ -93,46 +117,64 @@ def _in_text(conn, words: list[str], equal: dict[str, tuple[str, ...]], ids: fro
     return {d: n / (held[d] + _LEVEL) for d, n in hits.items() if held.get(d) and n >= _PASSAGES}
 
 
-def _own_words(rows: list[dict], words: list[str], equal: dict[str, tuple[str, ...]]) -> dict[str, float]:
-    """{document id: how telling the asked words in its own title or number are}: "crane" stands in few titles, "equipment" in many."""
-    forms = [[word_search._word(form) for form in (w, *equal.get(w, ()))] for w in words]
-    has = {
-        r["document_id"]: [any(word_search._level(f, str(r.get(c) or "")) >= word_search._START for f in one for c in ("title", "name")) for one in forms]
-        for r in rows
-    }
-    telling = [math.log((len(rows) + 1) / (1 + sum(h[i] for h in has.values()))) / math.log(len(rows) + 2) for i in range(len(words))]
+def _own_words(rows: list[dict], units: list[Unit]) -> dict[str, float]:
+    """{document id: how telling the asked words in its own title or number are}: "painting" stands in few titles, "equipment" in many."""
+    has = {r["document_id"]: [any(_in_name(form, r) for form in (u.typed, *u.others)) for u in units] for r in rows}
+    telling = [math.log((len(rows) + 1) / (1 + sum(h[i] for h in has.values()))) / math.log(len(rows) + 2) for i in range(len(units))]
     return {d: sum(t for t, there in zip(telling, h, strict=True) if there) for d, h in has.items() if any(h)}
+
+
+def _named_once(pairs: list[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+    """The equal words to show: another spelling of the typed word, or of one named already, is not said."""
+    out: list[tuple[str, str]] = []
+    for typed, other in pairs:
+        letters = other.replace(" ", "")
+        if not any(letters.startswith(said) or said.startswith(letters) for said in (typed.replace(" ", ""), *(o.replace(" ", "") for _t, o in out))):
+            out.append((typed, other))
+    return tuple(out)
 
 
 def search(conn, rows: list[dict], q: str, kind_words: dict[str, str], about: dict[str, str]) -> Answer:
     found = word_search.rank(conn, rows, q, kind_words, about)
-    typed = [w.same for w in word_search.words_of(q)]
-    if not typed or not all(_LETTERS.fullmatch(w) for w in typed) or any(str(q).strip().casefold() == str(r.get("number") or "").casefold() for r in rows):
+    units = _units(q)
+    known = {form for line in _EQUAL for form in line}
+    if not units or any(any(c.isdigit() for c in u.typed) and u.typed not in known for u in units):  # a number or a tag
         return Answer(found.scores, found.partial, found.read_as, ())
-    said = " ".join(re.findall(r"[a-z0-9]+", q.casefold()))
     by_name = word_search.rank(conn, rows, q, kind_words)
     named = {} if by_name.partial else dict(by_name.scores)
-    scores, partial, also = dict(found.scores), found.partial, []
-    equal = _equal(q)
-    for word, others in equal:
-        for other in others:
-            again = word_search.rank(conn, rows, re.sub(rf"\b{re.escape(word)}s?\b", other, said), kind_words)
-            if again.partial or again.read_as or not again.scores:
+    scores, partial, used = dict(found.scores), found.partial, []
+    rows_by = {r["document_id"]: r for r in rows}
+    for i, unit in enumerate(units):
+        for other in unit.others:
+            again = word_search.rank(conn, rows, " ".join(other if n == i else u.typed for n, u in enumerate(units)), kind_words)
+            # the word search also gives a paper whose name merely has the letters ("nde" in "ended")
+            better = {d: s for d, s in again.scores.items() if s > 0 and (len(other) > _SHORT or _in_name(other, rows_by[d]))}
+            if again.partial or again.read_as or not better:
                 continue
-            also.append((word, other))
+            used.append((unit.typed, other))
             if partial:
                 scores, partial = {}, False
-            for d, s in again.scores.items():
+            for d, s in better.items():
                 named[d] = max(named.get(d, 0), s * _OTHER_WORD)
                 scores[d] = max(scores.get(d, 0), s * _OTHER_WORD)
-    share = {} if found.read_as else _in_text(conn, typed, dict(equal), frozenset(r["document_id"] for r in rows))
-    own = _own_words(rows, typed, dict(equal)) if share else {}
+    ids = frozenset(r["document_id"] for r in rows)
+    share = {} if found.read_as else _in_text(conn, [(u.typed, *u.others) for u in units], ids)
+    own = _own_words(rows, units) if share else {}
     drawing = {r["document_id"] for r in rows if r.get("button") == "drawing"}
     speaks = {d: own.get(d, 0) + 4 * s * (0.3 if d in drawing else 1) for d, s in share.items() if s >= (_SHARE_NAMED if d in own else _SHARE)}
     by_text = sorted(speaks, key=lambda d: -speaks[d])[:_BY_TEXT]
     if by_text and partial:
         scores, partial = {}, False
+    short = [u for u in units if len(u.typed) <= _SHORT and u.others]
+    if short:  # "ups" stands at the start of "upstream" for the word search: such a paper is on another subject
+        for d in [d for d in scores if d not in speaks and not all(any(_in_name(f, rows_by[d]) for f in (u.typed, *u.others))
+                  or word_search._about_has(u.typed, word_search._about_words(about.get(d) or "")) for u in short)]:  # fmt: skip
+            del scores[d]
+    for i, unit in enumerate(units):
+        for other in unit.others:  # named on the page also when only the text has it
+            if by_text and (unit.typed, other) not in used and _in_text(conn, [(other,) if n == i else (u.typed, *u.others) for n, u in enumerate(units)], frozenset(by_text)):
+                used.append((unit.typed, other))
     order = {d: _NAMED + s if d in named else s / 20 + speaks.get(d, 0) for d, s in scores.items()}
     for d in by_text:
         order.setdefault(d, speaks[d])
-    return Answer(order, partial, found.read_as, tuple(also))
+    return Answer(order, partial, found.read_as, _named_once(used))

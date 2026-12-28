@@ -282,3 +282,29 @@ def test_the_text_of_a_paper_outside_the_callers_list_finds_nothing(standards):
 def test_a_number_is_searched_as_a_number_only(standards):
     _says("s1", *["Compare SAES-Z-903 for steel."] * 9)
     assert _find(standards, "SAES-Z-903")["ids"] == ["s3"]
+
+
+@pytest.mark.parametrize(
+    ("q", "found", "others", "also"),
+    [
+        # (words, (title, what its text says), other papers that must stay out, the word the page names)
+        ("ups", ("Power Supplies", "The uninterruptible power supply feeds the panel."), [("Isolation Valves", "The valve upstream is closed; an upset is avoided."), ("Upstream Works", "Upstream.")], ["uninterruptible power supply"]),
+        ("steam generator", ("Steam Generators", "The steam generator is fired."), [("Diesel Genset", "The genset uses no steam.")], []),
+        ("noise", ("Noise Control", "The noise is below the limit."), [("Acoustic Emission Testing", "Acoustic emission finds cracks."), ("Weld Quality", "Sound practice and soundness.")], []),
+        ("crane", ("Cranes", "The crane lifts."), [("Hoists", "The hoist lifts.")], []),
+        ("h2s", ("Hydrogen Sulfide Safety", "The hydrogen sulfide alarm rings."), [], ["hydrogen sulfide"]),
+        ("non-destructive testing", ("NDT of Welds", "NDT is done by a level II person."), [], ["ndt"]),
+        ("nde", ("Weld Checks", "Non-destructive testing is done."), [("Double Ended Switchgear", "Ended.")], ["non destructive testing"]),
+        ("fire fighting", ("Firefighting", "Firefighting water."), [("Fire Proofing of Steel", "Passive fire protection by concrete.")], []),
+        ("relief valves", ("Pressure Devices", "The PSV is set."), [], ["psv"]),
+        ("hydrostatic test", ("Shop Tests", "The hydrotest is done."), [("Pneumatic Tests", "The pneumatic pressure test is done with air.")], ["hydrotest"]),
+        ("nondestructive testing", ("NDE of Welds", "NDE is done."), [("Double Ended Switchgear", "Ended.")], ["nde"]),
+        ("painting", ("Tank Work", "The coating is applied."), [], ["coating"]),
+    ],
+)  # fmt: skip
+def test_equal_words_are_equal_and_no_wider_and_the_page_names_them(standards, q, found, others, also):
+    for n, (title, text) in enumerate([found, *others]):
+        _doc(f"p{n}", f"{title} SAES-Z-92{n}.pdf", "", role=STD)
+        _says(f"p{n}", *[text] * 8, *["Other words."] * 2)
+    answer = _find(standards, q)
+    assert (answer["ids"], [a["read"] for a in answer["also"]]) == (["p0"], also)
