@@ -124,33 +124,30 @@ export function LoginView({
   const disabled = submitting;
 
   return (
-    /* THE FIRST SCREEN A MANAGER SEES (owner, 25 Dec 2026: a small box in an empty grey page). The app's name and what it is for stand on
-       the Dashboard's dark band, the form beside them, or under them where the window is narrow. Nobody has signed in yet, so no
-       client name and no figure stands here; of the project only its name (owner, 27 Dec 2026), where this computer holds one. */
-    <main className="sign-in">
-      <div className="sign-in__band" data-photo={photo || undefined} data-named={project ? true : undefined}>
-        {/* a still picture of the project where this computer holds one (owner, 27 Dec 2026): no names or figures in it. It lies behind
-            the words and comes in when it is loaded, so nothing moves; without it the page stays as it is */}
-        <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
-        {photo ? <Film src={PROJECT_FILM} className="sign-in__photo" /> : null}
-        <div className="sign-in__words">
+    /* THE FIRST SCREEN A MANAGER SEES (owner, 28 Dec 2026: the film over the whole page, no white half, the project's name not alone at the
+       foot). The app's name with the project's name beside it, and the form on a frosted card. Nobody has signed in yet, so no client
+       name and no figure stands here; of the project only its name (owner, 27 Dec 2026), where this computer holds one. */
+    <main className="sign-in" data-photo={photo || undefined}>
+      {/* a still picture of the project where this computer holds one: no names or figures in it. It lies behind everything and comes in
+          when it is loaded, so nothing moves; without it the page stands on the band's dark colours */}
+      <img className="sign-in__photo" src={SIGN_IN_PICTURE} alt="" onLoad={() => setPhoto(true)} onError={() => setPhoto(false)} />
+      {photo ? <Film src={PROJECT_FILM} className="sign-in__photo" /> : null}
+      <div className="sign-in__words">
+        <div className="sign-in__names">
           <h1>{APP_NAME}</h1>
-          <p className="sign-in__line">{APP_LINE}</p>
-          <p>Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
+          {project ? <p className="sign-in__project" style={{ "--letters": Math.max(project.length, 10) } as CSSProperties}>{project}</p> : null}
         </div>
-        <Picture />
-        {project ? <p className="sign-in__project" style={{ "--letters": Math.max(project.length, 10) } as CSSProperties}>{project}</p> : null}
+        <p className="sign-in__line">{APP_LINE}</p>
+        <p className="sign-in__what">Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
       </div>
       <div className="sign-in__side">
-        <div className="sign-in__form">
-          <header className="mb-6 flex items-start justify-between gap-4">
-            <div>
+        <div className="sign-in__card">
+          <header className="mb-6">
+            <div className="flex items-center justify-between gap-4">
               <h2>{resetOpen ? "Set or reset password" : "Sign in"}</h2>
-              <p className="mt-1 text-sm leading-relaxed text-slateish-400">
-                {resetOpen ? "Enter the one-time code from your administrator. It expires after 24 hours." : "Your role decides which documents you can see."}
-              </p>
+              <ConnectionLine connected={connected} />
             </div>
-            <ConnectionLine connected={connected} />
+            {resetOpen ? <p className="mt-2 text-sm leading-relaxed text-slateish-400">Enter the one-time code from your administrator. It expires after 24 hours.</p> : null}
           </header>
 
       {endedOnStart && (
@@ -289,9 +286,9 @@ export function LoginView({
           </button>
           )}
           <div className="sign-in__after">
-            <p>You stay signed in for 8 hours or until you sign out. On a shared computer, sign out.</p>
-            <Fold title="More about sign-in">
-              <p>
+            <Fold title="You stay signed in for 8 hours">
+              <p>On a shared computer, sign out when you finish. Your role decides which documents you can see.</p>
+              <p className="mt-2">
                 Your sign-in is kept in a protected browser cookie that this page cannot read. It survives closing the browser, and
                 reloading the page does not sign you out. Over plain http on a network address the server keeps no cookie, and then a
                 reload does sign you out.
@@ -302,28 +299,6 @@ export function LoginView({
         </div>
       </div>
     </main>
-  );
-}
-
-/** What the app does, drawn: a line found on a page, and the answer that names it. Only a picture: no words, no figures. */
-function Picture() {
-  return (
-    <svg className="sign-in__picture" viewBox="0 0 520 300" aria-hidden="true" focusable="false">
-      <g className="sign-in__sheet"><rect x="62" y="20" width="184" height="236" rx="12" /></g>
-      <g className="sign-in__sheet"><rect x="42" y="34" width="184" height="236" rx="12" /></g>
-      <g className="sign-in__sheet sign-in__sheet--top"><rect x="22" y="48" width="184" height="236" rx="12" /></g>
-      <g className="sign-in__line">
-        <rect x="44" y="72" width="84" height="10" rx="5" /><rect x="44" y="102" width="140" height="6" rx="3" /><rect x="44" y="120" width="126" height="6" rx="3" />
-        <rect x="44" y="188" width="140" height="6" rx="3" /><rect x="44" y="206" width="112" height="6" rx="3" /><rect x="44" y="224" width="134" height="6" rx="3" /><rect x="44" y="242" width="76" height="6" rx="3" />
-      </g>
-      <g className="sign-in__found"><rect x="36" y="140" width="156" height="34" rx="7" /><path d="M192 157 C 250 157 238 128 292 128" /><circle cx="292" cy="128" r="5" /></g>
-      <g className="sign-in__answer">
-        <rect x="292" y="72" width="206" height="136" rx="14" />
-        <circle cx="322" cy="104" r="13" /><path d="M316 104.500 l4.500 4.500 l8 -9" />
-      </g>
-      <g className="sign-in__line sign-in__line--answer"><rect x="346" y="99" width="104" height="10" rx="5" /><rect x="312" y="134" width="164" height="6" rx="3" /><rect x="312" y="150" width="138" height="6" rx="3" /></g>
-      <rect className="sign-in__source" x="312" y="172" width="96" height="20" rx="10" />
-    </svg>
   );
 }
 
