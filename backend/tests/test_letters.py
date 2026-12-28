@@ -1097,3 +1097,12 @@ def test_a_letter_with_no_file_can_be_marked_and_its_history_read(monkeypatch):
     with pytest.raises(HTTPException) as none:
         api.put_stage(A + "99", api.StageIn(step=2), scope=ALL())
     assert none.value.status_code == 404
+
+
+def test_a_note_alone_does_not_reopen_a_letter_whose_reply_is_linked():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    before = _row(A + "15")["state"]
+    assert _stage_of(note="filed")["state"] == before == letters.ANSWERED

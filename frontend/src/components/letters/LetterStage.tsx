@@ -22,7 +22,7 @@ export function LetterStagePart({ letter: x, busy, onSay }: { letter: Letter; bu
       <Stack gap={3}>
         <span>{x.aside === "cancelled" ? "Cancelled" : x.aside === "duplicate" ? "Duplicate" : <>{x.step ? `Step ${x.step} of 7: ${x.step_name}` : "No step: finished or nothing asked"}{x.on_hold ? ", on hold" : ""}</>}{x.next_date ? `. Next by ${formatDay(x.next_date)}` : ""}</span>
         <Row>
-          <Button size="sm" variant={x.reply_needed === true ? "primary" : undefined} disabled={busy || x.reply_needed === true} onClick={() => say({ reply_needed: true })}>Reply needed</Button>
+          <Button size="sm" variant={x.reply_needed === true ? "primary" : undefined} disabled={busy || (x.reply_needed === true && (x.step ?? 0) >= 4)} onClick={() => say({ reply_needed: true })}>Reply needed</Button>
           <Button size="sm" variant={x.reply_needed === false ? "primary" : undefined} disabled={busy || x.reply_needed === false} onClick={() => say({ reply_needed: false })}>No reply needed</Button>
           {next && !x.aside ? <Button size="sm" disabled={busy} onClick={() => say({ step: x.step! + 1 })}>{next}</Button> : null}
         </Row>

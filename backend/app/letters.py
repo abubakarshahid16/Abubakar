@@ -778,7 +778,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
         logged = letter_stages.log_step(line.get("stage"))
         step, followed = None, False
         if where != OUT:
-            followed = bool(mine) or x in written  # the office follows this letter here: nothing is answered before the reply is issued
+            followed = bool(mine.get("step")) or mine.get("reply_needed") is not None or x in written  # the office follows this letter here: nothing is answered before the reply is issued
             step = letter_stages.step_of(mine, _app_step(written, signed, sent, mine, line, x), logged)
             if state != NOTHING_ASKED and (mine.get("step") or (followed and x in signed)):
                 if step == 7:
