@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
+    claude_host,
     letter_asks,
     letter_check_mail,
     letter_log,
@@ -19,12 +20,14 @@ from .. import (
     letter_reader,
     letter_reply,
     letter_reply_docx,
+    letter_stages,
     letters,
     schemas,
     technical_queries,
     technical_query_inbox,
 )
 from ..api_utils import _require_identity_to_write, reject_unknown_params
+from ..db import connect
 
 router = APIRouter()
 MAX_BYTES = 100_000_000
@@ -108,6 +111,13 @@ class LetterOut(BaseModel):
     sent_to: str | None = None
     came_back: str | None = None
     on_hold: bool = False
+    #: Where it stands in the office, 1 (received) to 7 (reply issued), for a contractor's letter. `aside`: hold, cancelled or duplicate, set here.
+    step: int | None = None
+    step_name: str | None = None
+    aside: str | None = None
+    reply_needed: bool | None = None
+    next_date: str | None = None
+    note: str | None = None
     #: Its reply is written and not sent, and these later letters of the contractor on the matter came after it.
     newer: list[LetterNameOut] = []
     #: The e-mails kept with it, the newest first.
@@ -285,6 +295,26 @@ class LinkIn(BaseModel):
     agreed: bool
 
 
+class StageIn(BaseModel):
+    """Only the fields sent are changed."""
+    model_config = {"extra": "forbid"}
+    step: int | None = Field(None, ge=1, le=7)
+    aside: str | None = Field(None, max_length=20)
+    reply_needed: bool | None = None
+    next_date: str | None = Field(None, max_length=10)
+    note: str | None = Field(None, max_length=letter_stages.NOTE_MAX)
+
+
+class HistoryLineOut(BaseModel):
+    what: str
+    at: str
+    by: str | None = None
+
+
+class HistoryOut(BaseModel):
+    lines: list[HistoryLineOut]
+
+
 def _administrator(scope: access.AccessScope) -> None:
     _on()
     _require_identity_to_write(scope)
@@ -452,6 +482,33 @@ def put_letter_reply(
             status_code=404, detail="this letter or reply is not known"
         ) from exc
     return _list(scope)
+
+
+@router.put("/api/letters/{letter}/stage", response_model=LettersOut, responses=schemas.ERRORS_422)
+def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """A person marks where a letter stands. "Reply needed: yes" starts the AI's reply when the letter's file is here and no text is."""
+    _administrator(scope)
+    change = body.model_dump(exclude_unset=True)
+    try:
+        letters.stage(letter, scope.user_id, change)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="this letter is not known") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if change.get("reply_needed") and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        row = _one(_rows(scope), letter)
+        if row["side"] == letters.IN and row["state"] == letters.OPEN and row["document_id"] and not row["unread"] and not letter_reply.states([row]):
+            _said(letter_reply.start, [row], scope.user_id)
+    return _list(scope)
+
+
+@router.get("/api/letters/{letter}/history", response_model=HistoryOut, responses=schemas.ERRORS_422)
+def get_history(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """What happened to this letter and who did it, the newest first."""
+    _administrator(scope)
+    _one(_rows(scope), letter)
+    with connect() as conn:
+        return {"lines": letter_stages.history(conn, letter)}
 
 
 # ---------------------------------------------------------------- the reply the app writes, and its check of a letter of ours

@@ -8,6 +8,7 @@ import { Facts, RecordHead, RecordPart } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { LetterAsksPart } from "./LetterAsks";
 import { LetterReplyPart } from "./LetterReply";
+import { LetterStagePart } from "./LetterStage";
 import { calmTitle, daysLate, dueDay, initials, KIND_ORDER, KINDS, overtaken, textAway } from "./letterWords";
 
 const itself = (id: string) => `/api/documents/${encodeURIComponent(id)}/original#page=1`; // opens in the app's own viewer (AppFileLinks)
@@ -38,6 +39,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
       {error ? <Notice tone="problem">{error}</Notice> : null}
       {wide ? null : asks}
       {overtaken([x]) ? <Notice tone="warn" title="The written reply may be out of date">{overtaken([x])}</Notice> : null}
+      {mayChange && theirs ? <LetterStagePart letter={x} busy={busy} onSay={(change) => save(lettersApi.stage(x.letter, change))} /> : null}
       {replies /* a reply that is there comes before the one the app could write */}
       {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
       {wide ? asks : null}

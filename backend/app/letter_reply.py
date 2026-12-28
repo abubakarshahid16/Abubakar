@@ -659,6 +659,7 @@ def _store(conn, letter: str, kind: str, document_id: str, made: dict, actor: st
         "INSERT INTO letter_replies(letter,version,kind,document_id,made,remark,model,seconds,by_person,made_by,made_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (letter, n, kind, document_id, json.dumps(made, ensure_ascii=False), remark, model, seconds, by_person, actor, letters.now()),
     )
+    letters._note(conn, letter, f"text {n} {'changed by a person' if by_person else 'written by the AI'}", actor)
 
 
 def _kind(row: dict[str, Any]) -> str:
@@ -711,7 +712,8 @@ def _files_on_their_way(conn) -> set[str]:
 
 def for_new_letters() -> int:
     """After each look at the mailboxes: the reply to a new letter of the contractor is written without a press, in the name of the owner of the
-    mailbox it came to, and only when that is an administrator with an open account. Once per letter: never over a text that is there."""
+    mailbox it came to, and only when that is an administrator with an open account. Once per letter: never over a text that is there.
+    Only when a reply is needed (the project team decides first, owner 28 Dec 2026): the log says yes, or a person marks it."""
     if not claude_host.lane_on(claude_host.TECHNICAL_QUERY):
         return 0
     today, begun = technical_query_inbox.today(), 0
@@ -730,7 +732,7 @@ def for_new_letters() -> int:
             continue
         its = {r["letter"] for r in came if r["owner"] == owner} - busy
         new = [r for r in letters.overview(scope, today)["rows"] if r["letter"] in its and r["side"] == letters.IN and r["state"] == letters.OPEN
-               and (r["dated"] or fresh) >= fresh and r["document_id"] and not r["unread"] and r["letter"] not in _failed]  # fmt: skip
+               and r["reply_needed"] is True and (r["dated"] or fresh) >= fresh and r["document_id"] and not r["unread"] and r["letter"] not in _failed]  # fmt: skip
         begun += start(new, owner) if new else 0
     return begun
 

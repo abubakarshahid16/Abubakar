@@ -31,7 +31,13 @@ from datetime import UTC, date, datetime
 from itertools import pairwise
 from typing import Any
 
-from . import access, correspondence_store, letter_reader, technical_queries
+from . import (
+    access,
+    correspondence_store,
+    letter_reader,
+    letter_stages,
+    technical_queries,
+)
 from .db import connect
 
 log_ = logging.getLogger(__name__)
@@ -335,6 +341,28 @@ def choose(
             else f"person: {new[1] or 'none'}",
             actor,
         )
+
+
+def _signed(conn) -> set[str]:
+    """The letters whose reply stands in the app as a file, linked by a person, and is not shown as still waiting."""
+    log = _log_lines(conn)
+    rows = conn.execute("SELECT DISTINCT k.letter, k.reply FROM letter_links k JOIN letter_files f ON f.letter = k.reply AND f.is_letter = 1 WHERE k.state=?", (CONFIRMED,))
+    return {r["letter"] for r in rows if not _reply_step(log.get(r["reply"], {}))}
+
+
+def _app_step(written: dict[str, int], signed: set[str], letter: str) -> int:
+    return 6 if letter in signed else written.get(letter, 0)
+
+
+def stage(letter: str, actor: str | None, change: dict) -> None:
+    """A person marks where a letter stands: its step, set aside, reply needed, next date, note. Each change goes into its history."""
+    with connect() as conn:
+        if not known(conn, letter):
+            raise LookupError(letter)
+        letter_stages.ensure(conn)
+        seen = _app_step(letter_stages.events(conn), _signed(conn), letter)
+        for line in letter_stages.set_for(conn, letter, actor, now(), change, seen):
+            _note(conn, letter, line, actor)
 
 
 def link(letter: str, reply: str, agreed: bool, actor: str | None) -> None:
@@ -680,6 +708,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             (r["reply"], r["letter"]): r["state"]
             for r in conn.execute("SELECT reply, letter, state FROM letter_links")
         }
+        set_by_person, written = letter_stages.kept(conn), letter_stages.events(conn)
+        signed = _signed(conn)
         loaded = (
             conn.execute("SELECT MAX(loaded_at) FROM letter_log").fetchone()[0]
             if scope.is_admin
@@ -729,11 +759,24 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
             for n, (r, state) in enumerate(sorted((r, s) for r, s in linked.get(x, {}).items() if not _log_says(log.get(r, {}), _DROPPED)))
         ]
         where = side.get(_parts(x)[0])
+        mine = {} if where == OUT else set_by_person.get(x, {})
+        needed = line.get("wanted") if mine.get("reply_needed") is None else bool(mine["reply_needed"])
         state = (
-            _step(line.get("status")) if where == OUT else _state(facts, line, replies)
+            _step(line.get("status")) if where == OUT else _state(facts, {**line, "wanted": needed}, replies)
         )
+        step = None if where == OUT else letter_stages.step_of(mine, _app_step(written, signed, x), letter_stages.log_step(line.get("stage")))
+        if mine.get("step") and state != NOTHING_ASKED:  # the office follows this letter: nothing is answered before the reply is issued
+            if step == 7:
+                state = ANSWERED
+            elif state == ANSWERED or (step in (5, 6) and state in WAITING):
+                state = WRITTEN
+        aside = mine.get("aside")
+        if aside in ("cancelled", "duplicate") and state != ANSWERED:
+            state = CLOSED
+        if state in (CLOSED, NOTHING_ASKED, ANSWERED) and not mine.get("step") and not letter_stages.log_step(line.get("stage")):
+            step = None
         due, due_from = _due(facts, line)
-        on_hold = _log_says(line, _HELD) and state in (*WAITING, WRITTEN)
+        on_hold = (aside == "hold" or _log_says(line, _HELD)) and state in (*WAITING, WRITTEN)
         dated = facts.get("dated") or line.get("dated")
         # a reply can't be asked for before the letter was written: one date is wrong, so nothing is late by it until a person settles it
         due_doubt = bool(
@@ -787,6 +830,12 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "sent_to": line.get("sent_to"),
                 "came_back": line.get("came_back"),
                 "on_hold": on_hold,
+                "step": step,
+                "step_name": letter_stages.STEPS.get(step),
+                "aside": aside,
+                "reply_needed": needed,
+                "next_date": mine.get("next_date") if scope.is_admin else None,
+                "note": mine.get("note") if scope.is_admin else None,
                 "mails": mail if scope.is_admin else [],
             }
         )

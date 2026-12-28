@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from openpyxl import Workbook
 from starlette.datastructures import UploadFile
 
-from app import access, db, letter_log, letter_reader, letters
+from app import access, db, letter_log, letter_reader, letter_stages, letters
 from app import technical_queries as tq
 from app.api import letters as api
 from tests.test_letter_reader import MINE, _in, _out
@@ -1028,3 +1028,40 @@ def test_on_hold_is_held_whatever_it_waits_for(before, after):
 @pytest.mark.parametrize("said", ["Hold lifted", "On hold was lifted", "Hold, released", "On hold removed", "Not on hold", "No longer on hold", "Hold has been released, open", "On hold (lifted)", "On hold; released", "On hold. Released", "On hold / released", "Hold is now lifted", "Hold has now been lifted", "On hold since 3 Dec, released 10 Dec", "On hold status lifted", "Released from on hold", "Removed from on hold", "On hold - lifted", "On hold, now released", "Open", "Household items"])
 def test_a_hold_that_is_lifted_or_negated_is_no_hold(said):
     assert not letters._log_says({"status": said}, letters._HELD)
+
+
+def _stage_of(**change):
+    letters.stage(A + "15", "u1", change)
+    return _row(A + "15")
+
+
+def test_a_letter_moves_from_received_to_issued_and_a_person_can_always_correct_it():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    assert (_row(A + "15")["step"], _row(A + "15")["step_name"]) == (1, "Received")
+    assert _stage_of(step=3)["step"] == 3
+    assert (_stage_of(reply_needed=True, next_date="2031-12-20", note="  with the  team ")["next_date"], _row(A + "15")["note"]) == ("2031-12-20", "with the team")
+    letters.link(A + "15", B + "14-31", True, "u1")  # the signed reply is loaded and linked: step 6 by itself, and not yet "answered"
+    line = _row(A + "15")
+    assert (line["step"], line["state"]) == (6, letters.WRITTEN)
+    assert _stage_of(step=5)["step"] == 5  # a correction backwards stands
+    issued = _stage_of(step=7)
+    assert (issued["step"], issued["state"], issued["days_late"]) == (7, letters.ANSWERED, 0)
+    with db.connect() as conn:
+        said = [line["what"] for line in letter_stages.history(conn, A + "15")]
+    assert said[0] == "step: Reply issued" and "reply needed: yes" in said and "step: In evaluation, project team" in said
+
+
+def test_set_aside_and_no_reply_needed():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    assert (_stage_of(aside="hold")["on_hold"], _row(A + "15")["days_late"]) == (True, 0)
+    assert _stage_of(aside="cancelled")["state"] == letters.CLOSED
+    assert _stage_of(aside=None, reply_needed=False)["state"] == letters.NOTHING_ASKED
+    assert _stage_of(reply_needed=None)["state"] == letters.OPEN
+    for bad in ({"step": 9}, {"aside": "gone"}, {"next_date": "soon"}, {"note": "x" * 301}):
+        with pytest.raises(ValueError):
+            letters.stage(A + "15", "u1", bad)
+    with pytest.raises(LookupError):
+        letters.stage(A + "99", "u1", {"step": 2})
