@@ -30,6 +30,7 @@ from . import (
     evidence_authority,
 )
 from . import document_register_shown as shown
+from .db import dicts_at_once
 
 #: So many words on each side of a passage are looked at.
 _AROUND = 25
@@ -74,7 +75,7 @@ def others(conn, document_ids, allowed) -> dict[str, list[dict]]:
     wanted = set(document_ids) & allowed
     if not wanted:
         return {}
-    papers = {r["id"]: dict(r) for r in conn.execute(
+    papers = {r["id"]: r for r in dicts_at_once(conn,
         "SELECT d.id, d.filename, c.document_number, c.document_date FROM documents d JOIN document_classification c"
         " ON c.document_id = d.id WHERE c.document_role = ? AND c.superseded_by IS NULL", (COMPANY_STANDARD,)) if r["id"] in allowed}  # fmt: skip
     papers = {d: r for d, r in papers.items() if not evidence_authority.is_guidance(r)}

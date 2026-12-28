@@ -22,7 +22,7 @@ from typing import Any
 from .access import AccessScope
 from .agent_review_context import quote_on_page
 from .assistant_today import CARD_FORM, Fixed
-from .db import connect
+from .db import connect, rows_at_once
 from .numparse import as_number
 
 log = logging.getLogger(__name__)
@@ -265,7 +265,7 @@ def _proven(conn, scope: AccessScope) -> tuple[dict[str, list[dict[str, Any]]], 
     if not items:
         return {}, 0
     # a newer one the person may not open is newer all the same; one that cannot be ordered is no proof
-    every = frozenset(r["id"] for r in conn.execute("SELECT id FROM documents"))
+    every = frozenset(i for (i,) in rows_at_once(conn, "SELECT id FROM documents"))
     older = {d for d, s in R.standings(conn, contract_ids(every)).items() if s != R.NEWEST}
     older |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_classification WHERE superseded_by IS NOT NULL")}
     good: dict[str, list[dict[str, Any]]] = {}
@@ -374,6 +374,6 @@ def missing(scope: AccessScope) -> list[str]:
     if not scope.is_admin:
         return []
     with connect() as conn:
-        names = [str(r["filename"] or "") for r in conn.execute("SELECT filename FROM documents")]
+        names = [str(n or "") for (n,) in rows_at_once(conn, "SELECT filename FROM documents")]
     held = [re.sub(r"[_\-.]+", " ", n) for n in names]
     return [what for what, like in NEEDED.items() if not any(re.search(like, n, re.I) and not _BLANK.search(n) for n in held)]

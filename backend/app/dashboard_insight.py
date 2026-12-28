@@ -17,7 +17,7 @@ from collections import Counter
 from typing import Any
 
 from . import access, technical_queries, technical_query_inbox
-from .db import connect
+from .db import connect, dicts_at_once
 
 TABLE = "work_people"
 NAME_MAX = 80
@@ -89,13 +89,14 @@ def _say_held(conn, shown: list[dict]) -> None:
     from .standards import COMPANY_STANDARD
     from .standard_finder import StandardFinder
 
-    rows = conn.execute(
+    rows = dicts_at_once(
+        conn,
         "SELECT d.filename, c.document_number FROM documents d JOIN document_classification c ON c.document_id=d.id WHERE c.document_role=? OR c.document_role IS NULL ORDER BY d.id",
         (COMPANY_STANDARD,),
-    ).fetchall()
-    mark = hash(tuple(tuple(r) for r in rows))
+    )
+    mark = hash(tuple(tuple(r.values()) for r in rows))
     if _library is None or _library[0] != mark:
-        _library = (mark, StandardFinder([dict(r) for r in rows]))
+        _library = (mark, StandardFinder(rows))
     for row in shown:
         row["held"] = _library[1].find(row["standard"]) is not None
 

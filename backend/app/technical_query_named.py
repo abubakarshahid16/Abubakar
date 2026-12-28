@@ -17,10 +17,13 @@ often the contractor's); its authority is said beside it as for every source (`e
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import re
 from typing import Any
+
+from .db import dicts_at_once, rows_at_once
 
 log = logging.getLogger(__name__)
 
@@ -75,15 +78,10 @@ def query_texts(item: dict[str, Any]) -> list[str]:
 def _candidates(conn, ids: frozenset[str]) -> list[dict[str, Any]]:
     if not ids:
         return []
-    rows: list[dict[str, Any]] = []
-    ordered = sorted(ids)
-    for start in range(0, len(ordered), 500):
-        chunk = ordered[start:start + 500]
-        marks = ",".join("?" for _ in chunk)
-        rows += [dict(r) for r in conn.execute(
-            f"SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.title AS title "
-            f"FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})", tuple(chunk))]  # fmt: skip
-    return rows
+    return dicts_at_once(conn,
+        "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.title AS title "
+        "FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN (SELECT value FROM json_each(?)) ORDER BY d.id",
+        (json.dumps(sorted(ids)),))  # fmt: skip
 
 
 def _names(row: dict[str, Any]) -> set[str]:
@@ -129,7 +127,7 @@ def readable_named(conn, item: dict[str, Any], allowed, attachment_documents, *,
     if not numbers:
         return {}
     if unrestricted:
-        ids = frozenset(str(r[0]) for r in conn.execute("SELECT id FROM documents").fetchall())
+        ids = frozenset(str(i) for (i,) in rows_at_once(conn, "SELECT id FROM documents"))
     else:
         ids = frozenset(str(d) for d in allowed or ())
     ids -= _excluded(conn, item, attachment_documents)

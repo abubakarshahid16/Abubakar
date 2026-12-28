@@ -18,6 +18,7 @@ import re
 from collections import Counter
 
 from . import helper_process
+from .db import rows_at_once
 
 #: What a list says of a paper: title, the list's own document id, page, its discipline and the page that says so (None: no list does),
 #: and the highest revision an index gives it with that index's page (None: no index does).
@@ -258,7 +259,7 @@ _CACHE: dict[frozenset, dict[str, Listed]] = {}
 def titles(conn, allowed) -> dict[str, Listed]:
     """`merge` over the contract package's papers among `allowed` that no later paper replaces, less the design papers that quote lists of
     other papers' numbers with their own words (only an index sheet of those is read)."""
-    rows = [r for r in conn.execute(
+    rows = [r for r in rows_at_once(conn,
         "SELECT d.id, d.filename, d.indexed_at FROM documents d JOIN document_classification c ON c.document_id = d.id"
         " WHERE c.document_role = 'CONTRACT_DOCUMENT' AND c.superseded_by IS NULL AND d.indexed_at IS NOT NULL") if r[0] in allowed]
     stamp = frozenset((r[0], r[1], r[2]) for r in rows)

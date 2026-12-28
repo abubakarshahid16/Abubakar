@@ -42,6 +42,8 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
+from .db import rows_at_once
+
 #: The correspondence states that hold a written COMPANY reply (`correspondence.STATES`).
 REPLY_STATES = ("approved", "reply_unsigned")
 #: How many library replies one query takes: named by number, and found by subject.
@@ -200,9 +202,9 @@ def same_query_reply_ids(conn, item: dict[str, Any]) -> frozenset[str]:
     number in a file name counts too, however it is written ("TQ_00007", "TQ 7") and whatever stands before it. A contract paper or a company
     standard stays usable unless it is linked to the query or a written reply was read on it."""
     try:
-        rows = conn.execute(
+        rows = rows_at_once(conn,
             "SELECT i.document_id, i.reference, i.query_id, i.state, d.filename, c.document_role FROM correspondence_items i"
-            " JOIN documents d ON d.id = i.document_id LEFT JOIN document_classification c ON c.document_id = i.document_id").fetchall()  # fmt: skip
+            " JOIN documents d ON d.id = i.document_id LEFT JOIN document_classification c ON c.document_id = i.document_id")  # fmt: skip
     except sqlite3.OperationalError:  # no correspondence table yet
         return frozenset()
     kind, number = str(item.get("ref_type") or ""), str(item.get("ref_number") or "")
