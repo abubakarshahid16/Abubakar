@@ -227,7 +227,7 @@ def mistake(kind: str, what: str, rule: str) -> str:
     if not before:
         return f"Written down: the first of the kind {kind}."
     rules = list(dict.fromkeys(m["rule"] for m in before if m.get("rule")))[-3:]
-    return "\n".join([f"NOT THE FIRST TIME: mistake {len(before) + 1} of the kind {kind}. Another repair of the same sort will not do; change the method.", *(f"- the rule after an earlier one: {x}" for x in rules)])
+    return "\n".join([f"NOT THE FIRST TIME: mistake {len(before) + 1} of the kind {kind}. Another repair of the same sort will not do; change the method.", *(f"- the rule after an earlier one: {x}" for x in rules), "Can a program see it in a change? Then make it a hard stop: scripts/repeat_blocks.py."])
 
 
 def show() -> str:

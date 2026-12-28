@@ -49,6 +49,16 @@ there and switches on all 30 programs. Left out of those: `gateguard` (refuses t
 questions, which costs allowance), format and type check after every answer (up to 5 minutes), saving of whole
 session summaries (holds the text of our messages), reminders, notifications and what we have no use for.
 
+## Three steps of ECC's way of building, in our own short form (owner, 28 Dec 2026)
+
+| ECC | Ours | When |
+|---|---|---|
+| `plan-prd`: questions before a plan | skill `careful-build`, part 1 | big feature |
+| `santa-method`: two fresh reviewers, both must agree, three rounds at most | skill `careful-build`, part 2 | risky change |
+| `hookify`: a repeated mistake becomes a block | `scripts/repeat_blocks.py`, run by the push check | each push of tests or answer files |
+
+Left out: `gateguard` for every file (cost), `skill-comply` and `ui-demo` (later, if needed).
+
 ## Taking more
 
 Before taking another file: read it whole,
