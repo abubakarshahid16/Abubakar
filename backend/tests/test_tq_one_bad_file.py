@@ -291,3 +291,50 @@ def test_a_form_that_comes_late_still_gets_its_own_query(poll):
     _by_hand(client)
     with db.connect() as conn:
         assert {f"{PRE}TQ-94{n}" for n in (1, 2, 3)} <= {r[0] for r in conn.execute("SELECT ref_key FROM technical_queries")}
+
+
+@pytest.mark.parametrize(("name", "size", "said"), [
+    ("list.xlsx", 9_000, True), ("list.xlsm", 9_000, True), ("old.doc", 9_000, True), ("drawing.dwg", 9_000, True), ("no ending", 10, True), ("photo.png", 90_000, True),
+    ("logo.png", 2_000, False), ("shared.png", 50_000, False), ("shared.png", 900_000, True), ("smime.p7s", 9_000, False), ("person.vcf", 9_000, False), ("late.pdf", 9_000, False),
+])  # fmt: skip
+def test_every_file_nobody_read_is_named_beside_the_reply_and_a_logo_is_not(poll, name, size, said):
+    poll(_Gmail([("form.pdf", GOOD)]))
+    with db.connect() as conn:
+        m, q = conn.execute("SELECT id, query_id FROM query_messages WHERE provider_message_id='m1'").fetchone()
+        assert technical_query_unread.files_missing(conn, q) is None
+        kind = "image/png" if name.endswith(".png") else "application/octet-stream"
+        put = "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,created_at) VALUES (?,?,?,?,?,'x')"
+        conn.execute(put, ("a8", m, name, kind, size))
+        if name == "shared.png":
+            conn.execute("INSERT INTO technical_queries(id,subject,status,received_at,created_at,updated_at) VALUES ('q2','s','drafting','x','x','x')")
+            conn.execute("INSERT INTO query_messages(id,query_id,provider,mailbox_id,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,received_at,created_at,is_inbound) "
+                         "SELECT 'other','q2',provider,mailbox_id,'m9',from_address,to_addresses,cc_addresses,subject,body,received_at,created_at,1 FROM query_messages WHERE id=?", (m,))  # fmt: skip
+            conn.execute(put, ("a9", "other", name, kind, size))
+        line = technical_query_unread.files_missing(conn, q)
+        assert (line == f"Not read, so this reply does not know what stands in it: {name}. Open it yourself.") if said else line is None
+
+
+def test_a_drawing_or_a_photo_in_a_zip_is_named(poll):
+    poll(_Gmail([("form.pdf", GOOD), ("papers.zip", _zip({"plan.tif": b"x" * 50_000, "calc.xlsx": b"x"}))]))
+    with db.connect() as conn:
+        q = conn.execute("SELECT query_id FROM query_messages WHERE provider_message_id='m1'").fetchone()[0]
+        assert "plan.tif, calc.xlsx" in technical_query_unread.files_missing(conn, q)
+
+
+def test_each_form_of_one_mail_names_the_unread_file_that_came_with_it(poll):
+    files = [(f"{n}.pdf", _pdf([f"Code: {PRE}TQ-0094{n}\nPlease confirm the pipe {n}."])) for n in (1, 2)]
+    client = _Gmail([*files, ("calc.xlsx", b"x")])
+    client.payload["payload"]["headers"][2]["value"] = "Two invented forms"
+    poll(client)
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id FROM technical_queries WHERE ref_key IS NOT NULL").fetchall()
+        assert len(rows) == 2 and all("calc.xlsx" in (technical_query_unread.files_missing(conn, r[0]) or "") for r in rows)
+
+
+@pytest.mark.parametrize(("status", "said"), [("failed", True), ("stopped", True), ("ready", False), ("queued", False)])
+def test_a_paper_whose_reading_failed_is_named_too(poll, status, said):
+    poll(_Gmail([("form.pdf", GOOD)]))
+    with db.connect() as conn:
+        q = conn.execute("SELECT query_id FROM query_messages WHERE provider_message_id='m1'").fetchone()[0]
+        conn.execute("UPDATE documents SET status=?", (status,))
+        assert bool(technical_query_unread.files_missing(conn, q)) is said
