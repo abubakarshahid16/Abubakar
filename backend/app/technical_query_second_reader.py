@@ -9,7 +9,7 @@ alone and in one pass, its own note named the stricter one, and no check after t
   4. What is proven and does not ask less of the contractor goes back to the writer once (first trial, 26 Dec 2026: a point that the letter
      "asks too much" talked the writer out of the right reading; a quote that stands on its page does not make the point right). That point
      is an ordinary note. Every question the second letter answers otherwise is said in a note that holds
-     (`changes`), with both answers; one that asks less on a matter of safety comes first.
+     (`changes`), with both answers, whatever it asks.
   5. The other points stay the first notes, in the words that hold approval, also after the second writing: only the engineer clears them. A
      second reading that did not finish holds as well.
 None of this changes a word of the letter. Way back: TECHNICAL_QUERY_SECOND_READER_ENABLED=false.
@@ -492,9 +492,18 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str], da
     rule threw away because they asked less were each the better one, so the engineer is told now."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
         return {"": NOT_COMPARED}
-    out = {}
+    out: dict[str, str] = {}
+    paired: set[int] = set()
     for n, d in enumerate(before):
         mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
+        if theirs is None and (_hazard(d) or _key(d) in danger):  # an id that stands twice, or a question in quite other words: both answers all the same
+            told_here = [k for k, x in enumerate(after) if (_key(d) and _key(x) == _key(d)) or (_plain(d.get("question")) and _plain(x.get("question")) == _plain(d.get("question")))]
+            now = [after[k]["readings"][after[k]["used"] - 1] for k in told_here]
+            if any(not same_words(mine["says"], x["says"]) for x in now):
+                paired |= set(told_here)
+                less = LESS if any(_ASKS[x["asks"]] < _ASKS[mine["asks"]] or any(_ASKS[r["asks"]] < _ASKS[mine["asks"]] and same_words(r["says"], x["says"]) for r in d["readings"]) for x in now) else ""
+                out[f"{_key(d)} by {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=" / ".join(dict.fromkeys(_plain(x["says"]) for x in now)), more=SAFETY + less)
+            continue
         if theirs is None or same_words(mine["says"], theirs["says"]):
             continue
         asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
@@ -502,7 +511,7 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str], da
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
     for n, d in enumerate(after):
         mine = d["readings"][d["used"] - 1]
-        if _now(d, before) is None:
+        if n not in paired and _now(d, before) is None:
             out[f"new {n}"] = NEW.format(question=_plain(d.get("question")) or "not named", now=_plain(mine["says"]), more=(SAFETY if _hazard(d) else "") + (LESS if mine["asks"] == "less" else "") + (COST if _COSTS.search(f"{d.get('question')} {mine['says']}") else ""))
     return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1], not weighs(x[1]))))
 

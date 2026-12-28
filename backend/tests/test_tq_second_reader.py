@@ -169,7 +169,7 @@ def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(
 
 
 @pytest.mark.parametrize("effect", ["wrong", "unsafe"])
-def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_used_and_said_first(library, on, effect):
+def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_used_and_said(library, on, effect):
     # one such answer threw the whole second letter away, with every correction in it (two of fifteen letters, 28 Dec 2026)
     turned = choice(used=2, asked="hazard", readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "less"}])
     run = sessions(full(choice()), json.dumps([point(effect=effect)]), full(turned, evaluation="Plan 11 is accepted [S1]."))
@@ -177,6 +177,27 @@ def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_used_and_said_fi
     assert len(run.seen) == 3 and "Plan 11 is accepted" in made["result"]["answer"] and held(made)
     (line,) = [x for x in notes_of(made) if "answers this question otherwise" in x or R.NOW in x]
     assert "Plan 53B for all pumps" in line and "Plan 11 for small pumps only" in line and R.SAFETY.strip() in line and R.LESS.strip() in line
+
+
+def test_s9_what_only_the_reader_calls_unsafe_is_said_as_a_matter_of_safety_in_the_reply(library, on):
+    made = draft(*library, sessions(full(choice()), json.dumps([point(effect="unsafe")]), full(choice(used=2), evaluation="Plan 11 is accepted [S1].")))
+    (line,) = [x for x in notes_of(made) if "answers this question otherwise" in x or R.NOW in x]
+    assert R.SAFETY.strip() in line and R.LESS.strip() in line and held(made)
+
+
+SEALS = [{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps", "asks": "less"}]
+EASIER = {"used": 1, "readings": [{"says": "Plan 11 for small pumps", "asks": "same"}]}
+
+
+@pytest.mark.parametrize("before, after", [
+    ([{}], [{}, EASIER]), ([{}], [EASIER, EASIER]), ([{}], [{**EASIER, "question": "Selection of sealing support"}]), ([{}, {}], [{}, EASIER]),
+    ([{}], [{**EASIER, "id": "D8"}, {**EASIER, "id": "D9"}])])  # fmt: skip
+@pytest.mark.parametrize("asked", ["hazard", "yes"])
+def test_s9_an_easier_answer_on_safety_shows_both_answers_when_the_lists_do_not_match(before, after, asked):
+    one, two = ([choice(**{"readings": SEALS, "asked": asked, **x}) for x in xs] for xs in (before, after))
+    danger = R.on_safety(one, two, _read(point(effect="unsafe"))[0])
+    lines = [x for x in R.changes(one, two, {}, danger).values() if "Before: Plan 53B for all pumps" in x]
+    assert lines and all("Plan 11 for small pumps" in x and R.SAFETY in x and R.LESS in x and R.weighs(x) for x in lines)
 
 
 def test_s9_a_point_that_a_reader_calls_unsafe_makes_the_changed_answer_a_matter_of_safety():
@@ -763,7 +784,8 @@ def test_s28_an_answer_nearer_to_an_easier_one_is_used_and_held_by_name():
     for says in ("300 mm above the finished roof and the invented membrane of the roof", "300 mm above the invented membrane or above the finished roof", "200 mm above the finished roof and the invented membrane",
                  "300 mm above the finished roof", "300 mm above the invented membrane is not needed above the finished roof"):  # fmt: skip
         assert not R.first_stays([ROOF], _roof(says), hazard)
-        assert all(R.weighs(x) and says in x for x in R.changes([ROOF], _roof(says), {}, R.on_safety([ROOF], _roof(says), hazard)).values()), says
+        (line,) = R.changes([ROOF], _roof(says), {}, R.on_safety([ROOF], _roof(says), hazard)).values()
+        assert R.weighs(line) and says in line
 
 
 def test_s28_a_hazard_that_names_no_decision_reaches_only_the_decision_it_speaks_of():
