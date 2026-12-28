@@ -288,19 +288,44 @@ describe("the page", () => {
     expect(screen.queryByText(/System details/)).toBeNull();
   });
 
-  it("says it is still reading while only the reviews are here: they are not the whole day", async () => {
-    const paths: string[] = [];
-    vi.mocked(globalThis.fetch).mockImplementation((input) => {
-      paths.push(String(input));
-      if (String(input).includes("/dashboard/brief")) return new Promise(() => undefined);
-      const body = String(input).includes("/reviews/dashboard") ? { submittals_total: 30, reviews_awaiting_decision: 20, reviews_running: 0, recent: [] } : String(input).includes("/standards/missing") ? [] : {};
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+  describe("the first opening: each part when its own answer is here", () => {
+    const now = new Date().toISOString();
+    const reading = { allowed: true, state: "ready", made_at: now, headline: "H", against: null, decide: null, limits: null, dropped: 0, note: null, cards: [{ title: "Road", text: "Road matters.", tone: "risk", proven: true, side: "delay", questions: [], papers: [] }] };
+    const counted = () => { const b = brief({ late: [q("1", -3)] }); return { ...b, work: { kinds: [{ id: "TQ", label: "Technical queries", one: "technical query", many: "technical queries", sign: "other", total: 1, stages: { app: 1, engineer: 0, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [] }], weeks: [] } }; };
+    /** A server whose answers to the named paths never come until `let_go` is called. */
+    function server(held: string) {
+      const paths: string[] = [], others = vi.mocked(globalThis.fetch).getMockImplementation()!;
+      let go: () => void = () => undefined;
+      const later = new Promise<void>((r) => { go = r; });
+      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+        const path = String(input), json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+        paths.push(path);
+        if (path.includes(held)) await later;
+        return path.includes("/dashboard/brief") ? json(counted()) : path.includes("/assistant/today") ? json(reading) : path.includes("/assistant/first") ? json({ of: "day", index: 0, title: "Road" }) : others(input, init);
+      });
+      render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+      return { paths, go };
+    }
+
+    it("shows the first matter while the counts are still read, and asks for the lower parts only after them", async () => {
+      const { paths, go } = server("/dashboard/brief");
+      expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Contractor questions and letters" })).toBeInTheDocument();
+      expect(screen.queryByText(/still open/)).toBeNull(); // no count before it is read, and no zero in its place
+      expect(paths.filter((p) => /reviews\/dashboard|standards\/missing|dashboard\/insight|\/news/.test(p))).toEqual([]);
+      expect(paths.filter((p) => p.endsWith("/money"))).toHaveLength(1); // two parts ask, one answer
+      go();
+      expect(await screen.findByRole("heading", { name: /1 contractor question or letter is still open/ })).toBeInTheDocument();
+      await waitFor(() => expect(paths.some((p) => p.includes("/reviews/dashboard"))).toBe(true));
     });
-    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
-    await waitFor(() => expect(paths.some((p) => p.includes("/reviews/dashboard"))).toBe(true));
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Reading today\u2019s figures");
-    expect(screen.queryByRole("group", { name: "What needs a person, most urgent first" })).toBeNull();
+
+    it("shows the counts while the AI's reading is still on its way, and draws no headline that would change", async () => {
+      const { go } = server("/assistant/today");
+      expect(await screen.findByRole("heading", { name: /1 contractor question or letter is still open/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Reading today\u2019s figures$/);
+      go();
+      await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).not.toHaveTextContent("Reading today"));
+    });
   });
 
   it("says the figures could not be read, with no zero in their place", async () => {
@@ -332,5 +357,17 @@ it("the project's film stands over everything, before the figures are read and a
   await act(async () => { done(json(brief())); await new Promise((r) => setTimeout(r, 20)); });
   expect(screen.getByTestId("project-3d")).toBe(film); // the same one: the film does not begin again
   expect(over()).toBeTruthy();
+  vi.unstubAllGlobals();
+});
+
+it("keeps the film's place from the first moment where it stood the last time, and gives it back when the reader may no longer see it", async () => {
+  localStorage.setItem("sanad-project-film", "1");
+  let done: (r: Response) => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => (String(input).endsWith("/project-view") ? new Promise<Response>((r) => { done = r; }) : Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })))));
+  const { container } = render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+  expect(container.querySelector(".kit-scene")).not.toBeNull();
+  await act(async () => { done(new Response(JSON.stringify({ open: false, may_set: false, people: [] }), { status: 200, headers: { "Content-Type": "application/json" } })); await new Promise((r) => setTimeout(r, 20)); });
+  expect(container.querySelector(".kit-scene")).toBeNull();
+  expect(localStorage.getItem("sanad-project-film")).toBeNull();
   vi.unstubAllGlobals();
 });

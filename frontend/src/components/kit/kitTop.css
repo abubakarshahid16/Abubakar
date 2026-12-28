@@ -21,6 +21,16 @@
   & .kit-tile { min-width: 0; border: 0; box-shadow: none; padding: 16px 18px; border-radius: 16px; background: var(--kit-band-item); font-size: var(--size-list); line-height: 1.45; color: var(--kit-band-soft); }
   & .kit-band .kit-tile h2 { margin: 0 0 12px; font-size: var(--size-text); line-height: 1.35; font-weight: var(--weight-strong); color: var(--kit-band-fg); }
   & .kit-tile p { margin: 0; }
+  /* still being read: the band keeps the room of a whole one */
+  & .kit-top--waiting { min-height: 312px; }
+  & .kit-tiles:has(.kit-top__wait) { min-height: 385px; }
+  & .kit-tiles:has(.kit-top__wait):last-child { margin-bottom: 105px; } /* the lines under the tiles are not here yet either */
+  @container kit-top-band (width < 900px) { & .kit-top--waiting { min-height: 368px; } & .kit-tiles:has(.kit-top__wait) { min-height: 666px; } }
+  @container kit-top-band (width < 560px) { & .kit-top--waiting { min-height: 457px; } & .kit-tiles:has(.kit-top__wait) { min-height: 1087px; } }
+  & .kit-top__text > .kit-top__wait { max-width: 520px; margin-top: 16px; }
+  & .kit-top__wait { display: grid; width: 100%; gap: 12px; align-content: start; }
+  & .kit-top__wait i { height: 22px; border-radius: 6px; background: color-mix(in oklab, var(--kit-band-soft) 16%, transparent); animation: kit-waiting-shows 0.01s 0.3s backwards; }
+  & .kit-top__wait i:last-child { width: 60%; }
   & .kit-tile button.kit-open { font: inherit; color: var(--kit-band-fg); }
 
   & .kit-tally { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
