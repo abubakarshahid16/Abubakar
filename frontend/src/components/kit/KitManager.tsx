@@ -3,6 +3,7 @@
  * waits for us, what to decide, and one door to every list. A page gives the words and figures; nothing here knows a kind of work by name.
  */
 import { Film } from "./Film";
+import { ProjectName } from "./ProjectName";
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { Fold } from "./Kit";
@@ -201,13 +202,13 @@ export function ClosedFrame({ title, page }: { title: string; page: string }) {
 export const SceneRoom = () => <div className="kit-scene" aria-hidden="true" />;
 /** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
  *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
-export function Scene({ title, picture, film, action, testId }: { title: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
+export function Scene({ title, lettering, picture, film, action, testId }: { title: string; /** The title is the project's name: in its own letters. */ lettering?: boolean; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
   const id = useId();
   return (
     <section className="kit-scene" aria-labelledby={id} data-testid={testId}>
       {picture ? <img className="kit-scene__picture" src={picture} alt="" /> : null}
       <div className="kit-scene__words">
-        <h2 id={id}>{title}</h2>
+        <h2 id={id} data-lettering={lettering || undefined}>{lettering ? <ProjectName name={title} /> : title}</h2>
         {action}
       </div>
       {film ? <Film src={film} className="kit-scene__picture" /> : null}
