@@ -3,6 +3,20 @@
 Operational rules for running this system on the demo machine. Everything here
 is a consequence of a measurement in `docs/benchmarks.md`, not a preference.
 
+## Finished pages for daily work, development pages for building
+
+`npm run dev` hands out the source file by file and asks the app twice for much of what a page needs (React StrictMode, development only).
+For daily work: `cd frontend && npm run serve -- --port 5173`, the same address, nothing installed beside Node (`frontend/serve.mjs`).
+
+- It makes the pages for the checked-out commit when there are none yet (4 to 8 s), then answers. Exit 1: they could not be made, or the
+  port is taken; nothing was changed. They lie in `frontend/.served/` (not in git): `now`, and `before` for tabs still open.
+- `npm run serve -- --make` makes the pages of the commit checked out now while the server runs; it hands them out from the next page on.
+- A changed `VITE_` setting counts from the next start. A name other than this computer's must stand in `SANAD_PAGES_HOSTS`.
+- **Way back:** stop it and start `npm run dev -- --port 5173 --strictPort` as before. Nothing else changes.
+- The fast lane (`scripts/pages_lane.py`) knows only the development pages: with finished pages it refuses, and the full way is taken.
+
+Measured 28 Dec 2026, one computer, empty app, first page: 194 files, 8.7 MB and 37 questions to the app before; 46 files, 0.36 MB and 15 after.
+
 ## Backend restart after code changes
 
 `backend/run.py` starts Uvicorn without `--reload`, and this deployment has no
