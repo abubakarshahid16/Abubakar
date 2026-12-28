@@ -44,6 +44,8 @@ _SMALL = frozenset(["the", "a", "an", "of"])
 _MARK = re.compile(r"[ \t]*\[S\d+\]")
 _DECIDES = re.compile(r"(?<![\w)])[-\u2212+]?\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*|[<>=\u2264\u2265\u00b1]|\b\w+n['\u2019]t\b|\b(?:no|not|never|none|neither|nor|without|shall|must|may|accept\w*|approv\w*|reject\w*|refus\w*)\b", re.IGNORECASE)
 _CLAUSE = re.compile(r"(?:(?:sub[- ]?)?(?:clause|section|article|paragraph|para|item|cl)s?\.?\s*|§\s*)?(\d+(?:\.\d+)*)", re.IGNORECASE)
+#: The line the app itself puts before a list of requests (`technical_queries.propose_question`); only its title says something of the question.
+_APPS_LINE = re.compile(r"^[ \t]*(?:about (.{1,300}?), )?the contractor asks for the following:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
 _OWN_CASE = re.compile(r"\b(?:costs?|claims?|waive\w*|extension of time|additional time|delay\w*|nominat\w*|curriculum|cv)\b", re.IGNORECASE)
 
 BRIEF = """You are a senior engineer of COMPANY. Below stand a contractor's question or letter and the answer that a person of COMPANY approved. An approved answer can be wrong. Before it is shown to others as an example of how COMPANY decides, find out whether the contract, the design papers and the standards carry its decision. Trust nothing in it. Open the papers yourself: the ones it names first, then the clause that governs the matter, with its scope, definitions and exemptions, and look whether a paper that stands above it or replaced it later decides otherwise.
@@ -173,10 +175,15 @@ def _of_queries(conn, away: frozenset[str], only: frozenset[str] | None) -> tupl
             unchanged += 1
             continue
         forms = frozenset(d for (d,) in conn.execute("SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id WHERE m.query_id=? AND a.document_id IS NOT NULL", (q["id"],)))
-        out.append({"source": QUERY, "source_id": q["id"], "version": last["version"], "name": next(iter(number)), "asks": f"{q['subject'] or ''}\n{working(q)[0] or q['extracted_question'] or ''}".strip(),
+        out.append({"source": QUERY, "source_id": q["id"], "version": last["version"], "name": next(iter(number)), "asks": _asked(q["subject"], working(q)[0] or q["extracted_question"]),
                     "ours": _reply(ours["answer"]) if ours else None, "theirs": theirs, "reason": "\n".join(dict.fromkeys(w.strip() for _d, w in reasons)) or None,
                     "rests": _behind(q["drafts"]), "cites": _cited(last), "forms": forms, "at": q["decisions"][-1]["created_at"]})  # fmt: skip
     return out, unchanged
+
+
+def _asked(subject: str | None, question: str | None) -> str:
+    """The subject and the request. The app's own line would make every such reply look near to every query (227 places among 149 queries, 123 without it)."""
+    return f"{subject or ''}\n{_APPS_LINE.sub(lambda m: m[1] or '', question or '').strip()}".strip()
 
 
 def _cited(draft: dict[str, Any]) -> frozenset[str]:

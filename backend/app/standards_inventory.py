@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Sequence
+from typing import Iterable, Sequence
 
 from . import datasheets, db, standard_ids, standards
 from .db import connect, dicts_at_once, schema_once
@@ -497,12 +497,20 @@ def _submittal_citations(*, allowed_document_ids: frozenset[str],
     return out
 
 
-def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
-    """The papers among these whose citations count (`_CITING_ROLES`), each with the mark of its text."""
+def named_by_submittals(allowed_document_ids: frozenset[str]) -> list[list[str]]:
+    """For each contractor's paper the caller may read, the standards its own text names (`datasheets.referenced_standards`' answer): from
+    what is remembered of each paper. The Dashboard asks this again and again; it read and searched every paper's whole text each time."""
+    return [_cited_in(row["id"], (row["chunk_signature"], row["held"]), frozenset())[0]
+            for row in _citing_papers(allowed_document_ids, ("CONTRACTOR_SUBMITTAL",))]
+
+
+def _citing_papers(allowed_document_ids: frozenset[str], wanted: Iterable[str] | None = None) -> list:
+    """The papers among these whose citations count (`_CITING_ROLES`, or only the `wanted` ones), each with the mark of its text."""
+    wanted = list(_CITING_ROLES if wanted is None else wanted)
     if not allowed_document_ids:
         return []
     marks = ",".join("?" for _ in allowed_document_ids)
-    roles = ",".join("?" for _ in _CITING_ROLES)
+    roles = ",".join("?" for _ in wanted)
     return dicts_at_once(connect(),
         f"""SELECT d.id, d.filename, d.chunk_signature, c.document_role,
                    (SELECT COUNT(*) || ':' || COALESCE(MAX(ch.rowid), 0) FROM chunks ch WHERE ch.document_id = d.id) AS held
@@ -510,7 +518,7 @@ def _citing_papers(allowed_document_ids: frozenset[str]) -> list:
             WHERE d.id IN ({marks})
               AND c.document_role IN ({roles})
             ORDER BY d.id""",
-        [*sorted(allowed_document_ids), *_CITING_ROLES])
+        [*sorted(allowed_document_ids), *wanted])
 
 
 #: (database, paper) -> its text's mark, and for each set of held families asked with (two callers may hold different rule books) the

@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -48,6 +50,16 @@ def _missing(what: str) -> HTTPException:
     return HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, what))
 
 
+def _kept(request: Request, file, media_type: str, storing: str) -> Response:
+    """A picture or film the browser keeps and only asks about: 304 while its copy is still the one here, so that it is not sent again at
+    every opening of the page. A part of a film that is asked for is sent as asked."""
+    answer = FileResponse(file, media_type=media_type, headers={"Cache-Control": storing}, stat_result=os.stat(file))
+    known = [t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")]
+    if answer.headers["etag"] not in known:
+        return answer
+    return Response(status_code=304, headers={k: answer.headers[k] for k in ("etag", "last-modified", "cache-control")})
+
+
 def _shown(scope: access.AccessScope) -> dict:
     if not project_view.here() or not project_view.may_open(scope):
         return {"open": False}
@@ -78,7 +90,7 @@ def project_view_card_picture(request: Request, scope: access.AccessScope = Depe
     picture = project_view.still(project_view.CARD_PICTURE)
     if picture is None or not project_view.here() or not project_view.may_open(scope):
         raise _missing("there is no picture to show")
-    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+    return _kept(request, picture, "image/jpeg", "private, no-cache")
 
 
 @router.get(
@@ -92,7 +104,7 @@ def project_view_sign_in_picture(request: Request):
     picture = project_view.still(project_view.SIGN_IN_PICTURE)
     if picture is None:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
-    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+    return _kept(request, picture, "image/jpeg", "no-cache")
 
 
 @router.get(
@@ -106,7 +118,7 @@ def project_view_film(request: Request):
     film = project_view.film()
     if film is None:
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
-    return FileResponse(film, media_type="video/mp4", headers={"Cache-Control": "no-cache"})
+    return _kept(request, film, "video/mp4", "no-cache")
 
 
 @router.get("/api/project-view/name", response_model=ProjectNameOut)
