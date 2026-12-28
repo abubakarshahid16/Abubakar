@@ -182,7 +182,7 @@ it("says the project's name where this computer holds one, and nothing in its pl
   const serve = (name: string | null) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ name }), { status: 200, headers: { "Content-Type": "application/json" } })));
   serve("Zorvo Field");
   const one = render(<LoginView onLogin={vi.fn()} connected />);
-  expect(await screen.findByText("Zorvo Field")).toBeVisible();
+  await waitFor(() => expect(one.container.querySelector(".sign-in__project")).toHaveTextContent("Zorvo Field"));
   one.unmount();
   serve(null);
   const none = render(<LoginView onLogin={vi.fn()} connected />);

@@ -24,7 +24,7 @@ import { Button, Fold, LinkButton } from "../components/kit/Kit";
 import { NEW_LOOK } from "../look";
 import "../components/kit/kitInsight.css"; // the band's colours
 import { Film } from "../components/kit/Film";
-import { ProjectName } from "../components/kit/ProjectName";
+import { ProjectNameBlock } from "../components/kit/ProjectNameBlock";
 import { PROJECT_FILM, SIGN_IN_PICTURE } from "../api/projectView";
 import { useProjectName } from "../hooks/useProjectName";
 import "./login.css";
@@ -126,13 +126,15 @@ export function LoginView({
 
   return (
     /* THE FIRST SCREEN A MANAGER SEES (owner, 28 Dec 2026: the film over the whole page, no white half, the project's name not alone at the
-       foot). The app's name, the project's name in its steel letters, and the form on a frosted card. Nobody has signed in yet, so no client
+       foot). The project's name in steel letters is the hero, the app's name stands calm above it, and the form lies on a frosted card. Nobody has signed in yet, so no client
        name and no figure stands here; of the project only its name (owner, 27 Dec 2026), where this computer holds one. */
     <main className="sign-in" data-photo={photo || undefined}>
       <div className="sign-in__words">
-        <h1>{APP_NAME}</h1>
-        <p className="sign-in__line">{APP_LINE}</p>
-        {project ? <p className="sign-in__project"><ProjectName name={project} /></p> : null}
+        <div className="sign-in__app">
+          <h1>{APP_NAME}</h1>
+          <p className="sign-in__line">{APP_LINE}</p>
+        </div>
+        {project ? <p className="sign-in__project"><ProjectNameBlock name={project} /></p> : null}
         <p className="sign-in__what">Find project documents, answer contractor questions and check submittals. Every answer names its document and page.</p>
       </div>
       <div className="sign-in__side">
