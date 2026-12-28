@@ -27,7 +27,7 @@ import { MoneyPart, MoneyReading, rightsOf, runsOut, useMoneyPart } from "./Mone
 import { NewsPart } from "./NewsPart";
 import { ProjectViewCard, useProjectCard } from "./ProjectViewCard";
 import { lateness } from "./standingWords";
-import { dayOf, TodayView, useDay } from "./TodayPart";
+import { dayOf, standOf, TodayView, useDay, useFirst } from "./TodayPart";
 import { openItem, shortDay } from "./workTargets";
 import { busyWeeks, quickest, weeksWords } from "./workWords";
 import { NamedMost, Trend, WhoHasIt } from "./WhoAndWhy";
@@ -94,20 +94,21 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
   useEffect(() => { let here = true; void dashboardInsight().then((r) => { if (here) setPeople(r.ok ? r.data : null); }); return () => { here = false; }; }, [setPeople]);
 
   const money = useMoneyPart(brief?.today, onOpen), day = useDay(!!brief?.work);
+  const first = useFirst(!!brief?.work && !day.waiting && !money.waiting, `${brief?.today} ${standOf(day.today)} ${standOf(money.reading.today)}`);
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   // the headline is drawn once, with everything that decides it: another one a moment later reads as a mistake
-  if (brief && work && (day.waiting || money.waiting)) return <Band titleId="dashboard-title" title={READING_FIGURES} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>{null}</Band>;
+  if (brief && work && (day.waiting || money.waiting || (first.waiting && day.today !== null))) return <Band titleId="dashboard-title" title={READING_FIGURES} eyebrow={readAt(brief)} actions={actions} lead={isAdmin ? undefined : OWN_FIGURES}>{null}</Band>;
   if (brief && work) {
     const list = needs(figures), changed = groupChanges(brief.changes, saudiDay).length;
-    const beside = { points: money.points, time: money.time, sure: money.sure, old: money.old, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
+    const beside = { points: money.points, time: money.time, sure: money.sure, first: first.first, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
     const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
     const row = (key: "lose" | "save" | "delay", one: string, many: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? []).filter((a) => !a.key.endsWith("-save"))]), /* a saving told again inside its own matter is no second one */ proven = points.filter((p) => p.proven !== false), open = points.length - proven.length;
       return { key, value: proven.length, words: proven.length === 1 ? one : many, names: proven.map((p) => p.title), more: open > 0 ? `${open} ${proven.length > 0 ? "more" : open === 1 ? one : many}, not proven by a paper` : undefined, none: open > 0 ? "" : kjo?.sure ? `No ${one} found by the AI` : `${many.charAt(0).toUpperCase()}${many.slice(1)}: not known now`, onOpen: () => { const at = document.getElementById(`today-title-${key}`); at?.scrollIntoView({ behavior: "smooth", block: "center" }); at?.focus({ preventScroll: true }); } }; };
     const stand = { first: kjo?.first, by: kjo?.by, next: runsOut(money.money), tally: kjo?.questions ? [row("lose", "money risk", "money risks"), row("save", "possible saving", "possible savings"), row("delay", "possible delay", "possible delays")] : undefined };
     return (
       <>
-        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}><SinceLast brief={brief} before={before} onOpen={onOpen} />
+        <ManagerBand work={work} today={brief.today} onOpen={onOpen} eyebrow={readAt(brief)} note={isAdmin ? undefined : OWN_FIGURES} actions={actions} stand={stand}>{first.lost ? <Small>Which matter comes first could not be read just now. <LinkButton tone="inherit" onClick={first.again}>Try again</LinkButton></Small> : null}<SinceLast brief={brief} before={before} onOpen={onOpen} />
           <JumpTo label="On this page" places={[{ ids: ["today-title", "first-title"], name: "What matters today" }, { ids: ["work-title"], name: "Contractor work" }, ...(money.money && (money.money.terms || money.reading.today) ? [{ ids: ["money-title"], name: "Money and risk" }] : [])]} /></ManagerBand>
         <div className="kit-manager">
           <TodayView reading={day} day={brief.today} lead={money.lead} beside={beside} also={money.money ? <MoneyReading part={money} told /> : null} calm={money.calm || !money.money} waiting={money.waiting} quick={quickest(work)} onOpen={onOpen} counted={(buttons, lead) => <DecisionPart actions={buttons} lead={lead} work={work} today={brief.today} people={people} onName={setNaming} onOpen={onOpen} />} />

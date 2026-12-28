@@ -1,6 +1,6 @@
 /** The Dashboard's first screen (owner, 24 Dec 2026): what is late or waiting comes first and in that order, each figure is the server's,
  *  and a figure that did not come is named, never shown as 0. Invented queries, papers and numbers only. */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setToken } from "../../api/client";
@@ -222,6 +222,25 @@ describe("the page", () => {
     answer = brief({ late: [q("1", -3, "Approved")] });
     show();
     expect(await screen.findByRole("button", { name: /3 days late, reply approved, no sending recorded/ })).toBeInTheDocument();
+  });
+
+  it("the page is headed by the matter the server puts first, not by the first risk it finds itself", async () => {
+    const b = brief({ late: [q("1", -3)] }), others = vi.mocked(globalThis.fetch).getMockImplementation()!; let broken = false;
+    answer = { ...b, work: { kinds: [{ id: "TQ", label: "Technical queries", one: "technical query", many: "technical queries", sign: "other", total: 1, stages: { app: 1, engineer: 0, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [] }], weeks: [] } } as unknown as Brief;
+    const card = (title: string) => ({ title, text: `${title} matters.`, tone: "risk", proven: true, side: "delay", questions: [], papers: [] });
+    const day = { allowed: true, state: "ready", made_at: b.as_of, headline: "H", against: null, decide: null, limits: null, dropped: 0, note: null, cards: [card("Yard"), card("Road")] };
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
+      const path = String(input), json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+      return path.includes("/assistant/today") ? json(day) : path.includes("/assistant/first") && !broken ? json({ of: "day", index: 1, title: "Road" }) : others(input, init);
+    });
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Which matter comes first could not be read/)).toBeNull();
+    cleanup(); forgetLast(); broken = true;
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    broken = await screen.findByText(/Which matter comes first could not be read just now/) === null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
   });
 
   it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {

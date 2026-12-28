@@ -363,7 +363,7 @@ def still_open(payload: dict[str, Any], *, user_id: str | None, is_admin: bool, 
     each question it was given?"""
     from . import technical_queries
 
-    if not _papers(payload) <= readable:
+    if not _papers(payload) <= readable or ((payload.get("quick") or {}).get("everything") and not is_admin):
         return False
     given = set((payload.get("analysis") or {}).get("given") or ())
     return not given or given <= {r["id"] for r in technical_queries.list_queries(user_id, is_admin, False)}
@@ -435,13 +435,13 @@ def _earlier(conversation_id: str | None, before: str, records: Listed, *, user_
 
 def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: frozenset[str], attachments: frozenset[str] = frozenset(), beside: str | None = None,
            conversation_id: str | None = None, before: str = "", before_papers: frozenset[str] = frozenset(), stop: threading.Event | None = None, tell=None, first=None,
-           with_questions: bool = True, papers: bool = False, typed_in: tuple[str, frozenset[str]] = ("", frozenset()), picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
+           with_questions: bool = True, papers: bool = False, typed_in: tuple[str, frozenset[str]] = ("", frozenset()), order: tuple[str, frozenset[str]] = ("", frozenset()), picked: tuple[str, ...] = (), each: bool = False, facts: str | None = None, seconds: float = SECONDS, run=claude_session.run) -> dict[str, Any] | None:  # fmt: skip
     """The answer in chat's own form with `analysis` for the screen; None: it could not be given and the usual ways answer.
     `allowed`: the library papers the person may open; `attachments`: files of questions they may open. `beside`: the question open beside the
     panel. `before`: this conversation so far, already held to what the person may read and the app may have. `with_questions=False`: a page
     about the papers alone (the Analysis Hub): the list of contractor questions is neither read nor given, and with no paper to open nothing is asked.
     `papers`: the router knows it for a question about the papers: the list is left out unless its words need it. `typed_in`: the project dates
-    people typed into the app, and the papers they are kept for. `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
+    people typed into the app, and the papers they are kept for. `order`: the matter that comes first by the app's own rule (`first_matter`) and the papers behind it. `picked`: the papers the person ticked, in their order; nothing else is opened. `each`: a summary of several papers, one card for each. `facts`: what the app itself
     knows for a fixed question of its own."""
     if not enabled() or claude_session.program() is None:
         return None
@@ -453,7 +453,7 @@ def answer(question: str, *, user_id: str | None, is_admin: bool, allowed: froze
         log.warning("analyst: every place is taken, handed on")
         return _says(question, BUSY)
     try:
-        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts, papers, typed_in)
+        return _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions, seconds, first, picked, each, facts, papers, typed_in, order)
     except Exception as exc:  # noqa: BLE001 - the person's question is still answered, by the ways below; only the kind of fault is logged
         log.warning("analyst: no answer (%s)", type(exc).__name__)
         if first is not None:
@@ -643,7 +643,7 @@ def _names(text: str, letter: str) -> bool:
     return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(letter)}(?![A-Za-z0-9])", text.lower()))
 
 
-def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None, papers=False, typed_in=("", frozenset())) -> dict[str, Any] | None:
+def _answer(question, user_id, is_admin, allowed, attachments, beside, conversation_id, before, before_papers, stop, say, run, with_questions=True, seconds=SECONDS, first=None, picked=(), each=False, facts=None, papers=False, typed_in=("", frozenset()), order=("", frozenset())) -> dict[str, Any] | None:
     from . import chat_agentic, learned, technical_query_direct
     from .config import settings
 
@@ -675,7 +675,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
     reader.given |= behind
     # a reading for everybody (`facts`, the Analysis Hub) stands for days and is written in nobody's own way: it is made from the papers alone
     lessons, their_papers, their_questions, way = learned.beside(question, user_id=user_id, is_admin=is_admin, readable=may_read, files=records.papers) if personal else ([], frozenset(), frozenset(), "")
-    behind |= their_papers | (typed_in[1] if typed_in[0] else frozenset())
+    behind |= their_papers | (typed_in[1] if typed_in[0] else frozenset()) | (order[1] if order[0] else frozenset())
     reader.given |= behind
     today = inbox.today()
     open_one = next((s for s, r in records.rows.items() if beside and r.row["id"] == beside), None)
@@ -697,6 +697,7 @@ def _answer(question, user_id, is_admin, allowed, attachments, beside, conversat
         about_letters += f"\n\nTHE LETTER ON CONTRACT, MONEY OR CLAIMS THAT WAITS LONGEST: {letters_.waiting[0][0]}. The Letters page puts it first. When you put another letter first because more is at stake, say so in \"why\" beside the decision: \"most at risk: ...; the letter on contract or money that waits longest is {_short_letter(letters_.waiting[0][0])}\". Never call it the one waiting longest of all letters."
     # a person's word stands apart from `task`, against which the numbers of the answer are checked: a figure only a person gave is not "found"
     told_by_people = "\n\n".join(p for p in (
+        order[0],
         f"{typed_in[0].strip()}\nWhere the answer rests on one of these, say that a person typed it into the app; no paper proves it." if typed_in[0] else "",
         f"{CORRECTED}\n{learned.as_told(lessons)}" if lessons else "",
         f"HOW THIS PERSON LIKES ANSWERS (words and length only; it changes no fact, no warning, no quote and not the form you must return): {learned.as_way(way)}" if way else "") if p)  # fmt: skip

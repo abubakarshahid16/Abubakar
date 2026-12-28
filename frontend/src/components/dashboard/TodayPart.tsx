@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { useLast } from "./lastFigures";
-import { readToday, startToday, type Today, type TodayCard } from "../../api/today";
+import { readFirst, readToday, startToday, type First, type Today, type TodayCard } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Button, Fold, Notice, Small } from "../kit/Kit";
 import { About, AboutOne, Decisions, Questions, type Decision, type Question } from "../kit/KitManager";
@@ -98,14 +98,33 @@ export function oneOrder(points: Point[]): Decision[] {
   return kept.map((k) => k.shown);
 }
 
+/** The matter that comes first, asked of the server once both readings are here, and again when one of them changes. */
+export function useFirst(ready: boolean, /** The day, when each was read and the points it shows. */ stand: string) {
+  const [first, setFirst] = useLast<First | null>("first", null);
+  const [heard, setHeard] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!ready) return undefined;
+    let here = true;
+    const enough = setTimeout(() => { if (here) setHeard(stand); }, FIRST_LOOK);
+    void readFirst().then((r) => { if (!here) return; setFirst(r.ok ? r.data : null); setLost(!r.ok); setHeard(stand); });
+    return () => { here = false; clearTimeout(enough); };
+  }, [ready, stand, again, setFirst]);
+  return { first, /** It could not be read: said, or the counts would look like the whole day. */ lost, again: () => setAgain((n) => n + 1), /** Not known yet; the last visit's stands in for it. */ waiting: heard === null && first === null };
+}
+export const standOf = (t: Today | null) => (t ? `${t.state} ${t.made_at} ${t.looked_at} ${t.trouble ? "x" : ""} ${t.cards.map((c) => `${c.title} ${c.proven}`).join("|")}` : "");
+/** The card the server named; a reading that changed in the meantime is searched by the card's title. */
+const named = <P extends Point>(first: First | null | undefined, of: "day" | "money", points: P[]) => (first?.of === of ? points.find((p, i) => i === first.index && p.card.title === first.title) ?? points.find((p) => p.card.title === first.title) : undefined);
+
 /** What the page knows beside the reading of the day: the points about money, what the contract gives us and until when, and what is late with us. */
-export interface Beside { points: Point[]; /** When the money was read, in words. */ time?: string; /** The letters and the contract were read, whole, and every point of it stands here. */ sure?: boolean; /** That reading is more than three days old: it no longer leads the page. */ old?: boolean; /** Which of its figures code could not prove. */ unproven?: string; rights?: Decision[]; late?: Decision[] }
+export interface Beside { points: Point[]; /** The matter that comes first, as the server decides it. */ first?: First | null; /** When the money was read, in words. */ time?: string; /** The letters and the contract were read, whole, and every point of it stands here. */ sure?: boolean; /** Which of its figures code could not prove. */ unproven?: string; rights?: Decision[]; late?: Decision[] }
 /** THE FOUR QUESTIONS OF A MANAGER (owner, 25 Dec 2026: "we have to talk about our interest, what benefit"). Each point stands under the question it
  *  answers; one that names a saving too stands under that question as well, with its own sentence. An older reading does not say what its
  *  points are about: they stand last, sorted by nobody; only a risk of the money reading, which was asked where KJO can lose, is one of losing. */
-export function kjoQuestions(day: Point[], { points: money, rights = [], late = [], old = false }: Beside, /** Everything was read, and no point is missing or unsorted: only then "found none" is true. */ sure: boolean): { /** The matter to decide first, and whose words it is; none when nothing proves it. */ first?: Decision; by?: string; questions: Question[]; rest: Decision[] } {
-  const paid = money.map((p) => ({ ...p, side: p.card.side ?? (p.card.tone === "risk" ? "lose" : null) })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked], lead = old ? asked : all;
-  const first = lead.find((p) => p.card.tone === "risk" && p.card.proven !== false) ?? lead.find((p) => p.card.proven !== false);
+export function kjoQuestions(day: Point[], { points: money, rights = [], late = [], first: chosen }: Beside, /** Everything was read, and no point is missing or unsorted: only then "found none" is true. */ sure: boolean): { /** The matter to decide first, and whose words it is; none when nothing proves it. */ first?: Decision; by?: string; questions: Question[]; rest: Decision[] } {
+  const paid = money.map((p) => ({ ...p, side: p.card.side ?? (p.card.tone === "risk" ? "lose" : null) })), asked = day.map((p) => ({ ...p, side: p.card.side ?? null })), all = [...paid, ...asked];
+  const first = named(chosen, "money", paid) ?? named(chosen, "day", asked); // the server's order, never one of the page's own
   const marked = all.map((p) => (p === first ? { ...p, shown: { ...p.shown, when: ["Decide first", p.shown.when?.startsWith("By ") ? p.shown.when.replace(/^By/, "by") : ""].filter(Boolean).join(", "), first: true } } : p));
   // a matter of both readings that stands under two questions says so, or its two steps read as two matters
   for (const p of marked.slice(paid.length)) {

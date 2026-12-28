@@ -3381,6 +3381,8 @@ export interface AssistantBrief {
   boundary: string | null;
   /** why `first` comes first */
   first_why?: string | null;
+  /** The first step is one matter, the one the Dashboard names too, not a count. */
+  first_one?: boolean;
   first_late?: boolean;
   /** what waits next, in one line each */
   also?: { text: string; ask: string; late: boolean }[];
