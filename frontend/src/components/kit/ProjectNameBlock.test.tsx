@@ -16,3 +16,8 @@ it("reads as one name with its spaces, and the shorter line has the larger lette
   expect(one!).toBeLessThan(two!);
   expect(two! / one!).toBeLessThanOrEqual(1.4501);
 });
+
+it("does not blow up a very short name", () => {
+  const { container } = render(<p><ProjectNameBlock name="A B" /></p>);
+  for (const l of container.querySelectorAll<HTMLElement>(".project-name-line")) expect(Number(l.style.getPropertyValue("--ems"))).toBeGreaterThan(3);
+});

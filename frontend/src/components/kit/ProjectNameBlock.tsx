@@ -6,7 +6,7 @@ import { Fragment, useEffect, useState, type CSSProperties } from "react";
 import { ProjectName, widthOf } from "./ProjectName";
 
 const MOST = 1.45;
-/** A single short word does not fill the block on its own: it is measured as if it were at least this many letter sizes wide. */
+/** A very short name does not fill the block: a single word counts as at least this many letter sizes wide, and so does the longer of two lines. */
 const LEAST = 5;
 
 /** One line for a single word, else the two lines that are nearest in width. */
@@ -39,7 +39,7 @@ export function ProjectNameBlock({ name }: { name: string }) {
     return () => { here = false; };
   }, [name]);
   const ems = (wide?.name === name ? wide.ems : lines.map(widthOf)).map((e) => (lines.length > 1 ? e : Math.max(e, LEAST)));
-  const longest = Math.max(...ems);
+  const longest = Math.max(LEAST, ...ems);
   return (
     <>
       {lines.map((line, i) => (
