@@ -351,6 +351,14 @@ def _one(rows: list[dict], letter: str) -> dict:
     return row
 
 
+def _line(scope: access.AccessScope, letter: str) -> dict:
+    """The row of a letter the caller may see, with or without a file."""
+    row = next((r for r in _rows(scope) if r["letter"] == letter), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="this letter is not known")
+    return row
+
+
 @router.get("/api/letters", response_model=LettersOut, responses=schemas.ERRORS_422)
 def get_letters(
     request: Request, scope: access.AccessScope = Depends(access.current_scope)
@@ -488,6 +496,7 @@ def put_letter_reply(
 def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
     """A person marks where a letter stands. "Reply needed: yes" starts the AI's reply when the letter's file is here and no text is."""
     _administrator(scope)
+    _line(scope, letter)
     change = body.model_dump(exclude_unset=True)
     try:
         letters.stage(letter, scope.user_id, change)
@@ -496,7 +505,7 @@ def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(ac
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if change.get("reply_needed") and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
-        row = _one(_rows(scope), letter)
+        row = _line(scope, letter)
         if row["side"] == letters.IN and row["state"] == letters.OPEN and row["document_id"] and not row["unread"] and not letter_reply.states([row]):
             _said(letter_reply.start, [row], scope.user_id)
     return _list(scope)
@@ -506,7 +515,7 @@ def put_stage(letter: str, body: StageIn, scope: access.AccessScope = Depends(ac
 def get_history(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
     """What happened to this letter and who did it, the newest first."""
     _administrator(scope)
-    _one(_rows(scope), letter)
+    _line(scope, letter)
     with connect() as conn:
         return {"lines": letter_stages.history(conn, letter)}
 

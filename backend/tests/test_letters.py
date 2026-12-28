@@ -1065,3 +1065,35 @@ def test_set_aside_and_no_reply_needed():
             letters.stage(A + "15", "u1", bad)
     with pytest.raises(LookupError):
         letters.stage(A + "99", "u1", {"step": 2})
+
+
+def test_reply_needed_moves_to_preparing_and_a_linked_reply_is_step_six_without_any_step_set_by_hand():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    assert _stage_of(reply_needed=True)["step"] == 4
+    assert _stage_of(step=3)["step"] == 3  # a correction backwards stands
+    letters.link(A + "15", B + "14-31", True, "u1")
+    line = _row(A + "15")
+    assert (line["step"], line["state"]) == (6, letters.WRITTEN)
+
+
+def test_a_log_that_says_issued_later_outranks_an_earlier_mark():
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    _stage_of(step=2)
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, "7. Distributed", "Closed", None)))
+    letters.load_log(rows, "u1")
+    line = _row(A + "15")
+    assert (line["step"], line["state"], line["days_late"]) == (7, letters.ANSWERED, 0)
+
+
+def test_a_letter_with_no_file_can_be_marked_and_its_history_read(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(_office_log((MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None)))
+    letters.load_log(rows, "u1")
+    assert api.put_stage(A + "15", api.StageIn(reply_needed=True), scope=ALL())["rows"][0]["step"] == 4
+    assert api.get_history(A + "15", scope=ALL())["lines"][0]["what"] == "reply needed: yes"
+    with pytest.raises(HTTPException) as none:
+        api.put_stage(A + "99", api.StageIn(step=2), scope=ALL())
+    assert none.value.status_code == 404
