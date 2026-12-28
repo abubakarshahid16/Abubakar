@@ -290,7 +290,7 @@ def test_an_app_change_runs_the_house_rules_and_each_one_exists(monkeypatch, tmp
 def test_a_checkout_that_cannot_run_the_house_rules_says_so(
     monkeypatch, tmp_path, capsys
 ):
-    assert guard.find_test_python(tmp_path) is None  # no staged models here
+    monkeypatch.setattr(guard, "find_test_python", lambda root: None)  # no Python with the app's packages
     monkeypatch.setattr(guard, "changed_files", lambda base, root: ["backend/app/x.py"])
     monkeypatch.setattr(guard, "is_behind", lambda base, root: False)
     monkeypatch.setattr(guard, "find_python", lambda root: "py")

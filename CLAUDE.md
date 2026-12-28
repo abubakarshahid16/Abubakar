@@ -348,6 +348,7 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 3. After that, push once (delivery rule 5): no push while its tests run, unless they are already red. Collect all fixes into one push.
 4. The same fault red twice: stop and find the cause.
 
+- **Lessons**: at the start of a job run `python3 scripts/lessons.py show` (a few lines). When something went wrong (a wrong answer, a failed repair, an unfair test, a time that did not hold), write it down with `python3 scripts/lessons.py mistake <kind> "<what>" --rule "<what prevents it>"`, in general words, never with client text. If it answers NOT THE FIRST TIME, change the method. The push check runs the learned tests; a clone needs `PRE_PUSH_PYTHON` with the app's packages for that.
 - Per change: tests of the touched files only. Full suite and the full GitHub checks once, before a live update.
 - One review round, by a different model in a fresh session, for the PR that goes live.
 - One PR per live update. No new switch except a way-back switch. General fixes only, never for one sheet or one wording.
