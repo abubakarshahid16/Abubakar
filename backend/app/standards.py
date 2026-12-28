@@ -51,7 +51,7 @@ from . import chunker, claims, classification, document_copies, evidence_authori
 from . import recommendations, rule_equipment_scope, submittal_review, table_cells
 from .config import settings
 from . import tables as tables_mod
-from .db import connect, dicts_at_once
+from .db import connect, dicts_at_once, rows_at_once
 from .shared_helpers import scope_clause as _scope_clause
 
 #: Mandatory wording. A requirement is a sentence that OBLIGES something.
@@ -1925,21 +1925,18 @@ def selectable_standard_ids(*, allowed_document_ids: frozenset[str]) -> frozense
     from .company_standard_confirm import held_clause
 
     held, held_args = held_clause("d.id")
-    rows = (
-        connect()
-        .execute(
-            "SELECT d.id FROM documents d"
-            " JOIN document_classification c ON c.document_id = d.id"
-            + where
-            + " AND c.document_role = ? AND c.superseded_by IS NULL AND NOT ("
-            + held
-            + ")",
-            [*args, COMPANY_STANDARD, *held_args],
-        )
-        .fetchall()
+    rows = rows_at_once(
+        connect(),
+        "SELECT d.id FROM documents d"
+        " JOIN document_classification c ON c.document_id = d.id"
+        + where
+        + " AND c.document_role = ? AND c.superseded_by IS NULL AND NOT ("
+        + held
+        + ")",
+        [*args, COMPANY_STANDARD, *held_args],
     )
     # a paper held twice is offered once (`document_copies`), and a best practice is guidance: never a rule, whoever uploaded or confirmed it
-    return frozenset(row["id"] for row in rows) - frozenset(document_copies.aside(connect())) - evidence_authority.guidance_ids(connect())
+    return frozenset(i for (i,) in rows) - frozenset(document_copies.aside(connect())) - evidence_authority.guidance_ids(connect())
 
 
 def revision_history(document_id: str, *,

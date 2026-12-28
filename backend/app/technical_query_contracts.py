@@ -9,11 +9,12 @@ caller may not read is not searched and not counted.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 from . import document_copies
-from .db import connect
+from .db import connect, rows_at_once
 
 log = logging.getLogger(__name__)
 
@@ -42,13 +43,13 @@ def contract_ids(allowed: frozenset[str]) -> list[str]:
     ids = sorted(str(d) for d in allowed if d)
     if not ids:
         return []
-    marks = ",".join("?" for _ in ids)
     with connect() as conn:
-        rows = conn.execute(
-            f"SELECT document_id FROM document_classification WHERE document_role = ? AND document_id IN ({marks}) ORDER BY document_id",
-            (ROLE, *ids),
-        ).fetchall()
-    return [r["document_id"] for r in rows]
+        rows = rows_at_once(
+            conn,
+            "SELECT document_id FROM document_classification WHERE document_role = ? AND document_id IN (SELECT value FROM json_each(?)) ORDER BY document_id",
+            (ROLE, json.dumps(ids)),
+        )
+    return [d for (d,) in rows]
 
 
 def contracts_in_use(allowed: frozenset[str]) -> list[str]:

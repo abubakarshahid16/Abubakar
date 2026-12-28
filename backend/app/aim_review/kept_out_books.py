@@ -11,6 +11,7 @@ import re
 from openpyxl.styles import Font
 
 from app import document_copies, evidence_authority, merged_state
+from app.db import dicts_at_once
 
 from . import library as L
 from .citations import _starts_with_identifier
@@ -20,14 +21,15 @@ def named_books(conn, exclude: frozenset[str] = frozenset()) -> list[dict]:
     """The held documents whose NAMES are read in a paper: the books of `library.library`, and those kept out of new reviews. A paper that
     cites a book waiting for confirmation is still told so; without its name here the citation would not be seen at all."""
     exclude = exclude | merged_state.never_books(conn)  # attachments, split files
-    rows = conn.execute(
+    rows = dicts_at_once(
+        conn,
         """SELECT d.id AS id, d.filename AS filename, d.page_count AS page_count, c.document_number AS document_number,
                   c.document_role AS document_role, c.discipline_canonical AS committee, c.title AS title
            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id
            WHERE COALESCE(c.document_role, '') <> ?""",
         (L.SUBMITTAL_ROLE,),
-    ).fetchall()
-    return [dict(r) for r in rows if r["id"] not in exclude]
+    )
+    return [r for r in rows if r["id"] not in exclude]
 
 
 #: Why a document the library holds serves no new review (`kept_out`).

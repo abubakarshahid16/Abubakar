@@ -50,7 +50,7 @@ from typing import Callable
 
 from . import datasheets, errors, evidence_authority, fts_index, standard_ids, standards, submittal_review
 from .claude_auto_approve import lists_cited
-from .db import connect
+from .db import connect, dicts_at_once
 from .held_standards import mark_rows
 from .shared_helpers import scope_clause as _scope_clause
 from .standard_judgment import route_cited_other as route
@@ -211,13 +211,11 @@ def _library(allowed_document_ids: frozenset[str]) -> list[dict]:
     ids = standards.selectable_standard_ids(allowed_document_ids=allowed_document_ids)
     if not ids:
         return []
-    marks = ",".join("?" for _ in ids)
-    rows = connect().execute(
-        f"""SELECT d.id, d.filename, c.document_number, c.title, c.discipline,
-                   c.equipment_type, c.service, c.project
-            FROM documents d JOIN document_classification c ON c.document_id = d.id
-            WHERE d.id IN ({marks})""", sorted(ids)).fetchall()
-    return [dict(r) for r in rows]
+    return dicts_at_once(connect(),
+        """SELECT d.id, d.filename, c.document_number, c.title, c.discipline,
+                  c.equipment_type, c.service, c.project
+           FROM documents d JOIN document_classification c ON c.document_id = d.id
+           WHERE d.id IN (SELECT value FROM json_each(?)) ORDER BY d.id""", (json.dumps(sorted(ids)),))
 
 
 def _submittal_profile(document_id: str, *, raw: bool = False) -> dict:

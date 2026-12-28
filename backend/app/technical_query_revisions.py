@@ -17,12 +17,15 @@ row, in the source line the AI reads, and as a mark beside a reply that cites it
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 import zlib
 from collections import Counter
 from typing import Any
+
+from .db import dicts_at_once
 
 log = logging.getLogger(__name__)
 
@@ -127,17 +130,13 @@ def _number_key(number: str | None) -> str | None:
 
 
 def _facts(conn, ids: list[str]) -> dict[str, dict[str, Any]]:
-    out: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(ids), 500):
-        chunk = ids[start : start + 500]
-        marks = ",".join("?" for _ in chunk)
-        for r in conn.execute(
-            "SELECT document_id, document_number, title, revision, document_date, effective_date, superseded_by FROM "
-            f"document_classification WHERE document_role = 'CONTRACT_DOCUMENT' AND document_id IN ({marks})",
-            tuple(chunk),
-        ):
-            out[str(r["document_id"])] = dict(r)
-    return out
+    rows = dicts_at_once(
+        conn,
+        "SELECT document_id, document_number, title, revision, document_date, effective_date, superseded_by FROM document_classification"
+        " WHERE document_role = 'CONTRACT_DOCUMENT' AND document_id IN (SELECT value FROM json_each(?)) ORDER BY document_id",
+        (json.dumps(ids),),
+    )
+    return {str(r["document_id"]): r for r in rows}
 
 
 def _part_keys(conn, document_id: str, facts: dict[str, Any]) -> set[tuple]:
@@ -197,7 +196,7 @@ def in_the_book(conn, ids) -> frozenset[str]:
     if not ids:
         return frozenset()
     books: dict[str, list] = {}
-    for r in conn.execute("SELECT parent_id, title, COALESCE(child_id, duplicate_of) AS doc FROM merged_pdf_parts"):
+    for r in dicts_at_once(conn, "SELECT parent_id, title, COALESCE(child_id, duplicate_of) AS doc FROM merged_pdf_parts"):
         books.setdefault(str(r["parent_id"]), []).append(r)
     return frozenset(str(r["doc"]) for parts in books.values() if len(parts) >= BOOK_PARTS and any(_BOOK_INDEX.search(str(p["title"] or "")) for p in parts)
                      for r in parts if r["doc"] and str(r["doc"]) in ids)  # fmt: skip

@@ -19,6 +19,7 @@ import logging
 import re
 import sqlite3
 from collections import Counter
+from functools import lru_cache
 
 from . import (
     access,
@@ -262,6 +263,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         and any(cls[i].get(R.FIELDS[f]) in (None, "") for f in shown_only.FIELDS)
     }, open_ids)
     pieces = _contract_pieces(conn, set(docs))
+    label_of = lru_cache(maxsize=None)(R.label_of)  # as in `_kinds`
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -331,7 +333,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         # the Type column says what the button says: with no recorded type, the kind the one decision gave (never "Unknown" beside a tab)
         # a type that only repeats the role ("Contract" on every paper of the contract package) says nothing the button does not
         echo = row["type"] is not None and row["type"] == _TYPE_ECHOES_ROLE.get(row["role"] or "") and row["button"] != row["type"]
-        named = R.label_of(row["type"])
+        named = label_of(row["type"])
         # a stored id that no list names any more is a code, not a word for a reader ("g73", walk of 24 Dec 2026)
         row["type_words"] = (None if echo or named == row["type"] else named) or (dict(R.BUTTONS).get(row["button"]) if row["button"] != "other" else None) or "Unknown"
         if row["type"] in (None, "standard") and "issuer_type" in blank.get(doc_id, {}):  # the publisher's own word: "Library drawing"
@@ -667,15 +669,16 @@ def _kinds(conn, ids: set[str], allowed=None, *, sheets: bool = True) -> dict[st
     own = shown_only.for_documents(conn, {i: names[i] for i in ids if i in names and i in cls and cls[i]["document_role"] in _TYPE_ECHOES_ROLE},
                                    allowed)
     pieces = _contract_pieces(conn, ids) if sheets else {}
+    button_of = lru_cache(maxsize=None)(R.button_of)  # its words are read from the disk: once for each type, not for each paper
     out = {}
     for doc_id in ids:
         c = cls.get(doc_id)
         role = c["document_role"] if c else None
         kind = type_of(c["register_kind"] if c else None, rec.get(doc_id), role)
-        out[doc_id] = R.button_of(kind, role)
+        out[doc_id] = button_of(kind, role)
         by_hand = _evidence(c["register_evidence"] if c else None).get(R.FIELDS["type"])
         if kind and ((rec.get(doc_id) or {}).get("confirmed_by") or (isinstance(by_hand, dict) and by_hand.get("where") == R.WHERE_BY_HAND)):
-            out[doc_id] = R.button_of(kind, None if role in _TYPE_ECHOES_ROLE else role)  # a person's word outranks every reading
+            out[doc_id] = button_of(kind, None if role in _TYPE_ECHOES_ROLE else role)  # a person's word outranks every reading
             continue
         got = own.get(doc_id, {})
         if role == "CONTRACT_DOCUMENT" and "contract_kind" in got:
@@ -685,7 +688,7 @@ def _kinds(conn, ids: set[str], allowed=None, *, sheets: bool = True) -> dict[st
             elif read != "design":
                 out[doc_id] = read
             elif out[doc_id] == "contract":  # not the contract itself: the kind the reader recorded, else a design paper with no known kind
-                recorded = R.button_of(kind, None) if kind else "other"
+                recorded = button_of(kind, None) if kind else "other"
                 out[doc_id] = recorded if recorded not in ("other", "contract", "standard") else "design"
         elif role == "COMPANY_STANDARD" and "issuer_type" not in got:  # a paper on the publisher's list is a standard, whatever its title
             out[doc_id] = shown_only.standard_kind(names[doc_id], got.get("title", (None,))[0]) or out[doc_id]

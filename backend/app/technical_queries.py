@@ -20,7 +20,7 @@ from . import document_copies
 from . import technical_query_direction as _direction
 from . import technical_query_follow_up
 from . import technical_query_unread
-from .db import connect
+from .db import connect, rows_at_once
 from .number_pictures import without
 
 #: A query in one of these needs nothing more from the team: never waiting, never late (answered and confirmed, or set aside).
@@ -1241,7 +1241,7 @@ def get(
         from . import technical_query_revisions as _rev
 
         if result["evidence"]:
-            held = {r[0] for r in conn.execute("SELECT document_id FROM document_classification WHERE document_role='CONTRACT_DOCUMENT'")}
+            held = {d for (d,) in rows_at_once(conn, "SELECT document_id FROM document_classification WHERE document_role='CONTRACT_DOCUMENT'")}
             result["evidence"] = _rev.ranked(result["evidence"], _rev.standings(conn, held | {r["document_id"] for r in result["evidence"]}))
             for row in result["evidence"]:  # said beside the source's name, where every screen and file already shows it
                 if row.get("revision_words"):
