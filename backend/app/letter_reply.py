@@ -405,9 +405,12 @@ def _step_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
 def _typed_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
     """What a person had written into the text before and the new one does not hold in these words: a new writing does not keep it (second audit,
     28 Dec 2026). Kept with the new text ("typed"), so that the writing after it says it too, until a person approves one."""
-    if not before or (before["approved_at"] and not before["by_person"]):
+    if not before:
         return ""
-    typed = list(before["made"].get("typed") or []) if not before["approved_at"] else []
+    typed = list(before["made"].get("typed") or [])
+    if before["approved_at"]:  # what the approved text no longer holds is settled; what stands in it stays watched
+        approved = letter_sentences.differs("", before["made"]["letter"])[1]
+        typed = [x for x in typed if x in approved]
     if before["by_person"]:
         with connect() as conn:
             row = conn.execute("SELECT made FROM letter_replies WHERE letter=? AND version<? AND by_person=0 ORDER BY version DESC LIMIT 1", (before["letter"], before["version"])).fetchone()
@@ -421,14 +424,14 @@ def _typed_lost(before: dict[str, Any] | None, made: dict[str, Any]) -> str:
     return f"{TYPED_LOST}{' / '.join(gone)}" if gone else ""
 
 
-def _unopened(document_id: str, opened: set[tuple[str, int]]) -> str:
-    """The pages of the letter itself that hold words and that no AI session opened."""
+def _unopened(document_id: str, opened: set[tuple[str, int]], pictured: set[tuple[str, int]]) -> str:
+    """The pages of the letter itself that no AI session read: a page with words that was not opened, and a scan without words that was not looked at
+    as a picture (an answer of pages names it, and shows nothing of it)."""
+    words = "trim(COALESCE(p.text, '') || COALESCE(o.text, ''), ' ' || char(9) || char(10) || char(12) || char(13)) <> ''"
     with connect() as conn:
-        # a page with words, or a scanned one that could not be read: that one a person has to look at most of all
-        held = [int(n) for (n,) in conn.execute("SELECT p.page_no FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id=? "
-                                                "AND (trim(COALESCE(p.text, '') || COALESCE(o.text, ''), ' ' || char(9) || char(10) || char(12) || char(13)) <> '' OR o.error IS NOT NULL "
-                                                "OR (p.needs_ocr AND o.page_no IS NULL)) GROUP BY p.page_no ORDER BY p.page_no", (document_id,))]  # fmt: skip
-    missed = [n for n in held if (document_id, n) not in opened]
+        rows = conn.execute(f"SELECT p.page_no, MAX({words}), MAX(p.needs_ocr OR o.error IS NOT NULL) FROM pages p LEFT JOIN page_ocr o "
+                            "ON o.document_id = p.document_id AND o.page_no = p.page_no WHERE p.document_id=? GROUP BY p.page_no ORDER BY p.page_no", (document_id,)).fetchall()  # fmt: skip
+    missed = [int(n) for n, has, scan in rows if (has and (document_id, n) not in opened) or (not has and scan and (document_id, n) not in pictured)]
     return UNOPENED_PAGES.format(n=len(missed), pages=", ".join(map(str, missed[:30])) + (" and more" if len(missed) > 30 else "")) if missed else ""
 
 
@@ -527,13 +530,14 @@ def _write(job: Job) -> dict[str, Any]:
     def checked(answer: claude_session.Answer) -> dict[str, Any]:  # no text the app wrote itself proves a number
         return letter_reply_checks.made(answer.text, job.kind == CHECK, reader, held, rows, sent)
 
+    other = None
     made, seconds, kept_back, opened, away = checked(got), got.seconds, got.kept_back, reader.opened, frozenset()
     if job.kind == REPLY and technical_query_second_reader.enabled():
         other = library_reader.Reader(within, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back, opened, away = kept_back + more, reader.opened | other.opened, away | other.withheld
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
-    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "", _step_lost(before, made) if job.kind == REPLY else "", _typed_lost(before, made), _unopened(job.document_id, opened)) if x]:
+    if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "", _step_lost(before, made) if job.kind == REPLY else "", _typed_lost(before, made), _unopened(job.document_id, opened, reader.pictured | (other.pictured if other else set()))) if x]:
         made["beside"] = [*made["beside"], *more]
         made["faults"] = [*made["faults"], *more]
     away = len(away | reader.unread | reader.withheld)
