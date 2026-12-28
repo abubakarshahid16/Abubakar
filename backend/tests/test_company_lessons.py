@@ -244,6 +244,12 @@ def test_a_letters_own_number_is_known_however_it_is_written():
     assert all(W._speaks_of(t, own) for t in ("See XYZ-AB-PKG9-L-0014.", "See LTR-14", "our letter no. 0014", "letters 3, 14", "our letter ref. no. 0014", "letters 0005-31 and 0014-31")) and not W._speaks_of("L-141. The 14 mm, level 14, CFC-14, L-0005-14", own)
 
 
+def test_the_apps_own_line_is_no_part_of_the_question():
+    asks = L._asked("CFC-501", "About Invented seals, the contractor asks for the following:\n1. The plan of the seal.\n2. He asks for the following: a table.")
+    assert asks == "CFC-501\nInvented seals\n1. The plan of the seal.\n2. He asks for the following: a table."
+    assert L._asked(None, "The contractor asks for the following:\n1. The plan.") == "1. The plan."
+
+
 def test_the_earlier_decisions_keep_most_places():
     (settings.data_dir / W.FILE_NAME).write_text(json.dumps({"decisions": [{"number": f"CFC-{n}", "asks": ASKS + " with other invented words", "evaluation": "x"} for n in range(10, 15)]}))
     with db.connect() as conn:

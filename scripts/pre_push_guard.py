@@ -17,7 +17,8 @@ so a machine now refuses the push. Only what the branch changed against
   * `gen_contract_types.py --check` when contract files or models changed;
   * the frontend type check when frontend files changed;
   * the house-rule tests (`HOUSE_RULE_TESTS`) when a file under backend/app changed: the
-    list-keeping checks that most often sent a pull request back (measured 24 Dec 2026);
+    list-keeping checks that most often sent a pull request back (measured 24 Dec 2026), and
+    the tests `lessons.py` learned from the red runs since;
   * no second number reader or text fold outside `numparse` (`check_second_number_reader.py`, the CI test
     `test_w2_number_parser`: three PRs of one batch were sent back for it);
   * no client data added (`check_client_identifiers.py`), on every push.
@@ -50,6 +51,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lessons  # noqa: E402 - beside this file
 
 REPO = Path(__file__).resolve().parent.parent
 RUFF_VERSION = "0.16.6"
@@ -118,10 +122,8 @@ def find_python(root: Path = REPO) -> str | None:
 
 
 def find_test_python(root: Path = REPO) -> str | None:
-    """A Python that can start the backend tests, or None: they need the app's packages
-    and the staged models, which a light cloud session may not have."""
-    if not (root / "backend" / "models" / "e5-small").is_dir():
-        return None
+    """A Python that can start the backend tests, or None: they need the app's packages, which a
+    light cloud session may not have. Without the staged models `push_tests.py` starts them too."""
     needs = "import fastapi, pytest"
     return next(
         (
@@ -335,10 +337,7 @@ def plan(
                 "house rules",
                 [
                     tester,
-                    "-m",
-                    "pytest",
-                    "-q",
-                    "--no-header",
+                    str(scripts / "push_tests.py"),
                     *(f"tests/{t}" for t in HOUSE_RULE_TESTS),
                 ],
                 root / "backend",
@@ -440,8 +439,13 @@ def main(argv: list[str] | None = None) -> int:
             )
     if touches_app(files) and find_test_python(root) is None:
         print(
-            "  WARNING: the house-rule tests were NOT RUN (this checkout has no staged models or no\n"
-            "  Python with the app's packages: python scripts/fetch_models.py). CI runs them."
+            "  WARNING: the house-rule tests were NOT RUN (no Python here has the app's packages:\n"
+            "  make a venv from backend/requirements.txt, then PRE_PUSH_PYTHON=<venv>/bin/python git push). CI runs them."
+        )
+    for name, times in lessons.again(files, root)[:3]:
+        print(
+            f"  AGAIN: {name} was changed by {times} merged changes in 7 days. If this is one more repair of the\n"
+            "  same fault, stop: two failed repairs of a kind mean another method (skill prove-better)."
         )
     total = time.monotonic() - started
     if warnings:
