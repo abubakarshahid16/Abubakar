@@ -31,6 +31,7 @@ function Printed({ clause }: { clause: LetterClause }) {
       {clause.pages.map((p) => (
         <div key={p.page}>
           <p className="my-2 text-xs text-slateish-300">Page {p.page}</p>
+          {!p.pieces.length && <p className="text-warn-500">The app cannot read this page (a scan or a drawing). <PageLink source={{ name: clause.document, documentId: clause.document_id, page: p.page }}>Open page {p.page}</PageLink></p>}
           <div className="whitespace-pre-wrap">{p.pieces.map((x, i) => {
             const ground = x.near ? "bg-ink-700" : undefined;
             return x.used ? <mark key={i} data-first={p === place && i === first ? "" : undefined}>{x.t}</mark> : <span key={i} className={ground}>{x.t}</span>;

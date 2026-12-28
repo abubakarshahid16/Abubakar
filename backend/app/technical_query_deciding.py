@@ -172,6 +172,7 @@ def clauses(conn, letter: dict[str, Any] | None, readable: frozenset[str], own: 
     found: dict[tuple, dict[str, Any]] = {}
     closed: set[tuple] = set()
     texts: dict[tuple[str, int], list[Line]] = {}
+    empty: dict[tuple[str, int], list[int]] = {}  # pages of the three without a readable word: said, never passed over
     for entry in (letter or {}).get("evidence") or []:
         under = sections.get(entry.get("n"), "")
         for source in entry.get("sources") or [] if entry.get("in_letter") else []:
@@ -182,12 +183,14 @@ def clauses(conn, letter: dict[str, Any] | None, readable: frozenset[str], own: 
                 closed.add((doc, page, quote))
                 continue
             if (doc, page) not in texts:
-                texts[doc, page] = [(no, line) for no, text in W._pages(conn, doc, page) for line in (text or "").splitlines() if line.strip()]
+                stored = W._pages(conn, doc, page)
+                empty[doc, page] = [no for no, text in stored if not (text or "").strip()]
+                texts[doc, page] = [(no, line) for no, text in stored for line in (text or "").splitlines() if line.strip()]
             lines = texts[doc, page]
             place = _find(lines, quote, page) if quote else None
             span = clause_at(lines, place) if place else None
-            key = (doc, page, span if place else quote)
-            row = found.setdefault(key, {"document_id": doc, "document": source.get("document") or "", "page": page, "lines": lines if place else [], "span": span, "quotes": [], "sentences": [], "weight": 0})
+            key = (doc, page, span or quote)
+            row = found.setdefault(key, {"document_id": doc, "document": source.get("document") or "", "page": page, "lines": lines if place else [], "empty": empty[doc, page] if place else [], "span": span, "quotes": [], "sentences": [], "weight": 0})
             if quote and quote not in row["quotes"]:
                 row["quotes"].append(quote)
             if under == "basis":  # the list of sources decides nothing by itself
@@ -200,5 +203,5 @@ def clauses(conn, letter: dict[str, Any] | None, readable: frozenset[str], own: 
             main = False
     rows = sorted(found.values(), key=lambda r: -r["weight"])  # as in the letter where they weigh the same
     out = [{**{k: r[k] for k in ("document_id", "document", "page", "quotes")}, "sentences": [s if len(s) <= _LONGEST else s[:_LONGEST].rsplit(" ", 1)[0] + " \u2026" for s in r["sentences"][:_SENTENCES]],
-            "more_sentences": max(0, len(r["sentences"]) - _SENTENCES), "pages": printed(r["lines"], r["quotes"], r["span"])} for r in rows]  # fmt: skip
+            "more_sentences": max(0, len(r["sentences"]) - _SENTENCES), "pages": sorted([*printed(r["lines"], r["quotes"], r["span"]), *({"page": no, "pieces": []} for no in r["empty"])], key=lambda p: p["page"])} for r in rows]  # fmt: skip
     return {"clauses": out, "first": FIRST, "closed": len(closed)}

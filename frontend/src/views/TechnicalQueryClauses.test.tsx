@@ -9,7 +9,7 @@ vi.mock("../api/technicalQueries", () => ({ letterClauses }));
 afterEach(cleanup);
 
 const clause = (n: number, more: Partial<LetterClause> = {}): LetterClause => ({ document_id: "d1", document: "Lid book.pdf", page: n, quotes: ["the lid is grey"], sentences: [`The lid ${n} stays grey.`], more_sentences: 0, 
-  pages: [{ page: n, pieces: [{ t: "4.1 Lids\n", used: false, near: true }, { t: "The lid is grey", used: true, near: true }, { t: ", but blue where rain falls.", used: false, near: false }] }], ...more });
+  pages: [{ page: n, pieces: [{ t: "4.1 Lids\n", used: false, near: true }, { t: "The lid is grey", used: true, near: true }, { t: ", but blue where rain falls.", used: false, near: false }] }, { page: n + 1, pieces: [] }], ...more });
 const found = (clauses: LetterClause[], more = {}) => letterClauses.mockResolvedValue({ ok: true, data: { draft_id: "v1", clauses, first: 3, closed: 0, ...more } });
 
 describe("the clauses a reply decides by", () => {
@@ -20,7 +20,7 @@ describe("the clauses a reply decides by", () => {
     row.open = true;
     fireEvent(row, new Event("toggle"));
     const text = await screen.findByTestId("letter-clause-text");
-    expect(text.textContent).toBe("Page 14.1 Lids\nThe lid is grey, but blue where rain falls.");
+    expect(text.textContent).toBe("Page 14.1 Lids\nThe lid is grey, but blue where rain falls.Page 2The app cannot read this page (a scan or a drawing). Open page 2");
     expect([...text.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["The lid is grey"]);
     expect(screen.getByText("Lid book, page 1")).toBeTruthy();
     expect(screen.getByText(CLAUSES_LIMIT)).toBeTruthy();

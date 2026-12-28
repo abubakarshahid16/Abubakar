@@ -128,6 +128,15 @@ def test_p4_a_source_without_its_words_in_the_text_keeps_its_page(library):
     assert len(found) == 2 and all(c["pages"] == [] and c["page"] == 1 and c["quotes"] for c in found)
 
 
+def test_p1_a_neighbour_without_a_readable_word_is_said(library):
+    item = stored(library)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM pages WHERE document_id = 'spec' AND page_no = 2")
+        conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES ('spec', 2, ' ', 1, 0)")
+    for c in laid(item, library[1])["clauses"]:
+        assert [p["page"] for p in c["pages"]][:2] == [1, 2] and c["pages"][0]["pieces"] and c["pages"][1]["pieces"] == []
+
+
 def test_the_route_gives_them_for_the_newest_reply_and_only_from_papers_the_person_may_open(library):
     item = stored(library)
 
