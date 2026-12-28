@@ -83,7 +83,7 @@ def _found(answer: str, checked: set[str], by_ai: bool | set[str]) -> list[dict[
     from .answer import _AI_RECOMMENDATION_LOOSE
     from .technical_query_auto import _TO_BE_CHECKED
     from .sentence_guard import NOT_AN_ABBREVIATION
-    from .technical_query_letter import _LABEL
+    from .technical_query_letter import _LABEL, open_marks
     from .technical_query_reply_format import notes_span
 
     whole = re.compile(NOT_AN_ABBREVIATION)
@@ -117,7 +117,7 @@ def _found(answer: str, checked: set[str], by_ai: bool | set[str]) -> list[dict[
         bare = _without_labels(text).strip()
         if (by_ai is True or by_ai and _key(bare) in by_ai) and bare not in checked and RC.split_unsourced_cost(bare)[1]:
             kinds.append("cost")
-        if _TO_BE_CHECKED.search(bare) and not NEVER & set(kinds):  # a mark that is not one of the app's own: part of the sentence
+        if (_TO_BE_CHECKED.search(bare) or open_marks(bare)) and not NEVER & set(kinds):  # a mark that is not one of the app's own: part of the sentence
             kinds.append("marked")
         if kinds:
             out.append({"kinds": kinds, "text": text, "bare": bare, "start": start, "end": end})
