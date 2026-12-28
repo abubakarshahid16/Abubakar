@@ -482,7 +482,12 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
 #: still unanswered, but no day of it counts as late.
 _DROPPED = re.compile(r"(?:\d+\W+)?(?:(?:letter|request) )?(?:cancell?ed|duplicated?)\b.*")
 _HELD = re.compile(r"(?:(?:\d+\W+)?(?:hold|held)\b|.*\bon[ -]?hold\b).*")
-_NOT_HELD = re.compile(r"\b(?:not|no longer)(?: \w+)? on[ -]?hold\b|\b(?:hold|held)\b[\s,:-]*(?:(?:was|is|has been|now)\s+)?(?:lifted|released|removed)\b")
+#: A lift counts anywhere after the hold, unless the words between say it is still to come ("until data is released").
+_NOT_HELD = re.compile(
+    r"\b(?:not|no longer)(?: \w+)? on[ -]?hold\b"
+    r"|\b(?:released|removed) from (?:on[ -]?)?hold\b"
+    r"|^(?:(?!\b(?:hold|held)\b).)*\b(?:hold|held)\b(?:(?!\b(?:until|till|unless|when|once|pending|await\w*|to be|not|for)\b).)*\b(?:lifted|released|removed)\b"
+)
 
 
 def _log_says(line: dict, words: re.Pattern) -> bool:

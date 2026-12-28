@@ -1025,6 +1025,6 @@ def test_on_hold_is_held_whatever_it_waits_for(before, after):
     assert letters._log_says({"status": before + "on hold" + after}, letters._HELD)
 
 
-@pytest.mark.parametrize("said", ["Hold lifted", "On hold was lifted", "Hold, released", "On hold removed", "Not on hold", "No longer on hold", "Hold has been released, open", "Open", "Household items"])
+@pytest.mark.parametrize("said", ["Hold lifted", "On hold was lifted", "Hold, released", "On hold removed", "Not on hold", "No longer on hold", "Hold has been released, open", "On hold (lifted)", "On hold; released", "On hold. Released", "On hold / released", "Hold is now lifted", "Hold has now been lifted", "On hold since 3 Dec, released 10 Dec", "On hold status lifted", "Released from on hold", "Removed from on hold", "On hold - lifted", "On hold, now released", "Open", "Household items"])
 def test_a_hold_that_is_lifted_or_negated_is_no_hold(said):
     assert not letters._log_says({"status": said}, letters._HELD)
