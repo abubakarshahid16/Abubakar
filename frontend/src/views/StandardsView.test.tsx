@@ -129,6 +129,15 @@ describe("the library list: search and families", () => {
     expect(screen.queryByRole("button", { name: /API 610/ })).toBeNull();
   });
 
+  it("names the equal word that was looked for too", async () => {
+    mockApi({ standards: [...many(2), { ...base, id: "coat", filename: "SAES-Z-9.pdf", title: null, shown_title: "Invented coatings" }],
+      search: { ids: ["coat"], partial_match: false, read_as: [], also: [{ typed: "painting", read: "coating" }] } });
+    render(<StandardsView />);
+    await screen.findByRole("region", { name: "SAES standards" });
+    fireEvent.change(screen.getByLabelText("Search the standards library"), { target: { value: "painting" } });
+    expect(await screen.findByText('Also looked for "coating": engineers use it for the same thing.')).toBeTruthy();
+  });
+
   it("says nothing was found when the server cannot search, never Searching for ever", async () => {
     mockApi({ standards: many(3) });
     render(<StandardsView />);

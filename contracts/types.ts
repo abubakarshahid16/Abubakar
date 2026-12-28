@@ -325,11 +325,13 @@ export interface StandardRequirement {
 }
 
 /** GET /api/standards/search: which standards the words find, best match first (ids of rows the caller may read). `partial_match`: none
- *  has every word, these have all but one. `read_as`: mistyped words and the printed words they were read as. */
+ *  has every word, these have all but one. `read_as`: mistyped words and the printed words they were read as.
+ *  `also`: equal words looked for too ("painting", "coating"); an older server does not send it. */
 export interface StandardSearch {
   ids: string[];
   partial_match: boolean;
   read_as: { typed: string; read: string }[];
+  also?: { typed: string; read: string }[];
 }
 
 export interface StandardSummary {

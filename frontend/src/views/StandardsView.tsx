@@ -151,6 +151,9 @@ export function StandardsView({ isAdmin = false, missingFirst = false }: { isAdm
           {byServer && answer.read_as.length > 0 && (
             <p className="text-sm text-slateish-300">{answer.read_as.map((w) => `"${w.typed}" was read as "${w.read}".`).join(" ")}</p>
           )}
+          {byServer && (answer.also ?? []).length > 0 && (
+            <p className="text-sm text-slateish-300">Also looked for {(answer.also ?? []).map((w) => `"${w.read}"`).join(" and ")}: engineers use it for the same thing.</p>
+          )}
           {byServer && answer.partial_match && (
             <p className="text-sm text-slateish-300">No standard has all of these words. These have all but one.</p>
           )}

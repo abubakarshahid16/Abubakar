@@ -90,6 +90,8 @@ class StandardSearchOut(BaseModel):
     partial_match: bool
     #: Words that stand in no standard's name or title, and what they were read as.
     read_as: list[ReadAsOut]
+    #: Words looked for too, because engineers use them for the same thing ("painting", "coating").
+    also: list[ReadAsOut]
 
 
 @router.get("/api/standards/search", response_model=StandardSearchOut, responses=schemas.ERRORS_422)
@@ -99,17 +101,19 @@ def search_standards(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """The Documents page's word search over the standards the caller may read: number, title, kind, file name, and the standard's own
-    scope clause ("fire water pumps" finds the standard on them, whose file name is a number only)."""
+    scope clause ("fire water pumps" finds the standard on them, whose file name is a number only); equal words and what its text speaks of
+    (`standards_subject_search`)."""
     reject_unknown_params(request, {"q"})
-    from .. import document_register, document_register_list, document_register_search, paper_governs
+    from .. import document_register, document_register_list, paper_governs, standards_subject_search
 
     rows = [r for r in document_register_list.all_rows(scope, with_kept_apart=True) if r["role"] == standards_mod.COMPANY_STANDARD]
     about = paper_governs.clause_texts([r["document_id"] for r in rows])
-    found = document_register_search.rank(connect(), rows, q, dict(document_register.BUTTONS), about)
+    found = standards_subject_search.search(connect(), rows, q, dict(document_register.BUTTONS), about)
     return {
         "ids": sorted(found.scores, key=lambda d: (-found.scores[d], d)),
         "partial_match": found.partial,
         "read_as": [{"typed": a, "read": b} for a, b in found.read_as],
+        "also": [{"typed": a, "read": b} for a, b in found.also],
     }
 
 

@@ -6,9 +6,10 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app import access, db, helper_process, paper_covers, submittal_review, warmup
+from app import access, db, fts_index, helper_process, paper_covers, submittal_review, warmup
 from app import document_register_list as L
 from app import document_register_shown as shown
+from app import standards_subject_search as subject
 from app.main import app
 from tests.test_document_register_search import ALL, _paper, library  # noqa: F401 - fixture
 from tests.test_document_register_shown import STD, STD_PAGE, _doc, temp_db  # noqa: F401 - fixture
@@ -123,7 +124,7 @@ def _find(client, q: str) -> dict:
 
 
 def test_a_subject_is_found_in_the_scope_clause_its_name_first_and_the_phrase_before_loose_words(standards):
-    assert _find(standards, "fire water pumps") == {"ids": ["s4", "s1", "s2"], "partial_match": False, "read_as": []}
+    assert _find(standards, "fire water pumps") == {"ids": ["s4", "s1", "s2"], "partial_match": False, "read_as": [], "also": []}
     assert _find(standards, "firewater pump")["ids"][:2] == ["s4", "s1"]
     assert _find(standards, "widget")["ids"] == ["s3"]
     assert _find(standards, "SAES-Z-903")["ids"] == ["s3"] == _find(standards, "z 903")["ids"]
@@ -147,7 +148,7 @@ def test_a_standard_the_person_may_not_open_is_neither_found_nor_used(standards)
     app.dependency_overrides[access.current_scope] = lambda: may
     try:
         assert _find(standards, "fire water pumps")["ids"] == ["s2"]
-        assert _find(standards, "drivers") == {"ids": [], "partial_match": False, "read_as": []}
+        assert _find(standards, "drivers") == {"ids": [], "partial_match": False, "read_as": [], "also": []}
     finally:
         app.dependency_overrides.pop(access.current_scope)
 
@@ -236,3 +237,91 @@ def test_a_big_library_of_long_scope_clauses_is_searched_quickly(standards):
     began = time.process_time()
     search.rank(db.connect(), rows, "fire water pump", {}, about)
     assert time.process_time() - began < 0.6
+
+
+def _says(doc: str, *passages: str) -> None:
+    with db.connect() as c:
+        for n, text in enumerate(passages):
+            c.execute("INSERT INTO chunks(id, document_id, filename, ordinal, text, page_start, page_end, token_count, content_hash)"
+                      " VALUES (?, ?, '', ?, ?, 1, 1, 9, ?)", (f"{doc}-{n}", doc, n, text, f"{doc}-{n}"))  # fmt: skip
+    fts_index.ensure_schema()
+    fts_index.index_document(doc)
+
+
+def test_an_equal_word_is_looked_for_too_and_named(standards):
+    _doc("coat", "Protective Coatings SAES-Z-905.pdf", "", role=STD)
+    _doc("ground", "Grounding SAES-Z-906.pdf", "", role=STD)
+    assert _find(standards, "painting") == {"ids": ["coat"], "partial_match": False, "read_as": [], "also": [{"typed": "painting", "read": "coating"}]}
+    assert _find(standards, "earthing")["ids"] == ["ground"]
+    assert _find(standards, "coatings")["ids"] == ["coat"], "the other way round nothing is lost"
+    assert _find(standards, "widget")["also"] == []
+
+
+def test_what_a_standard_speaks_of_finds_it_and_a_single_mention_does_not(standards):
+    _doc("coat", "Protective Coatings SAES-Z-905.pdf", "", role=STD)
+    _says("coat", *["The coating of steel is done in the shop."] * 6)
+    _says("s3", "Steel is delivered with its coating.", *["Widgets are invented."] * 6)
+    _says("contract", *["The coating of steel is done in the shop."] * 6)
+    assert _find(standards, "painting of steel")["ids"] == ["coat"], "one mention is no subject, and a paper outside the library is never named"
+
+
+def test_words_far_apart_in_a_scope_clause_come_after_a_standard_that_speaks_of_them(standards):
+    _doc("pumps", "Centrifugal Pumps SAES-Z-907.pdf", "", role=STD)
+    _says("pumps", *["The fire pump starts by itself."] * 8, *["Seals."] * 4)
+    ids = _find(standards, "fire pump")["ids"]
+    assert ids[0] == "s4" and ids.index("pumps") < ids.index("s2")
+
+
+def test_the_text_of_a_paper_outside_the_callers_list_finds_nothing(standards):
+    _doc("coat", "Protective Coatings SAES-Z-905.pdf", "", role=STD)
+    _says("coat", *["The coating of steel is done in the shop."] * 6)
+    rows = [{"document_id": "s3", "name": "SAES-Z-903.pdf", "title": None, "number": "SAES-Z-903", "button": "standard", "type_words": "Standard"}]
+    assert subject.search(db.connect(), rows, "coating of steel", {}, {}).scores == {}
+
+
+def test_a_number_is_searched_as_a_number_only(standards):
+    _says("s1", *["Compare SAES-Z-903 for steel."] * 9)
+    assert _find(standards, "SAES-Z-903")["ids"] == ["s3"]
+
+
+@pytest.mark.parametrize(
+    ("q", "found", "others", "also"),
+    [
+        # (words, (title, what its text says), other papers that must stay out, the word the page names)
+        ("ups", ("Power Supplies", "The uninterruptible power supply feeds the panel."), [("Isolation Valves", "The valve upstream is closed; an upset is avoided."), ("Upstream Works", "Upstream.")], ["uninterruptible power supply"]),
+        ("steam generator", ("Steam Generators", "The steam generator is fired."), [("Diesel Genset", "The genset uses no steam.")], []),
+        ("noise", ("Noise Control", "The noise is below the limit."), [("Acoustic Emission Testing", "Acoustic emission finds cracks."), ("Weld Quality", "Sound practice and soundness.")], []),
+        ("crane", ("Cranes", "The crane lifts."), [("Hoists", "The hoist lifts.")], []),
+        ("h2s", ("Hydrogen Sulfide Safety", "The hydrogen sulfide alarm rings."), [], ["hydrogen sulfide"]),
+        ("non-destructive testing", ("NDT of Welds", "NDT is done by a level II person."), [], ["ndt"]),
+        ("nde", ("Weld Checks", "Non-destructive testing is done."), [("Double Ended Switchgear", "Ended.")], ["non destructive testing"]),
+        ("fire fighting", ("Firefighting", "Firefighting water."), [("Fire Proofing of Steel", "Passive fire protection by concrete.")], []),
+        ("relief valves", ("Pressure Devices", "The PSV is set."), [], ["psv"]),
+        ("hydrostatic test", ("Shop Tests", "The hydrotest is done."), [("Pneumatic Tests", "The pneumatic pressure test is done with air.")], ["hydrotest"]),
+        ("nondestructive testing", ("NDE of Welds", "NDE is done."), [("Double Ended Switchgear", "Ended.")], ["nde"]),
+        ("painting", ("Tank Work", "The coating is applied."), [], ["coating"]),
+    ],
+)  # fmt: skip
+def test_equal_words_are_equal_and_no_wider_and_the_page_names_them(standards, q, found, others, also):
+    for n, (title, text) in enumerate([found, *others]):
+        _doc(f"p{n}", f"{title} SAES-Z-92{n}.pdf", "", role=STD)
+        _says(f"p{n}", *[text] * 8, *["Other words."] * 2)
+    answer = _find(standards, q)
+    assert (answer["ids"], [a["read"] for a in answer["also"]]) == (["p0"], also)
+
+
+@pytest.mark.parametrize(
+    ("q", "title", "text"),
+    [
+        ("welds", "Shop Checks", "The welds are checked."),
+        ("pipe supports", "Steel Structures", "The pipes stand on supports."),
+        ("tank painting", "Steel Structures", "The tanks get a coating."),
+        ("bolt torque", "Flanged Joints", "The bolts get a torque."),
+        ("pump vibration", "Rotating Machines", "The pumps are checked for vibration."),
+        ("weld repair", "Fabrication", "Welding repair is allowed once."),
+    ],
+)
+def test_a_short_word_that_is_no_name_keeps_its_endings_in_the_text(standards, q, title, text):
+    _doc("a", f"{title} SAES-Z-930.pdf", "", role=STD)
+    _says("a", *[text] * 8, *["Other words."] * 2)
+    assert _find(standards, q)["ids"] == ["a"]
