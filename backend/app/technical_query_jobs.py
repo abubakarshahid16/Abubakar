@@ -243,9 +243,10 @@ def _attachments_reading(query_id: str) -> bool:
     """True while a paper this query took in (not a signature picture) is still being read by the ingest worker."""
     from . import states
 
-    # the ingest worker's own "finished" set. STOPPED is in it: a stopped paper settles at once, and the draft's
-    # material says "this attachment was stopped before it was fully read" (`technical_query_material`, #2052)
-    settled = sorted(states.TERMINAL_STATES | {states.PARTIALLY_SEARCHABLE})
+    # STOPPED is a finished state: a stopped paper settles at once, and the draft's material says "this attachment was stopped before it was
+    # fully read" (`technical_query_material`, #2052). PARTIALLY_SEARCHABLE is not: a scan is recognised in it, and the preparation takes no
+    # paper from it (audit of 28 Dec 2026: the form's question stayed empty and nothing prepared the query again)
+    settled = sorted(states.TERMINAL_STATES)
     with connect() as conn:
         return (
             conn.execute(
@@ -258,6 +259,31 @@ def _attachments_reading(query_id: str) -> bool:
             ).fetchone()
             is not None
         )
+
+
+def papers_read_later() -> list[str]:
+    """The queries prepared again because a paper of theirs was read, or linked, after their last preparation began (audit of 28 Dec 2026: a
+    restart in the middle of an import, or a reading longer than READING_WAIT, left the reply without the form). Only a preparation that keeps what
+    was read then (`read`) is looked at, so no older query is prepared again; over a person's work nothing is written (`technical_query_follow_up`)."""
+    from . import access, technical_query_follow_up
+
+    again = []
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT j.query_id, j.caller_json FROM {TABLE} j WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
+            f"AND NOT EXISTS (SELECT 1 FROM {TABLE} n WHERE n.query_id=j.query_id AND (n.created_at>j.created_at OR (n.created_at=j.created_at AND n.rowid>j.rowid)))"
+        ).fetchall()
+        for row in rows:
+            caller = json.loads(row["caller_json"])
+            if technical_query_follow_up.papers_read(conn, row["query_id"]) - set(caller["read"]) and not _attachments_reading(row["query_id"]):
+                again.append((row["query_id"], caller))
+    for query_id, caller in again:
+        scope = access.scope_for_user(caller["user_id"])
+        with connect() as conn:
+            technical_queries._event(conn, query_id, technical_query_follow_up.PAPER_EVENT, None, "a paper was read after the preparation had begun: prepared again")
+        enqueue(query_id, scope.readable_with_attachments, scope.user_id, scope.is_admin, scope.unrestricted, start_thread=False, follow_up=True,
+                automatic=bool(caller.get("auto")), no_local_draft=bool(caller.get("no_local_draft")), rulings_viewer=caller.get("rulings_viewer"))  # fmt: skip
+    return [query_id for query_id, _caller in again]
 
 
 def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
@@ -275,6 +301,10 @@ def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
     _set(job_id, state="running", label="starting", started_at=technical_queries.now())
     with connect() as conn:  # read once it runs: until then a new e-mail may have changed what it is asked for (`enqueue`)
         caller = json.loads(conn.execute(f"SELECT caller_json FROM {TABLE} WHERE id=?", (job_id,)).fetchone()[0])
+        from . import technical_query_follow_up
+
+        caller["read"] = sorted(technical_query_follow_up.papers_read(conn, row["query_id"]))  # what is read later is seen by it (`papers_read_later`)
+        conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=?", (json.dumps(caller), job_id))
 
     def progress(done: int, total: int, label: str) -> None:
         _set(job_id, progress_done=done, progress_total=total, label=label)
@@ -427,6 +457,10 @@ def _loop() -> None:
             technical_query_files.check_stored(_stop.is_set)  # a paper from the library comes without the upload's safety check
         except Exception as exc:  # noqa: BLE001 - logged by its class; an unchecked paper stays closed, the preparations go on
             log.warning("technical query: stored files were not safety checked (%s)", type(exc).__name__)
+        try:
+            papers_read_later()
+        except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations go on
+            log.warning("technical query: papers read later were not looked for (%s)", type(exc).__name__)
         with connect() as conn:
             nxt = next_ready(conn, busy)
         if nxt is None:
