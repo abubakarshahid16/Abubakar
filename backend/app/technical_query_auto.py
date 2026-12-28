@@ -777,7 +777,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         if reason in out:
             rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
-    if _TO_BE_CHECKED.search(rest):
+    from .technical_query_letter import open_marks
+
+    if _TO_BE_CHECKED.search(rest) or open_marks(rest):  # and whatever else the letter takes out as open: never gone without a hold
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)

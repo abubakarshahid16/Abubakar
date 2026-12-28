@@ -1,5 +1,5 @@
 /** The way to the 3D view of the project (owner, 27 Dec 2026): a still picture that opens it, only for who may. The view itself loads when it
- *  is opened. It stands right under the band: the band says what is urgent, so that stays the first thing on the page. */
+ *  is opened. It is the first thing on the page (owner, 28 Dec 2026), low enough that what is urgent is still seen under it. */
 import { useEffect, useState } from "react";
 
 import { CARD_PICTURE, PROJECT_FILM, projectView } from "../../api/projectView";

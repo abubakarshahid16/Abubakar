@@ -11,7 +11,7 @@ import "./kitTop.css";
 const n = (value: number) => value.toLocaleString("en-US");
 
 /** The one matter that comes first, as the page's own headline. */
-export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, actions, by, note }: { /** Whose words it is, when they were made, and who checks them. */ by?: string; id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
+export function TopLead({ id, tag, title, words, known, advice, who, go, onGo, eyebrow, actions, by, note }: { /** Whose words it is, when they were made, and who checks them. */ by?: string; id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; /** The next step. */ advice?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
   return (
     <div className="kit-top">
       <div className="kit-top__text">
@@ -19,6 +19,7 @@ export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, 
         <h1 id={id} className="kit-band__title">{tag ? <><span className="kit-top__tag">{tag}</span>{" "}</> : null}{title}</h1>
         {words ? <p className="kit-top__words">{words}</p> : null}
         {known ? <p className="kit-top__words"><strong>Known already:</strong> {known}</p> : null}
+        {advice ? <p className="kit-top__words"><strong>What to do:</strong> {advice}</p> : null}
         {by ? <p className="kit-band__updated">{by}</p> : null}
         {go || who ? <p className="kit-top__act">{go ? <button type="button" className="kit-btn kit-btn--primary" onClick={onGo}>{go}</button> : null}{who ? <span>Who: {who}</span> : null}</p> : null}
         {note ? <p className="kit-band__updated">{note}</p> : null}

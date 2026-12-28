@@ -86,6 +86,8 @@ function MoreDecisions({ decisions }: { decisions: Decision[] }) {
 }
 
 export interface Question { key: string; tone: "lose" | "save" | "delay" | "right"; ask: string; /** The most important first. */ points: Decision[]; /** Said when there is no point. */ none: string }
+/** The matter that leads the page is told whole at its top: where its question has another point, that one is told here and the first is folded. */
+const atTheTop = (points: Decision[]) => (points[0]?.first && points[1] && points[1].proven !== false ? [points[1], points[0], ...points.slice(2)] : points);
 /** One matter seen from the reader's own interest: a few questions, each with its most important point and the others folded under it. */
 export function Questions({ id, title, lead, aside, questions, children }: { id: string; title: string; lead?: string; aside?: ReactNode; questions: Question[]; children?: ReactNode }) {
   return (
@@ -93,7 +95,7 @@ export function Questions({ id, title, lead, aside, questions, children }: { id:
       <div className="kit-decide__head"><h2 id={id} className="kit-part-title">{title}</h2>{aside ? <div className="kit-decide__aside">{aside}</div> : null}</div>
       {lead ? <p className="kit-decide__lead">{lead}</p> : null}
       <div className="kit-asks">
-        {questions.map((q) => (
+        {questions.map(({ points, ...q }) => ({ ...q, points: atTheTop(points) })).map((q) => (
           <section key={q.key} className={`kit-asks__one kit-asks__one--${q.tone}`} aria-labelledby={`${id}-${q.key}`}>
             <h3 id={`${id}-${q.key}`} tabIndex={-1}>{q.ask}</h3>
             {q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
@@ -143,6 +145,13 @@ export function Doors({ id, title, doors, children }: { id: string; title: strin
       {children}
     </section>
   );
+}
+
+/** The way to each part of a long page, one press each. */
+export function JumpTo({ label, places }: { label: string; places: Array<{ /** Of the part's heading; the first one that is on the page. */ ids: string[]; name: string }> }) {
+  const calm = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const go = (ids: string[]) => { const at = ids.map((id) => document.getElementById(id)).find(Boolean); if (!at) return; at.tabIndex = -1; at.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); at.focus({ preventScroll: true }); };
+  return <nav className="kit-jump" aria-label={label}><span aria-hidden="true">{label}:</span>{places.map((p) => <button key={p.name} type="button" onClick={() => go(p.ids)}>{p.name}</button>)}</nav>;
 }
 
 /** What is new since this reader was last here, in one line. */
