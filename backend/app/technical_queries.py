@@ -1295,6 +1295,7 @@ def get(
         result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in technical_query_unread.lines(conn, result)]
         result["question_changed"] = bool(result["drafts"] and result["drafts"][-1].get("for_earlier_wording"))
         result["mail_cut"] = technical_query_unread.mail_cut(conn, query_id)
+        result["files_missing"] = technical_query_unread.files_missing(conn, query_id)
         in_mail = set(technical_query_unread.sketches(conn, query_id))
         for attachment in (a for m in result["messages"] for a in m["attachments"]):
             attachment["picture_not_read"] = bool(attachment.get("inline_picture")) and attachment["filename"] in in_mail

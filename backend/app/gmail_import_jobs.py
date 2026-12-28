@@ -380,18 +380,18 @@ def _try_again_later(job_id: str, tried: int, mailbox_id: str) -> None:
     _set(job_id, state="queued", error=WAITING_SENTENCE, attempts=attempts, retry_at=_later_than(wait))
 
 
-def _import_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None):
+def _import_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None, last_try=False):
     """One message (`_read_one`). One that is read now, or is none to import, is no e-mail the poll gave up on any more."""
     from . import gmail_worker
 
-    done = _read_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject)
+    done = _read_one(job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject, last_try)
     if done is not False:
         gmail_worker.forget_failure(box["id"], message_id)
     return done
 
 
 def _read_one(
-    job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None
+    job_id, client, box, label_id, admin_role, message_id, progress_failed, known_subject=None, last_try=False
 ) -> bool:
     """One message, in its own transaction(s); returns True when imported (or already imported), the reason (`gmail_worker.skip_reason`) when it is
     not one to import, False when it failed (counted and named)."""
@@ -407,7 +407,7 @@ def _read_one(
             return skipped
         kept = gmail_worker._process_message(
             client, message_id, mailbox_id=box["id"], actor_user_id=box["owner_user_id"], admin_role=admin_role,
-            label_id=label_id, mailbox_address=box["email"], message=message,
+            label_id=label_id, mailbox_address=box["email"], message=message, last_try=last_try,
         )  # fmt: skip
         if (kept or {}).get("letter"):  # a letter: said apart, never counted as a question
             return letter_mail.IN_LETTERS
@@ -522,7 +522,7 @@ def _poll(job_id, client, box, admin_role) -> None:
         if _stop.is_set():
             raise Interrupted()
         ok = _import_one(
-            job_id, client, box, box["label_id"], admin_role, message_id, lambda: None, known_subject
+            job_id, client, box, box["label_id"], admin_role, message_id, lambda: None, known_subject, last_try=True
         )
         done += 1 if ok else 0
         failed += 0 if ok else 1
