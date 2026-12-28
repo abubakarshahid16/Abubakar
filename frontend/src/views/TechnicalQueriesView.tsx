@@ -22,6 +22,7 @@ import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
+import { DecidingClauses } from "./TechnicalQueryClauses";
 import { WhatNow, mailOf, withAnswer, PLACES } from "./TechnicalQueryAtAGlance";
 import { LetterWithEvidence, decideNotes } from "./TechnicalQueryLetter";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
@@ -736,6 +737,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   // a reply known from outside the app: a person marks the question as answered without approving another reply
   const recorded = selected?.inbox?.on_record ?? null;
+  /** Words for the remark, joined to what stands there, and the page goes to it. */
+  const intoRemark = (draftId: string, words: readonly string[]) => { setRemarks((now) => ({ ...now, [draftId]: withAnswer(now[draftId] ?? "", words) })); setUsingAnswer((now) => ({ draftId, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); };
   /** The AI may be asked to correct this reply with a remark (`TechnicalQueryRemark`). */
   const mayRemark = Boolean(selected && current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id);
   /** The one next step stands on top (owner, 25 Dec 2026): for a reply to decide on, and for an approved one that is not marked as answered. */
@@ -913,7 +916,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
             onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
-            onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
+            onUseAnswer={mayRemark ? (words) => intoRemark(current.id, words) : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
             open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: decideNotes(current.letter?.notes ?? []).decide.length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -1031,6 +1034,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!decided && decisionMarks.length > 0 && <div id={PLACES.points} data-testid="decision-marks" className="mt-6 scroll-mt-4">
             <PointsToCheck marks={decisionMarks} listedAbove={heldPoints.map((p) => p.sentence)} />
           </div>}
+          {/* under every warning, never in place of one */}
+          {!decided && mayRemark && current && <DecidingClauses key={current.id} queryId={selected.id} draftId={current.id} busy={busy} onRemark={(words) => intoRemark(current.id, [words])} />}
           {replySources}
           {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}
