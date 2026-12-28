@@ -47,6 +47,9 @@ def test_a_text_gmail_does_not_have_is_said_in_the_mail(answer):
     assert _read(both, {"T": answer}).body.strip() == "Which rating has the flange?"
     other = _part("multipart/alternative", parts=[_part("text/plain", text="Which rating has the flange?"), _part("text/html", "H")])
     assert _read(other, {"H": answer}).body == f"Which rating has the flange?\n\n{OTHER_NOT_READ}"
+    mixed = _part("multipart/mixed", parts=[_part("text/html", "H"), _part("application/pdf", "P", name="a.pdf"), _part("text/html", text="<p>Sent from a phone</p>")])
+    nested = _read(_part("multipart/alternative", parts=[_part("text/plain", text="Which rating has the flange?"), mixed]), {"H": answer}).body
+    assert nested.startswith("Which rating has the flange?") and "Sent from a phone" in nested and nested.endswith(OTHER_NOT_READ)
     neither = _part("multipart/alternative", parts=[_part("text/plain", "T"), _part("text/html", "H")])
     assert _read(neither, {"T": answer, "H": answer}).body.strip() == TEXT_NOT_READ
 

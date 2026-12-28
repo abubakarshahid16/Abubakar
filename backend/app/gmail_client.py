@@ -330,8 +330,12 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
-    if plain.strip() and rich.strip() == TEXT_NOT_READ:  # the version that came is read, and it is said that the other did not come
-        return plain if plain.strip() == TEXT_NOT_READ else plain.rstrip() + "\n\n" + OTHER_NOT_READ
+    if plain.strip() and TEXT_NOT_READ in rich:  # the version that came is read, and it is said that the other did not come
+        rest = rich.replace(TEXT_NOT_READ, "").strip()
+        if plain.strip() != TEXT_NOT_READ:
+            return (_with_the_rest(plain, rest) if rest else plain).rstrip() + "\n\n" + OTHER_NOT_READ
+        if not rest:
+            return plain
     if plain.strip():
         from .technical_query_company_words import mail
 
