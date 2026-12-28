@@ -36,6 +36,7 @@ from . import (
     company_way_of_deciding,
     errors,
     letter_choices,
+    letter_final,
     letter_papers,
     letter_reader,
     letter_reply_checks,
@@ -536,6 +537,10 @@ def _write(job: Job) -> dict[str, Any]:
         other = library_reader.Reader(within, hand_over=gate)  # its own look into the library, through the same gate
         made, seconds, more = _second_read(made, got, whole, "\n\n".join([*told, *beside_it]), reader, other, ask=ask, checked=checked, stop=job.stop, alone=job.document_id if alone else "")
         kept_back, opened, away = kept_back + more, reader.opened | other.opened, away | other.withheld
+    if job.kind == REPLY and technical_query_second_reader.enabled():
+        files = [(job.document_id, row["reference"]), *((d, reader.line(d)) for d in beside if d != job.document_id)]
+        made, more = _last_check(made, own[0]["text"], files, "\n".join(told), library_reader.Reader(frozenset(), hand_over=gate), ask=ask, stop=job.stop)
+        seconds += more
     made = letter_reply_checks.again({**made, "kept_back": kept_back, "alone": max(pages, 1) if alone else 0, "missing": papers.fault if job.kind == REPLY else "", "beside": unsaid}, rows)
     if more := [x for x in (letter_vendors.FAILED if vendors is None else letter_vendors.unopened(vendors, opened) if job.kind == REPLY else "", _lost(before, made, rows) if job.kind == REPLY else "", _step_lost(before, made) if job.kind == REPLY else "", _typed_lost(before, made), _unopened(job.document_id, opened, reader.pictured | (other.pictured if other else set()))) if x]:
         made["beside"] = [*made["beside"], *more]
@@ -555,6 +560,26 @@ def _write(job: Job) -> dict[str, Any]:
     made["knew"] = [x["letter"] for x in row.get("later") or [] if next((r["document_id"] for r in rows if r["letter"] == x["letter"]), None) in given]
     made |= {"examples": sorted(examples), "pages": len(reader.opened), "papers": len({d for d, _p in reader.opened}), "rests": sorted(gate.given), "used": sorted((reader.handed | own_files | same_from | (gate.given - given)) & gate.given), "files": sorted(own_files | {d for d, _p in reader.opened})}
     return {"made": made, "model": got.model, "seconds": seconds}
+
+
+def _last_check(made: dict[str, Any], contractor: str, files: list[tuple[str, str]], known: str, reader, *, ask, stop) -> tuple[dict[str, Any], float]:
+    """(the reply after `letter_final` has compared it with its own notes and with the files that came with the letter, the seconds it took).
+    A fault in here never costs the letter: it stays, and a person is told."""
+    F = letter_final
+    unread = {**made, "second": [*made.get("second", []), F.NOT_FINISHED]}
+    if stop.is_set():
+        return unread, 0
+    try:
+        with connect() as conn:
+            found = [(claim, F.lines(conn, files, claim)) for claim in F.claims(made["letter"])]
+        looked = ask(F.BRIEF, F.task(made, contractor, found), reader, step=F.STEP, seconds=F.SECONDS)
+        asked = F.edits(looked.text) if looked.ended == claude_session.FINISHED else None
+        if asked is None:
+            return unread, looked.seconds
+        after, told = F.apply(made, asked, "\n".join([contractor, known, *made.get("second", []), *(x for _claim, rows in found for x in rows)]))
+        return {**after, "second": [*after.get("second", []), *told]} if told else after, looked.seconds
+    except Exception as exc:  # noqa: BLE001 - logged by type; the letter is kept as it was and a person is told
+        return errors.fell_back("letter_reply: the last check failed; the letter is kept", exc, (unread, 0))
 
 
 def _pages_of(document_id: str) -> int:
