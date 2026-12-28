@@ -170,6 +170,7 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
                 log.info("technical query: a file in a zip was not accepted (%s)", type(exc).__name__)
                 _close(stored["id"], attachment_safety.UNREADABLE, exc.message)
             except Exception as exc:  # noqa: BLE001 - it may go at the next try; the others go on
+                log.warning("technical query: a file in a zip was not stored (%s)", type(exc).__name__)
                 failed = failed or exc
         if failed:
             raise failed
