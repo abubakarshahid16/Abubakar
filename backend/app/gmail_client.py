@@ -256,6 +256,7 @@ def _decode(data: str | None) -> str:
     )
 
 
+OTHER_NOT_READ = "[The formatted version of this e-mail is very large and could not be read. Open the e-mail itself.]"
 TEXT_NOT_READ = "[The text of this e-mail is very large and could not be read. Open the e-mail itself.]"
 
 
@@ -329,6 +330,8 @@ def _body(part: dict[str, Any]) -> str:
             plain = plain or text
         else:
             rich = text or rich  # the last version is the fullest one
+    if plain.strip() and rich.strip() == TEXT_NOT_READ:  # the version that came is read, and it is said that the other did not come
+        return plain if plain.strip() == TEXT_NOT_READ else plain.rstrip() + "\n\n" + OTHER_NOT_READ
     if plain.strip():
         from .technical_query_company_words import mail
 

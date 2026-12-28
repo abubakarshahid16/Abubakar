@@ -5,7 +5,7 @@ import base64
 import httpx
 import pytest
 
-from app.gmail_client import TEXT_NOT_READ, GmailApiClient
+from app.gmail_client import OTHER_NOT_READ, TEXT_NOT_READ, GmailApiClient
 
 
 def _part(mime, id_=None, text=None, name="", charset="utf-8", parts=()):
@@ -44,7 +44,11 @@ def test_a_mail_that_is_one_large_text_is_read_in_its_own_letters():
 def test_a_text_gmail_does_not_have_is_said_in_the_mail(answer):
     assert _read(_part("text/html", "H"), {"H": answer}).body.strip() == TEXT_NOT_READ
     both = _part("multipart/alternative", parts=[_part("text/plain", "T"), _part("text/html", text="<p>Which rating has the flange?</p>")])
-    assert "Which rating" in _read(both, {"T": answer}).body
+    assert _read(both, {"T": answer}).body.strip() == "Which rating has the flange?"
+    other = _part("multipart/alternative", parts=[_part("text/plain", text="Which rating has the flange?"), _part("text/html", "H")])
+    assert _read(other, {"H": answer}).body == f"Which rating has the flange?\n\n{OTHER_NOT_READ}"
+    neither = _part("multipart/alternative", parts=[_part("text/plain", "T"), _part("text/html", "H")])
+    assert _read(neither, {"T": answer, "H": answer}).body.strip() == TEXT_NOT_READ
 
 
 @pytest.mark.parametrize("answer", [401, 403, 429, 503])
