@@ -729,6 +729,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   /** The reply a reviewer can decide on now: the one shown as the current one, waiting. */
   const toDecide = Boolean(selected && current && selected.can_review && selected.status === "awaiting_review" && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording);
   /** The reply is approved or sent, and this person may record that the contractor has it. */
+  /** The e-mails a person must look at, by what became of them. */
+  const lookAt = ([["given_up", "could not be read in"], ["not_taken", "not taken in"]] as const)
+    .map(([key, words]) => [mailboxes.reduce((n, mailbox) => n + (mailbox[key]?.length ?? 0), 0), words] as const).filter(([n]) => n > 0);
+  const lookAtAll = lookAt.reduce((n, [count]) => n + count, 0);
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   // a reply known from outside the app: a person marks the question as answered without approving another reply
   const recorded = selected?.inbox?.on_record ?? null;
@@ -792,6 +796,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         </div>)}
             </>,
             messages: <>
+        {/* ONE BOX, folded: with ten e-mails named in full the list of questions began two screens down (walk of 28 Dec 2026) */}
+        {lookAtAll > 0 && <Notice tone="warn" title={`${lookAtAll} e-mail${lookAtAll === 1 ? " is" : "s are"} not in this list: a new question may be among them`}>
+          <Fold title={`${lookAt.map(([c, words]) => `${c} ${words}`).join(", ")}: look at them`} testId="mails-to-look-at"><div className="space-y-3">
         {mailboxes.filter((mailbox) => mailbox.given_up?.length).map((mailbox) => <Notice key={mailbox.id} tone="warn" title={`${mailbox.given_up!.length} e-mail${mailbox.given_up!.length === 1 ? "" : "s"} could not be read in`}>
           <p>The app tried three times and stopped: {mailbox.given_up!.slice(0, 5).map(formatWhen).join("; ")}{mailbox.given_up!.length > 5 ? "; and earlier ones" : ""}. It may be a new question that is not in this list. Try again, or look in the mailbox around that time.</p>
           <Row><Button size="sm" variant="primary" disabled={busy || importing} onClick={() => { setError(null); void technicalQueriesApi.importAgain(mailbox.id).then((result) => { if (!result.ok) { setError(result.error.message); return; } void technicalQueriesApi.mailboxes().then((listed) => { if (listed.ok) setMailboxes(listed.data.items); }); }); }}>Try to read it again</Button>
@@ -805,6 +812,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
               <Button size="sm" disabled={busy} onClick={() => sayWhatItIs(mailbox.id, mail.id, false)}>No question</Button></Row></li>)}</ul>
           {mailbox.not_taken!.length > 10 && <p className="mt-2">{mailbox.not_taken!.length - 10} more come up when these are done.</p>}
         </Notice>)}
+          </div></Fold>
+        </Notice>}
         {gmailReturn === "admin_must_allow" && <p role="alert" className="mt-4 text-sm text-warn-500">Your company's Google admin must allow this app.</p>}
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Google's permission is saved. Open your query again to go on. A new mailbox still needs its label, below.</p>}

@@ -75,10 +75,8 @@ const SHORT = new Set("AIR ALL ANY ARE BOX DAY DRY DUE GAS HOT ITS KEY LAW LOW M
 
 export const shortNumber = (reference: string) => `L-${Number(/-L-0*(\d+)/.exec(reference)?.[1] ?? "0")}`;
 
-export function finds(words: string, x: Letter): boolean {
-  const hay = [x.reference, shortNumber(x.reference), x.subject, x.person, KINDS[x.kind].name, ...x.replies.map((r) => r.reference)].join(" ").toLowerCase();
-  return words.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
-}
+/** What a letter can be found by. */
+export const findWords = (x: Letter): string => [x.reference, shortNumber(x.reference), x.subject, x.person, KINDS[x.kind].name, ...x.replies.map((r) => r.reference)].join(" ");
 
 /** Most days past the date first, then the nearest date; then the number. Inside one kind this is the server's `first_order`; the list shows all kinds by date. */
 export const byUrgency = (a: Letter, b: Letter) => b.days_late - a.days_late || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.reference.localeCompare(b.reference);
