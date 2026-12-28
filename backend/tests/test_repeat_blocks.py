@@ -59,29 +59,67 @@ def repo(tmp_path):
     ("line", "stops"),
     [
         ("assert time.monotonic() - began < 5", True),
-        ("assert found and time.perf_counter() - start <= 0.5", True),
-        ("took = time.perf_counter() - start\n+    assert took < 2", True),
-        ("assert time.process_time() - start < 1", False),
+        ("assert found and time.perf_counter() - began <= 0.5", True),
+        ("assert 2 > time.monotonic() - began", True),
+        ("assert (\n        time.monotonic() - began < 2\n    ), 'slow'", True),
+        ("took = time.perf_counter() - began\n    assert took < 2", True),
+        ("assert time.process_time() - began < 1", False),
         ("assert time.monotonic() - began < 60", False),
+        ("assert time.monotonic() - began < 2 * 60", False),
+        ("assert time.monotonic() - began < 1e3", False),
+        ("assert len(rows) < 3 and time.monotonic() - began < 60", False),
+        ("assert time.monotonic() - began > 2", False),
         ("assert row['elapsed_seconds'] < 5", False),
-        ("assert len(found) < 5", False),
         ("began = time.monotonic()", False),
     ],
 )
 def test_a_short_limit_on_the_wall_clock_stops(B, line, stops):
-    assert (
-        bool(B.clock_in_a_test(f"+++ b/backend/tests/test_a.py\n+    {line}\n"))
-        is stops
-    )
+    source = f"def test_a():\n    {line}\n"
+    assert bool(B.clock_in_a_test(source, set(range(1, 9)))) is stops
+    assert B.clock_in_a_test(source, set()) == []  # an old line stops nothing
 
 
-def test_an_old_line_that_goes_away_stops_nothing(B):
-    assert (
-        B.clock_in_a_test(
-            "+++ b/backend/tests/test_a.py\n-    assert time.monotonic() - began < 5\n"
-        )
-        == []
+def test_the_same_name_in_another_test_is_another_thing(B):
+    source = "def test_a():\n    took = time.monotonic() - began\n\n\ndef test_b():\n    assert took < 5\n"
+    assert B.clock_in_a_test(source, set(range(1, 9))) == []
+
+
+def test_only_the_new_lines_of_a_push_are_read(B, repo, capsys):
+    old = "def test_a():\n    assert time.monotonic() - began < 5\n"
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "backend/tests/test_a.py", old, "Tests: old")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "checkout", "-q", "-B", "work")
+    _commit(
+        repo,
+        "backend/tests/test_a.py",
+        old + "\n\ndef test_b():\n    pass\n",
+        "Tests: another",
     )
+    assert B.main(["--root", str(repo)]) == 0
+    _commit(
+        repo,
+        "backend/tests/test_a.py",
+        old + "\n\ndef test_b():\n    assert time.monotonic() - began < 1\n",
+        "Tests: another",
+    )
+    assert B.main(["--root", str(repo)]) == 1
+    assert "test_a.py line 6" in capsys.readouterr().out
+
+
+def test_what_to_do_is_never_cut_off_by_the_push_check(B, repo, capsys):
+    long = "An invented and very long title " * 8
+    _git(repo, "checkout", "-q", "main")
+    for n in range(9):
+        for name in ("letter_a", "letter_b", "technical_query_c"):
+            _commit(repo, f"backend/app/{name}.py", f"X = {n}\n", f"{long} {name} {n}")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "checkout", "-q", "-B", "work")
+    for name in ("letter_a", "letter_b", "technical_query_c"):
+        _commit(repo, f"backend/app/{name}.py", "X = 99\n", "Letters: again")
+    assert B.main(["--root", str(repo)]) == 1
+    shown = capsys.readouterr().out.strip()[-1500:]
+    assert "CHANGED AGAIN AND AGAIN" in shown and "Tried before:" in shown
 
 
 def test_an_answer_file_changed_again_stops_until_a_commit_says_what_was_tried(

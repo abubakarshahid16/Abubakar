@@ -10,6 +10,7 @@ Each stop is counted in the learning folder (`used.jsonl`), so that one which st
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import subprocess
 import sys
@@ -22,8 +23,7 @@ import lessons
 ANSWERS = re.compile(r"backend/app/(?:letter_|technical_quer)\w*\.py$")
 #: The one line a branch needs when it changes such a file again.
 TRIED = re.compile(r"(?mi)^tried before:[ \t]*(\S.{29,})$")
-_WALL = r"(?<!\w)(?:time\.)?(?:monotonic|perf_counter|time)\(\)"
-_LIMIT = re.compile(r"<=?\s*(\d+(?:\.\d+)?)")
+WALL = ("monotonic", "perf_counter", "time")
 #: A limit in seconds up to which a busy computer fails a good test.
 SHORT = 5
 
@@ -44,26 +44,96 @@ def concerns(files: list[str]) -> bool:
     return any(ANSWERS.search(f) or f.startswith("backend/tests/") for f in files)
 
 
-def clock_in_a_test(diff: str) -> list[str]:
-    """A test that fails because the computer is busy: it asserts a few seconds on the wall clock."""
-    found, name, measured = [], "", set()
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            name, measured = line[4:].removeprefix("b/"), set()
-        elif line.startswith("+") and name.endswith(".py"):
-            code = line[1:].strip()
-            if got := re.match(rf"(\w+) = .*{_WALL}\s*-", code):
-                measured.add(got[1])
-            on_clock = re.search(rf"{_WALL}\s*-", code) or any(
-                re.search(rf"\b{m}\s*<", code) for m in measured
-            )
+def _reads_clock(node: ast.AST) -> bool:
+    """`time.monotonic() - began`: a stretch of time on the wall clock (`process_time` counts only our own work)."""
+    if (
+        not isinstance(node, ast.BinOp)
+        or not isinstance(node.op, ast.Sub)
+        or not isinstance(node.left, ast.Call)
+    ):
+        return False
+    called = node.left.func
+    return (
+        called.attr if isinstance(called, ast.Attribute) else getattr(called, "id", "")
+    ) in WALL
+
+
+def _number(node: ast.AST) -> float | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return float(node.value)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        a, b = _number(node.left), _number(node.right)
+        return None if a is None or b is None else a * b
+    return None
+
+
+def _short_limit(compared: ast.Compare, measured: set[str]) -> bool:
+    parts = [compared.left, *compared.comparators]
+    for left, op, right in zip(parts, compared.ops, parts[1:], strict=False):
+        small, big = (
+            (left, right) if isinstance(op, ast.Lt | ast.LtE) else (right, left)
+        )
+        if not isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE):
+            continue
+        limit = _number(big)
+        on_clock = _reads_clock(small) or (
+            isinstance(small, ast.Name) and small.id in measured
+        )
+        if on_clock and limit is not None and limit <= SHORT:
+            return True
+    return False
+
+
+def clock_in_a_test(source: str, added: set[int]) -> list[str]:
+    """Asserts among the added lines that allow only a few seconds on the wall clock: they fail because the computer is busy."""
+    try:
+        functions = [
+            n
+            for n in ast.walk(ast.parse(source))
+            if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
+        ]
+    except SyntaxError:
+        return []  # the tests themselves say it
+    found = {}
+    for function in functions:
+        nodes = list(ast.walk(function))
+        measured = {
+            t.id
+            for n in nodes
+            if isinstance(n, ast.Assign) and _reads_clock(n.value)
+            for t in n.targets
+            if isinstance(t, ast.Name)
+        }
+        for one in nodes:
             if (
-                code.startswith("assert ")
-                and on_clock
-                and any(float(n) <= SHORT for n in _LIMIT.findall(code))
+                isinstance(one, ast.Assert)
+                and added & set(range(one.lineno, (one.end_lineno or one.lineno) + 1))
+                and any(
+                    isinstance(c, ast.Compare) and _short_limit(c, measured)
+                    for c in ast.walk(one.test)
+                )
             ):
-                found.append(f"{name}: {code[:110]}")
-    return found
+                found[one.lineno] = (
+                    f"line {one.lineno}: {' '.join(ast.unparse(one).split())[:100]}"
+                )
+    return [found[n] for n in sorted(found)]
+
+
+def clocks(root: Path, files: list[str], base: str) -> list[str]:
+    out = []
+    for name in files:
+        if name.startswith("backend/tests/") and name.endswith(".py"):
+            diff = _git(
+                root, "diff", "--no-renames", "-U0", f"{base}...HEAD", "--", name
+            )
+            added: set[int] = set()
+            for start, count in re.findall(r"(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff):
+                added |= set(range(int(start), int(start) + int(count or 1)))
+            out += [
+                f"{name} {x}"
+                for x in clock_in_a_test(_git(root, "show", f"HEAD:{name}"), added)
+            ]
+    return out
 
 
 def changed_again(root: Path, files: list[str], base: str) -> list[str]:
@@ -72,12 +142,19 @@ def changed_again(root: Path, files: list[str], base: str) -> list[str]:
     if not often or TRIED.search(_git(root, "log", f"{base}..HEAD", "--format=%B")):
         return []
     out = []
-    for name, times in often[:3]:
+    for name, times in often[:2]:
         out.append(f"{name}: {times} merged changes in 7 days, the newest:")
         out += [
             f"    {x}"
             for x in _git(
-                root, "log", base, "--no-merges", "-5", "--format=%h %s", "--", name
+                root,
+                "log",
+                base,
+                "--no-merges",
+                "-3",
+                "--format=%h %<(90,trunc)%s",
+                "--",
+                name,
             ).splitlines()
         ]
     return out
@@ -99,32 +176,22 @@ def main(argv: list[str] | None = None) -> int:
         "--diff-filter=ACMR",
         f"{args.base}...HEAD",
     ).splitlines()
-    stops = []
-    if clock := clock_in_a_test(
-        _git(
-            root,
-            "diff",
-            "--no-renames",
-            "-U0",
-            f"{args.base}...HEAD",
-            "--",
-            "backend/tests",
-        )
-    ):
-        stops.append("clock-in-a-test")
-        print(
-            f"A TEST WITH A SHORT TIME LIMIT fails on a busy computer. Measure time.process_time() instead, or allow more than {SHORT} seconds:"
-        )
-        print("\n".join(f"  {x}" for x in clock))
+    stops = []  # what to do stands last: the push check shows the end of this text
     if again := changed_again(root, files, args.base):
         stops.append("changed-again")
+        print("\n".join(again))
         print(
             "CHANGED AGAIN AND AGAIN. Read what was tried, then put one line into a commit message of this branch (git commit --amend):"
         )
         print(
             "  Tried before: <what was tried for this fault and why this way is another one; or: a new feature, no repair>"
         )
-        print("\n".join(f"  {x}" for x in again))
+    if clock := clocks(root, files, args.base):
+        stops.append("clock-in-a-test")
+        print("\n".join(clock[:3]))
+        print(
+            f"A SHORT TIME LIMIT IN A TEST fails on a busy computer. Measure time.process_time() instead, or allow more than {SHORT} seconds."
+        )
     if stops:
         lessons.used([], stops)
     return 1 if stops else 0

@@ -1,11 +1,12 @@
 ---
 name: careful-build
-description: Use before planning a big feature, and when a risky change is finished (answers, verdicts, live data, privacy, money, sending): questions first, then two fresh reviewers who must both agree. Not for small repairs, pages or texts.
+description: Use before planning a big feature, and when a risky change is finished (answers, verdicts, live data, privacy, money, sending): questions first, then two fresh reviewers who must both agree. Not for pages, texts or other work without risk.
 ---
 
 # Careful build
 
-Two parts, each used alone: part 1 for a big feature, part 2 for a risky change. Everything else keeps its one reviewer.
+Two parts, each used alone: part 1 for a big feature, part 2 for a risky change, however small that change is.
+Everything else keeps its one reviewer and its one round.
 
 ## 1. Questions first (big feature: several pull requests, or a new way of working for the engineer)
 
