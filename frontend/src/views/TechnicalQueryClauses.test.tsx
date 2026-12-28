@@ -8,19 +8,21 @@ const letterClauses = vi.hoisted(() => vi.fn());
 vi.mock("../api/technicalQueries", () => ({ letterClauses }));
 afterEach(cleanup);
 
-const clause = (n: number, more: Partial<LetterClause> = {}): LetterClause => ({ document_id: "d1", document: "Lid book.pdf", page: n, clause: `4.${n}`, quotes: ["the lid is grey"], sentences: [`The lid ${n} stays grey.`], more_sentences: 0, note: "It ends here. Next in the paper: 4.9 Doors", whole: true,
-  pieces: [{ t: "4.1 Lids\n", used: false }, { t: "The lid is grey", used: true }, { t: ", but blue where rain falls.", used: false }], ...more });
+const clause = (n: number, more: Partial<LetterClause> = {}): LetterClause => ({ document_id: "d1", document: "Lid book.pdf", page: n, clause: `4.${n}`, quotes: ["the lid is grey"], sentences: [`The lid ${n} stays grey.`], more_sentences: 0, 
+  pages: [{ page: n, pieces: [{ t: "4.1 Lids\n", used: false, near: true }, { t: "The lid is grey", used: true, near: true }, { t: ", but blue where rain falls.", used: false, near: false }] }], ...more });
 const found = (clauses: LetterClause[], more = {}) => letterClauses.mockResolvedValue({ ok: true, data: { draft_id: "v1", clauses, first: 3, closed: 0, ...more } });
 
 describe("the clauses a reply decides by", () => {
-  it("shows each whole with the quoted words marked, and never says that this is all", async () => {
+  it("shows the printed text with the quoted words marked, and never says that this is all", async () => {
     found([clause(1)]);
     render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={vi.fn()} />);
+    const row = await screen.findByTestId<HTMLDetailsElement>("letter-clause");
+    row.open = true;
+    fireEvent(row, new Event("toggle"));
     const text = await screen.findByTestId("letter-clause-text");
-    expect(text.textContent).toBe("4.1 Lids\nThe lid is grey, but blue where rain falls.");
+    expect(text.textContent).toBe("Page 14.1 Lids\nThe lid is grey, but blue where rain falls.");
     expect([...text.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["The lid is grey"]);
     expect(screen.getByText("Lid book, clause 4.1, page 1")).toBeTruthy();
-    expect(screen.getByTestId("letter-clause-end").textContent).toBe("It ends here. Next in the paper: 4.9 Doors");
     expect(screen.getByText(CLAUSES_LIMIT)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\b(?:all right|is right|correct|complete|nothing is missing)\b/i);
   });
@@ -46,16 +48,10 @@ describe("the clauses a reply decides by", () => {
     expect(screen.getAllByTestId("letter-clause")).toHaveLength(5);
   });
 
-  it("warns under a text that is not the whole clause", async () => {
-    found([clause(1, { clause: "", whole: false, note: "These are only the lines around the quoted words." })]);
-    render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={null} />);
-    expect((await screen.findByTestId("letter-clause-end")).className).toContain("text-warn-500");
-  });
-
   it("says so where a clause has no text, where loading failed, and shows nothing of another version", async () => {
-    found([clause(1, { pieces: [] })]);
+    found([clause(1, { pages: [] })]);
     const first = render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={null} />);
-    expect(await screen.findByText(/could not lay out this clause/)).toBeTruthy();
+    expect(await screen.findByText(/could not find these words/)).toBeTruthy();
     first.unmount();
     letterClauses.mockResolvedValue({ ok: false, error: { message: "no" } });
     const second = render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={null} />);

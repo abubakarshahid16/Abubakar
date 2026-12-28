@@ -335,8 +335,8 @@ export function returnedFileHref(id: string, attachmentId: string | null | undef
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 
-/** One clause the letter rests on, whole, in pieces: `used` words are the ones the letter quotes (`technical_query_deciding`). */
-export interface LetterClause { document_id: string; document: string; page: number; clause: string; /** What a person must know of its end: the next heading, or that this is not the whole clause. */ note: string; whole: boolean; quotes: string[]; sentences: string[]; more_sentences: number; /** Empty when its words are not in the text (a drawing): its page is opened instead. */ pieces: { t: string; used: boolean }[] }
+/** One place the letter rests on (`technical_query_deciding`): its page and the neighbours in full. `used`: the letter quotes it; `near`: the clause as the app finds it. */
+export interface LetterClause { document_id: string; document: string; page: number; /** Empty where the app is not sure. */ clause: string; quotes: string[]; sentences: string[]; more_sentences: number; /** Empty when its words are not in the text (a drawing): its page is opened instead. */ pages: { page: number; pieces: { t: string; used: boolean; near: boolean }[] }[] }
 export interface LetterClauses { draft_id: string | null; clauses: LetterClause[]; /** How many are shown at once. */ first: number; /** Sources in papers this person may not open. */ closed: number }
 export const letterClauses = (id: string): Promise<Result<LetterClauses>> => request(`/technical-queries/${encodeURIComponent(id)}/letter-clauses`, undefined, hasArrayField("clauses"));
 

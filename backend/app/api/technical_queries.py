@@ -2741,18 +2741,16 @@ def query_check_mail_preview(query_id: str, scope: access.AccessScope = Depends(
 
 
 class LetterClauseOut(BaseModel):
-    """One clause the letter rests on, whole, with the quoted words marked (`technical_query_deciding`)."""
+    """One place the letter rests on, its page and the neighbours in full, with the quoted words marked (`technical_query_deciding`)."""
 
     document_id: str
     document: str
     page: int
     clause: str
-    note: str
-    whole: bool
     quotes: list[str]
     sentences: list[str]
     more_sentences: int
-    pieces: list[dict[str, Any]]
+    pages: list[dict[str, Any]]
 
 
 class LetterClausesOut(BaseModel):
@@ -2764,7 +2762,7 @@ class LetterClausesOut(BaseModel):
 
 @router.get("/api/technical-queries/{query_id}/letter-clauses", response_model=LetterClausesOut)
 def query_letter_clauses(query_id: str, scope: access.AccessScope = Depends(access.current_scope)):
-    """The clauses the newest reply rests on, each whole, for the person who checks it: only from papers this person may open. Reading only."""
+    """The clauses the newest reply rests on, each in its printed text, for the person who checks it: only from papers this person may open. Reading only."""
     from .. import technical_query_deciding
 
     item = technical_queries.get(query_id, *_visible(scope))
