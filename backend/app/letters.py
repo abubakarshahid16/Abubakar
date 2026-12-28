@@ -370,7 +370,7 @@ def _named_only(line: dict) -> str | None:
 
 #: A status of the log, read for one question: did the answer go out? Words that say a step is still to do before it goes win over all.
 #: "awaiting reply", "approved" or "for review" behind "sent" or "open" speak of what comes after, so they do not.
-_STILL = re.compile(r"\b(?:draft\w*|unsent|cancel\w*|intern\w*|wip|preparation|to send)\b|\b(?:not|never|yet|to|will)(?: (?:yet|to|be|been))* (?:sent|issued|transmitted|delivered|signed)\b|\bon ?hold\b(?! lifted)|^\W*(?:hold|held)\b")
+_STILL = re.compile(r"\b(?:draft\w*|unsent|cancel\w*|intern\w*|wip|preparation|to send)\b|(?:\b(?:not|never|cannot|yet|to|will)|n[\x27\u2019]t)(?: (?:yet|to|be|been|\w+ly))*[ -](?:re-?)?(?:sent|issued|transmitted|delivered|signed)\b|\bon ?hold\b(?! lifted)|^\W*(?:hold|held)\b")
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b")
 _WAITS = re.compile(r"\b(?:review|pending|await\w*|approv\w*|to be|yet)\b")
 _SIGNED_AND_SENT = re.compile(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on\W+\d|to contractor\b|by (?:e-?mail|hand|courier)\b)(?!.*\b(?:for|approval|signature|hold)\b).*)?\W*")
