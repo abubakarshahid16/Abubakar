@@ -234,6 +234,18 @@ def test_s9_what_did_not_change_gives_no_note_when_the_ids_move():
         assert not any("Before:" in x for x in R.changes(lists, after, {}, R.on_safety(lists, after, [])).values())
 
 
+@pytest.mark.parametrize("question", ["Is a smoke detector needed in the invented room?", "Is a smoke detector needed for small units?", "Number of exits from the invented room"])
+def test_s9_a_dropped_decision_does_not_take_the_answer_of_another(library, on, question):
+    leave = {"says": "Not required", "asks": "less"}
+    exit_ = choice(id="D1", question="Is a second exit needed?", asked="no", readings=[{"says": "Two exits", "asks": "more"}, leave])
+    smoke = choice(id="D2", question="Is a smoke detector needed in the invented room?", asked="hazard", readings=[{"says": "Required, one per bay", "asks": "more"}, leave])
+    eased = choice(id="D2", question=question, readings=[{**leave, "asks": "same"}])
+    for after in ([smoke, eased], [eased]):
+        made = draft(*library, sessions(full(exit_, smoke), json.dumps([point(decision="D2")]), full(*after)))
+        (line,) = [x for x in notes_of(made) if "Before: Required, one per bay" in x or (R.NOW in x and "Before: Required, one per bay" in x)]
+        assert "Not required" in line.split("Now:")[1] and R.SAFETY.strip() in line and held(made)
+
+
 def test_s9_two_decisions_with_one_question_that_become_one_are_both_said():
     one, two = choice(readings=SEALS, asked="hazard"), choice(id="D2", readings=[{"says": "Plan 52 with a tank", "asks": "more"}, SEALS[1]], asked="hazard")
     lines = R.changes([one, two], [two], {}).values()

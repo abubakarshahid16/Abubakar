@@ -495,8 +495,8 @@ def _lighter(d: dict[str, Any], now: dict[str, Any]) -> bool:
 def _entries_on(before: list, after: list) -> list[list[dict[str, Any]]]:
     """For each decision of the first list, the entries of the second that decide it. Each entry belongs to one decision: first the one with its id and
     question, then the one with its question (ids may be numbered anew), then the one with its id and a question alike. What is left over is a part or a
-    second telling of a decision with its question, or with its id and a question alike or a reading it had named as easier; and where a decision has no entry, what has its id, or uses a reading
-    it had named as easier, is its answer in other words."""
+    second telling of the decision nearest to it: with its question, or with its id and a question alike or a reading it had named as easier. Where a decision
+    has no entry, what has its id, or uses a reading it had named as easier, is its answer in other words."""
     own: list[list[int]] = [[] for _ in before]
     left = list(range(len(after)))
     said = [(_key(x), _plain(x.get("question"))) for x in after]
@@ -511,14 +511,16 @@ def _entries_on(before: list, after: list) -> list[list[dict[str, Any]]]:
             if k is not None:
                 own[n].append(k)
                 left.remove(k)
-    for k in left:
-        now = after[k]["readings"][after[k]["used"] - 1]["says"]
+    for k in left:  # the nearest decision, not the first that fits: a dropped one took the answer of another (review of 28 Dec 2026)
+        now, best = after[k]["readings"][after[k]["used"] - 1]["says"], (0, 0)
         for n, d in enumerate(before):
             key, asked, near = same(d, k)
-            named = any(_lighter(d, x) and same_words(x["says"], now) for x in d["readings"])
-            if asked or (key and (near or named)) or (not own[n] and (key or named)):
-                own[n].append(k)
-                break
+            named, alone = any(_lighter(d, x) and same_words(x["says"], now) for x in d["readings"]), not own[n]
+            rank = 5 if asked and key else 4 if asked else 3 if key and (near or named) else 2 if key and alone else 1 if named and alone else 0
+            if rank > best[0]:
+                best = (rank, n)
+        if best[0]:
+            own[best[1]].append(k)
     return [[after[k] for k in sorted(ks)] for ks in own]
 
 
