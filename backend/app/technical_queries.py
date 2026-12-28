@@ -17,6 +17,7 @@ from typing import Any, Sequence
 
 from . import document_copies
 from . import technical_query_direction as _direction
+from . import technical_query_follow_up
 from . import technical_query_unread
 from .db import connect
 from .number_pictures import without
@@ -831,7 +832,7 @@ def import_message(
                 (data.get("raw_storage_ref"), mid),
             )
             _insert_attachments(conn, mid, data.get("attachments", []))
-            from . import technical_query_approval, technical_query_follow_up
+            from . import technical_query_approval
 
             # a thank-you or a reminder leaves a reply that is being made, waits for its engineer or is approved as it is; one that went out is looked at
             idle = data["provider"] != "library" and technical_query_follow_up.adds_nothing(conn, mid)
@@ -1294,6 +1295,7 @@ def get(
         ]
         result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in technical_query_unread.lines(conn, result)]
         result["question_changed"] = bool(result["drafts"] and result["drafts"][-1].get("for_earlier_wording"))
+        result["package_mail"] = technical_query_follow_up.package_mail(conn, query_id)
         result["mail_cut"] = technical_query_unread.mail_cut(conn, query_id)
         in_mail = set(technical_query_unread.sketches(conn, query_id))
         for attachment in (a for m in result["messages"] for a in m["attachments"]):

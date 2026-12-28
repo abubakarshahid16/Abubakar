@@ -401,3 +401,11 @@ it("names the written replies that a newer letter of the contractor may have ove
   fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
   expect(await screen.findByText("The written reply may be out of date")).toBeTruthy();
 });
+
+it("a date in the letter that could not be read is shown, and the list asks to check it", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { unread_dates: ["Reply date: 05/01/2032"] })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
+  choose(15);
+  expect(screen.getByText(/Reply date: 05\/01\/2032\. Read it on the letter/)).toBeTruthy();
+});
