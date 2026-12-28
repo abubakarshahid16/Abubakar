@@ -61,7 +61,9 @@ def ai(monkeypatch):
     """The session: opens the contract's page, then answers with the next text (the last one again after that)."""
     seen, answers = [], [_said()]
 
-    def run(system, task, reader, *, stop, heard, **_more):
+    def run(system, task, reader, *, stop, heard=None, step="", **_more):
+        if step == letter_reply.letter_final.STEP:  # the last check has its own tests (test_letter_final.py); here it finds nothing
+            return claude_session.Answer(text="[]", ended=claude_session.FINISHED, model="invented-model")
         seen.append((system, task))
         text = answers[min(len(seen), len(answers)) - 1]
         if callable(text):
