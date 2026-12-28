@@ -17,7 +17,7 @@ def _after_the_fields(note: str) -> list[str]:
 
 
 def test_every_warning_the_server_adds_is_known_to_the_page():
-    told = [R.SAFETY, R.LESS, R.NEARER, R.OTHER, R.COST, R.WRITTEN_AGAIN, C.LESS, C.STRICTER]
+    told = [R.SAFETY, R.LESS, R.NEARER, R.OTHER, R.COST, R.WRITTEN_AGAIN, C.LESS, C.STRICTER, R.IN_DOUBT.split(" Look for")[0]]
     for change in ({}, {"proven": True}, {"proven": True, "removed": True, "asks": "less", "effect": "wrong"}):
         found = _after_the_fields(R.said({**POINT, **change}))
         assert found, change

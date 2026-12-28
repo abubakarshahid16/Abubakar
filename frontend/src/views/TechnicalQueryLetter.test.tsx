@@ -171,6 +171,7 @@ describe("LetterWithEvidence", () => {
     expect(made[0].points[0].what).toContain("see whether it now settles it.");
     const doubt = toDecide([say("a reader says so. Question: Which one?. The letter: One. Why: Two are named. The app did not find the words it rests on: read the page yourself.")])[0].points[0];
     expect(doubt).toEqual({ what: "A reader says so. The app did not find the words it rests on: read the page yourself.", parts: ["The letter: One.", "Why: Two are named."], flag: false });
+    expect(toDecide([say("a. Question: Which?. Why: Nobody asked. It is about cost or time")])[0].points[0]).toEqual({ what: "A. It is about cost or time.", parts: ["Why: Nobody asked."], flag: false });
     expect(toDecide([say("a. Question: not named. Answer: One."), say("b. Question: not named. Answer: Two.")])).toHaveLength(2);
     expect(toDecide([say("a reader says so. Question: Which one?. The letter: One. Why: Two are named. THIS WAS NOT FOUND IN THE LETTER: 4.5 m, pump two. The letter was written again.")])[0].points[0].what)
       .toBe("A reader says so. THIS WAS NOT FOUND IN THE LETTER: 4.5 m, pump two.");

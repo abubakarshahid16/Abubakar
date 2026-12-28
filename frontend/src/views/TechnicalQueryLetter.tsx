@@ -155,10 +155,12 @@ const WARNINGS = [
   "It did not show that the rule covers this case: read the clause's scope and exemptions.",
   "It says a later contract paper took the item out of the work: check that this paper is later and in force.",
   "The letter was written again after this point was raised: see whether it now settles it.",
+  "This point is about safety and is NOT confirmed.",
 ];
 const NOT_IN_LETTER = /THIS WAS NOT FOUND IN THE LETTER(?:: .*?\.(?=\s|$)| in these words\.)/g;
 /** One part of a note without the app's warnings, and those warnings. */
 function warned(part: string): { rest: string; warnings: string[] } {
+  part = WARNINGS.some((w) => part.endsWith(w.slice(0, -1))) ? `${part}.` : part; // a note put inside another one lost its last full stop
   const warnings = [...WARNINGS.filter((w) => part.includes(w)), ...(part.match(NOT_IN_LETTER) ?? [])];
   return { rest: warnings.reduce((left, w) => left.split(w).join(" "), part).replace(/\s+/g, " ").trim(), warnings };
 }
