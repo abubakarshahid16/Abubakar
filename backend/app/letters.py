@@ -368,21 +368,27 @@ def _named_only(line: dict) -> str | None:
     return None if line.get("replied_on") else "In your log without a date"
 
 
-#: A status that says the letter is gone, and words that say a step is still to do.
+#: A status of the log, read for one question: did the answer go out? Words that say a step is still to do before it goes win over all.
+#: "awaiting reply", "approved" or "for review" behind "sent" or "open" speak of what comes after, so they do not.
+_STILL = re.compile(r"\b(?:draft\w*|unsent|cancel\w*|intern\w*|wip|preparation|to send)\b|\b(?:not|yet|to|will)(?: yet)?(?: to)?(?: be)? (?:sent|issued|transmitted|delivered|signed)\b|\bon ?hold\b(?! lifted)|^\W*(?:hold|held)\b")
 _SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b")
-_NOT_SENT = re.compile(r"\b(?:not|to be|yet|unsent|sign|draft\w*|review|cancel\w*|hold|pending|await\w*|approv\w*|intern\w*)\b")
+_WAITS = re.compile(r"\b(?:review|pending|await\w*|approv\w*|to be|yet)\b")
 _SIGNED_AND_SENT = re.compile(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on\W+\d|to contractor\b|by (?:e-?mail|hand|courier)\b)(?!.*\b(?:for|approval|signature|hold)\b).*)?\W*")
 
 
 def sent_by(status: str | None) -> bool | None:
-    """What a status of the log says of a letter of ours: True gone out, False a step still to do, None it does not say. One rule for the list of
-    letters and for what a reply may quote (second audit of 28 Dec 2026: "Draft" closed the contractor's letter)."""
+    """True gone out, False a step still to do, None it does not say (second audit of 28 Dec 2026: "Draft" closed the contractor's letter). What a
+    reply may quote as sent has its own, stricter rule (`letter_reply_checks.shown_as_sent`)."""
     said = (status or "").lower()
+    if _STILL.search(said):
+        return False
     if _SIGNED_AND_SENT.fullmatch(said):  # only the plain words clear "sign": "sent for signature" and "signed, will be sent" still wait
         return True
-    if "sign" in said or _NOT_SENT.search(said):
+    if "sign" in said:
         return False
-    return True if _SENT.search(said) else None
+    if _SENT.search(said):
+        return True
+    return False if _WAITS.search(said) else None
 
 
 def _step(status: str | None) -> str | None:
@@ -718,7 +724,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "dated": dated,
                 "date_doubt": bool(facts.get("date_doubt")),
                 # dates that stand in the letter and could not be read: shown, so that nobody takes the letter as having none
-                "unread_dates": [f"{head}: {said}" for head, said in (("Date", facts.get("dated_said")), ("Reply date", None if facts.get("reply_by") else facts.get("reply_by_said"))) if said and re.search(r"\d", said)],
+                "unread_dates": [f"{head}: {said}" for head, said in (("Date", facts.get("dated_said")), ("Reply date", None if facts.get("reply_by") else facts.get("reply_by_said"))) if said and letter_reader.FIGURES.search(said)],
                 "kind": (choice["kind"] if choice else None) or read_kind,
                 "kind_by_person": bool(choice and choice["kind"]),
                 "signs": facts.get("signs", []),

@@ -894,7 +894,9 @@ def test_a_reply_signed_and_sent_waits_for_nothing(status, waits):
     assert (letters._step(status) == letters.WRITTEN) == waits
 
 
-@pytest.mark.parametrize(("status", "said"), [("Draft", False), ("On hold", False), ("Not sent", False), ("In review", False), ("Cancelled", False), ("Under sign", False), ("Signed and sent", True), ("Sent", True), ("Closed", True), ("", None), (None, None), ("Done?", None)])
+@pytest.mark.parametrize(("status", "said"), [("Draft", False), ("On hold", False), ("Not sent", False), ("In review", False), ("Cancelled", False), ("Under sign", False), ("Signed and sent", True), ("Sent", True), ("Closed", True), ("", None), (None, None), ("Done?", None),
+    ("Sent, awaiting response", True), ("Open - awaiting reply", True), ("Issued for review", True), ("Closed - approved", True), ("Sent. No reply yet", True), ("Closed - not required", True), ("Closed, hold lifted", True), ("Open - reply not yet received", True),
+    ("Signed and sent by email, cancelled", False), ("Signed and sent by hand, not yet delivered", False), ("Will be sent", False), ("Ready to send", False), ("Issued for approval", True), ("Approved", False), ("Under review", False), ("Not yet issued", False), ("Hold", False)])
 def test_one_rule_for_what_a_status_says(status, said):
     assert letters.sent_by(status) is said
 
@@ -906,6 +908,13 @@ def test_a_reply_that_the_log_does_not_show_as_sent_answers_nothing(status, stat
     rows, _ = letter_log.read(_log((B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None, status)))
     letters.load_log(rows, "u1")
     assert _row(A + "15")["state"] == state
+
+
+@pytest.mark.parametrize("said", ["", "At the Earliest", "Within 7 days", "December 5th, 2031"])
+def test_a_reply_date_that_is_empty_words_or_readable_is_not_called_unread(said):
+    _paper("d1", f"{MINE}00015.pdf", _in(by=said))
+    letters.read_files()
+    assert _row(A + "15")["unread_dates"] == []
 
 
 def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():

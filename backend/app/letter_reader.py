@@ -292,6 +292,10 @@ def numbers(text: str | None) -> tuple[str, ...]:
     return tuple(found)
 
 
+#: A date written in figures, "05/12/2031" or "5-Dec-31": `day` does not read it. A page number or a sum under an empty field is none.
+FIGURES = re.compile(r"(?<!\d)\d{1,4}\s?[./-]\s?(?:\d{1,2}|[A-Za-z]{3,9})\s?[./-]\s?\d{2,4}(?!\d)")
+
+
 def day(text: str | None) -> date | None:
     """The first full date written with a month's name. 03/04/2026 is not read: which figure is the day cannot be known."""
     spots = [m for pattern in _DATES for m in pattern.finditer(text or "")]
@@ -392,7 +396,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
     line = _value(_DATE_LINE, head)
-    unread = line if re.search(r"\d", line) and not day(line) else None
+    unread = line if FIGURES.search(line) and not day(line) else None
     dated = day(line) or (None if unread else day(head))  # a filled Date line that cannot be read borrows no other date of the page
     parts = LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
