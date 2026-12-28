@@ -177,10 +177,22 @@ def test_a_persons_reply_or_an_approved_one_stays_and_says_that_a_paper_came_lat
     assert J.papers_read_later() == []
 
 
+def test_a_question_a_person_set_gets_its_first_reply_when_the_form_comes_late(line):
+    query = _take(_Client(f"{PRE}TQ-00901 Flange", "form.pdf", _pdf(["x"])))
+    _read(_document(query), "failed", "")
+    _run()
+    with connect() as conn:  # the first reply was not written, and a person set the question meanwhile
+        conn.execute("UPDATE technical_queries SET edited_question='Which rating?', draft_note='The AI did not write the reply'")
+    _read(_document(query))
+    assert J.papers_read_later() == [query]
+    _run()
+    assert line == [query, query] and U.to_write(query)  # asked again when its turn comes (`technical_query_app_draft.write`)
+
+
 def test_a_reply_written_for_another_person_is_written_again_only_from_what_both_may_read(line, monkeypatch):
     class Scope:
         def __init__(self, user):
-            self.readable_with_attachments, self.user_id = frozenset({"both", "secret"} if user == "u1" else {"both"}), user
+            self.readable_with_attachments, self.user_id, self.is_admin, self.unrestricted = frozenset({"both", "secret"} if user == "u1" else {"both"}), user, True, False
 
     query = _take(_Client(f"{PRE}TQ-00901 Flange", "form.pdf", _pdf(["x"])))
     monkeypatch.setattr("app.access.scope_for_user", Scope)

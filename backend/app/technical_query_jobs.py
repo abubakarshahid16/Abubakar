@@ -271,8 +271,7 @@ def papers_read_later() -> list[str]:
     again = []
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT j.id, j.query_id, j.caller_json, q.status, EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id) AS replied FROM {TABLE} j "
-            "JOIN technical_queries q ON q.id=j.query_id WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
+            f"SELECT j.id, j.query_id, j.caller_json FROM {TABLE} j WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
             f"AND NOT EXISTS (SELECT 1 FROM {TABLE} n WHERE n.query_id=j.query_id AND (n.created_at>j.created_at OR (n.created_at=j.created_at AND n.rowid>j.rowid)))"
         ).fetchall()
         for row in rows:
@@ -285,12 +284,13 @@ def papers_read_later() -> list[str]:
         with connect() as conn:
             technical_queries._event(conn, query_id, technical_query_follow_up.PAPER_EVENT, None, "a paper was read after the preparation had begun")
             conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=?", (json.dumps({**caller, "read": sorted(read)}), row["id"]))  # told once
-        if row["status"] not in PREPARABLE if not row["replied"] else not technical_query_follow_up.to_write(query_id):
+        if not technical_query_follow_up.to_write(query_id):
             continue
-        allowed, viewer = access.scope_for_user(caller["user_id"]).readable_with_attachments, caller.get("rulings_viewer")
+        scope, viewer = access.scope_for_user(caller["user_id"]), caller.get("rulings_viewer")
+        allowed = scope.readable_with_attachments
         if viewer:  # written for another person: only from what that person may read too, as the first time (`technical_query_redraft.caller_for`)
             allowed = allowed & access.scope_for_user(viewer.get("user_id")).readable_with_attachments
-        enqueue(query_id, allowed, caller["user_id"], caller["is_admin"], caller["unrestricted"], start_thread=False, follow_up=True,
+        enqueue(query_id, allowed, caller["user_id"], caller["is_admin"] and scope.is_admin, caller["unrestricted"] and scope.unrestricted, start_thread=False, follow_up=True,
                 automatic=bool(caller.get("auto")), no_local_draft=bool(caller.get("no_local_draft")), rulings_viewer=viewer)  # fmt: skip
     return [row["query_id"] for row, _caller, _read in again]
 

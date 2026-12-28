@@ -111,14 +111,19 @@ def persons_work(conn, query_id: str) -> bool:
 
 
 def to_write(query_id: str) -> bool:
-    """True while the latest reply is the app's own and does not know the newest e-mail; asked again when the reply's turn comes."""
+    """True while the latest reply is the app's own and does not know the newest e-mail or paper; asked again when the reply's turn comes. A query
+    without a reply has none to lose, also when a person set its question."""
     from .db import connect
+    from .technical_query_jobs import PREPARABLE
 
     with connect() as conn:
+        if conn.execute("SELECT 1 FROM query_drafts WHERE query_id=? LIMIT 1", (query_id,)).fetchone() is None:
+            row = conn.execute("SELECT status FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+            return row is not None and row[0] in PREPARABLE
         if persons_work(conn, query_id):
             return False
         last = conn.execute("SELECT created_at, unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
-        if last is None or {KEPT, PAPER_KEPT} & set(json.loads(last["unresolved_json"] or "[]")) or came_after(conn, query_id, last["created_at"]):
+        if {KEPT, PAPER_KEPT} & set(json.loads(last["unresolved_json"] or "[]")) or came_after(conn, query_id, last["created_at"]):
             return True
         return conn.execute("SELECT 1 FROM query_events WHERE query_id=? AND event=? AND created_at>=? LIMIT 1", (query_id, PAPER_EVENT, last["created_at"])).fetchone() is not None
 
