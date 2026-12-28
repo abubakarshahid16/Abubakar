@@ -73,6 +73,12 @@ def _day(value: Any) -> date | None:
     return day if day and day.year >= 2000 else None
 
 
+def _cell(value: Any) -> str | None:
+    """A free cell as the person sees it: a date without a clock time."""
+    day = _day(value) if isinstance(value, date) else None
+    return day.strftime("%d %b %Y") if day else _words(value) or None
+
+
 def _columns(row: tuple) -> dict[str, int] | None:
     found: dict[str, int] = {}
     for at, cell in enumerate(row):
@@ -116,8 +122,8 @@ def _row(cells: tuple, at: dict[str, int]) -> LogRow | None:
         status=_words(cell("status")) or None,
         stage=_words(cell("stage")) or None,
         their_status=_words(cell("their_status")) or None,
-        sent_to=_words(cell("sent_to")) or None,
-        came_back=_words(cell("came_back")) or None,
+        sent_to=_cell(cell("sent_to")),
+        came_back=_cell(cell("came_back")),
     )
 
 

@@ -264,6 +264,12 @@ def load_log(rows: list, actor: str | None) -> int:
             }
             # a letter with two lines: the later one goes before, but never empties what the first one says
             old = lines.get(key(row.reference), {})
+            # a line that is cancelled or a duplicate never ends the live line of the same number
+            if old and _log_says(facts, _DROPPED) != _log_says(old, _DROPPED):
+                if _log_says(facts, _DROPPED):
+                    facts, old = old, {}
+                else:
+                    old = {}
             lines[key(row.reference)] = {
                 **facts,
                 **{k: v for k, v in old.items() if facts[k] in (None, [])},
@@ -470,13 +476,19 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
             x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
-#: Words of the log's status or stage that end a line, or park it. A parked letter is still unanswered, but no day of it counts as late.
-_DROPPED = re.compile(r"\b(?:cancel\w*|duplicate)\b")
-_HELD = re.compile(r"\bon[ -]?hold\b(?! lifted)|^\W*(?:\d+\W+)?(?:hold|held)\b")
+#: A line of the log that is dropped or parked. Only a cell that SAYS so counts, after an optional step number: "cancellation under review" and
+#: "hold lifted" are still live lines. A parked letter is still unanswered, but no day of it counts as late.
+_DROPPED = re.compile(r"(?:\d+\W+)?(?:cancell?ed|duplicate(?:d)?(?: request)?)\W*")
+_HELD = re.compile(r"(?:\d+\W+)?(?:(?:put |kept )?on[ -]?hold|hold|held)\b(?!.*\b(?:lifted|released|removed)\b).*")
 
 
 def _log_says(line: dict, words: re.Pattern) -> bool:
-    return any(words.search(str(line.get(k) or "").lower()) for k in ("status", "stage"))
+    return any(words.fullmatch(str(line.get(k) or "").strip().lower()) for k in ("status", "stage"))
+
+
+def _reply_step(line: dict) -> str | None:
+    """A reply's own line: its status, and a stage that parks it, say it still waits."""
+    return WRITTEN if _log_says(line, _HELD) else _step(line.get("status"))
 
 
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
@@ -691,7 +703,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 else "A reply you may not open",
                 # the log alone links them, and neither line says that the answer went out: a person is asked
                 "link": PROPOSED if state == CONFIRMED and r in letters and (r, x) not in decided and sent_by(log.get(r, {}).get("status")) is None and not line.get("replied_on") else state,
-                "step": _step(log.get(r, {}).get("status"))
+                "step": _reply_step(log.get(r, {}))
                 if r in letters
                 else _named_only(line),
                 "document_id": _open(papers.get(r))
@@ -705,7 +717,7 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 and bool(papers.get(r))
                 and not _open(papers.get(r)),
             }
-            for n, (r, state) in enumerate(sorted(linked.get(x, {}).items()))
+            for n, (r, state) in enumerate(sorted((r, s) for r, s in linked.get(x, {}).items() if not _log_says(log.get(r, {}), _DROPPED)))
         ]
         where = side.get(_parts(x)[0])
         state = (

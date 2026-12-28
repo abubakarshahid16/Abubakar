@@ -970,6 +970,10 @@ def test_the_log_stage_the_contractors_status_and_the_departments_are_read_and_y
         ("On Hold", "Open", letters.OPEN, True),
         (None, "Hold", letters.OPEN, True),
         (None, "On hold lifted, open", letters.OPEN, False),
+        (None, "Hold released", letters.OPEN, False),
+        (None, "Not on hold", letters.OPEN, False),
+        (None, "Open - contractor asks cancellation", letters.OPEN, False),
+        (None, "Open, not duplicate", letters.OPEN, False),
         ("2. In Evaluation - DOA", "Open", letters.OPEN, False),
     ],
 )
@@ -979,3 +983,30 @@ def test_a_cancelled_line_is_closed_and_a_line_on_hold_is_never_late(stage, stat
     line = _row(A + "15")
     assert (line["state"], line["on_hold"]) == (state, on_hold)
     assert bool(line["days_late"]) is (state == letters.OPEN and not on_hold)
+
+
+@pytest.mark.parametrize(("stage", "state", "replies"), [("Cancelled", letters.OPEN, 0), ("On Hold", letters.WRITTEN, 1)])
+def test_a_reply_line_that_is_cancelled_or_on_hold_answers_nothing(stage, state, replies):
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None),
+        )
+    )
+    letters.load_log(rows, "u1")
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    _paper("d2", B + "0014-31.pdf", _out())
+    letters.read_files()
+    letters.link(A + "15", B + "14-31", True, "u1")
+    reply, _ = letter_log.read(_office_log((B + "0014-31", date(2031, 12, 9), "Reply", "No", None, None, None, stage, "Open", None)))
+    letters.load_log(reply, "u1")
+    line = _row(A + "15")
+    assert (line["state"], len(line["replies"])) == (state, replies)
+
+
+@pytest.mark.parametrize("first_is_dropped", [False, True])
+def test_a_duplicate_line_never_closes_the_live_line_of_the_same_number(first_is_dropped):
+    live = (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, None, "Open", None)
+    dropped = (MINE + "00015", date(2031, 12, 1), "PUMPS", "Yes", None, None, None, "Duplicate Request", "Open", None)
+    rows, _ = letter_log.read(_office_log(*((dropped, live) if first_is_dropped else (live, dropped))))
+    letters.load_log(rows, "u1")
+    assert _row(A + "15")["state"] == letters.OPEN
