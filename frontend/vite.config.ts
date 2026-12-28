@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 /** WHICH PAGES THESE ARE (owner, 25 Dec 2026: a tab left open over an install kept showing the old pages). The commit the pages come from stands
  *  in the page itself, and the same server says at /app-version which one it gives out now; `hooks/useFreshPages.ts` compares the two. Both are
- *  read anew each time, as this server gives out the files as they stand. Only here: a built copy carries no mark and compares nothing. It is not
+ *  read anew each time, as this server gives out the files as they stand. Only here: a copy built by hand carries no mark and compares nothing (`npm run serve` puts its own mark in, `serve.mjs`). It is not
  *  on /api/health, which tells a stranger nothing of the version. Not a git checkout: nothing is said and nothing is compared. */
 function pagesVersion(): Plugin {
   const id = () => {
