@@ -461,7 +461,7 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
         x["newer"], x["later"] = [], []
         if x["side"] == OUT:
             continue
-        waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
+        waits = {r for r in linked.get(x["letter"], {}) if _reply_step(log.get(r) or {}) == WRITTEN}
         dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
         since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
         found = [
@@ -476,14 +476,18 @@ def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict
             x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
-#: A line of the log that is dropped or parked. Only a cell that SAYS so counts, after an optional step number: "cancellation under review" and
-#: "hold lifted" are still live lines. A parked letter is still unanswered, but no day of it counts as late.
-_DROPPED = re.compile(r"(?:\d+\W+)?(?:cancell?ed|duplicate(?:d)?(?: request)?)\W*")
-_HELD = re.compile(r"(?:\d+\W+)?(?:(?:put |kept )?on[ -]?hold|hold|held)\b(?!.*\b(?:lifted|released|removed)\b).*")
+#: A line of the log that is dropped or parked, read from its status or stage cell by one rule each.
+#: DROPPED: the cell OPENS with "cancelled" or "duplicate" (after a step number, "letter" or "request"); what follows only says why.
+#: PARKED: the cell opens with "hold" or "held", or says "on hold" anywhere, unless that hold is negated or itself lifted. A parked letter is
+#: still unanswered, but no day of it counts as late.
+_DROPPED = re.compile(r"(?:\d+\W+)?(?:(?:letter|request) )?(?:cancell?ed|duplicated?)\b.*")
+_HELD = re.compile(r"(?:(?:\d+\W+)?(?:hold|held)\b|.*\bon[ -]?hold\b).*")
+_NOT_HELD = re.compile(r"\b(?:not|no longer)(?: \w+)? on[ -]?hold\b|\b(?:hold|held)\b[\s,:-]*(?:(?:was|is|has been|now)\s+)?(?:lifted|released|removed)\b")
 
 
 def _log_says(line: dict, words: re.Pattern) -> bool:
-    return any(words.fullmatch(str(line.get(k) or "").strip().lower()) for k in ("status", "stage"))
+    cells = (str(line.get(k) or "").strip().lower() for k in ("status", "stage"))
+    return any(words.fullmatch(c) and not (words is _HELD and _NOT_HELD.search(c)) for c in cells)
 
 
 def _reply_step(line: dict) -> str | None:

@@ -974,6 +974,7 @@ def test_the_log_stage_the_contractors_status_and_the_departments_are_read_and_y
         (None, "Not on hold", letters.OPEN, False),
         (None, "Open - contractor asks cancellation", letters.OPEN, False),
         (None, "Open, not duplicate", letters.OPEN, False),
+        (None, "Cancellation under review", letters.OPEN, False),
         ("2. In Evaluation - DOA", "Open", letters.OPEN, False),
     ],
 )
@@ -1010,3 +1011,20 @@ def test_a_duplicate_line_never_closes_the_live_line_of_the_same_number(first_is
     rows, _ = letter_log.read(_office_log(*((dropped, live) if first_is_dropped else (live, dropped))))
     letters.load_log(rows, "u1")
     assert _row(A + "15")["state"] == letters.OPEN
+
+
+@pytest.mark.parametrize("opening", ["Cancelled", "Canceled", "Duplicate", "Duplicated", "Letter cancelled", "8. Cancelled", "Request duplicate"])
+@pytest.mark.parametrize("why", ["", " by client", " - superseded", " of ABC-1", ".", " (see remark)"])
+def test_a_dropped_line_is_dropped_whatever_it_says_after(opening, why):
+    assert letters._log_says({"status": "Open", "stage": opening + why}, letters._DROPPED)
+
+
+@pytest.mark.parametrize("before", ["", "3. ", "Open - ", "Kept "])
+@pytest.mark.parametrize("after", ["", " by client", " until data is released", " till the hold point is removed", " for approval"])
+def test_on_hold_is_held_whatever_it_waits_for(before, after):
+    assert letters._log_says({"status": before + "on hold" + after}, letters._HELD)
+
+
+@pytest.mark.parametrize("said", ["Hold lifted", "On hold was lifted", "Hold, released", "On hold removed", "Not on hold", "No longer on hold", "Hold has been released, open", "Open", "Household items"])
+def test_a_hold_that_is_lifted_or_negated_is_no_hold(said):
+    assert not letters._log_says({"status": said}, letters._HELD)
