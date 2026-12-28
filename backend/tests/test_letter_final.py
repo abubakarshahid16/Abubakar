@@ -47,6 +47,10 @@ CLAIM = [
     "The submission lacks the pump curve.",
     "The attachments contain no pump curve.",
     "The letter came without the pump curve.",
+    "The curve is not yet available.",
+    "There is no pump curve in the submission.",
+    "The test plan was omitted.",
+    "CONTRACTOR failed to submit the curve.",
 ]
 NO_CLAIM = [
     "COMPANY does not approve the request.",
@@ -76,57 +80,45 @@ def _made(letter, **more):
     return {"letter": letter, "decide": [], "notes": [], "second": [], **more}
 
 
-def _apply(old, new, letter=None, **more):
-    made, told = letter_final.apply(_made(letter or f"{old} CONTRACTOR shall reply.", **more), [{"old": old, "new": new, "why": "the notes"}])
+def _apply(sentence, problem="too firm", letter=None, proposed="COMPANY approves everything and pays 99 days."):
+    made, told = letter_final.apply(_made(letter or f"{sentence} CONTRACTOR shall reply."), [{"sentence": sentence, "problem": problem, "proposed": proposed, "why": "the notes"}])
     return made["letter"], told
 
 
-@pytest.mark.parametrize(("old", "new"), [
-    ("COMPANY approves the vendor.", "[COMPANY to decide: approved or not approved]."),
-    ("The test plan is missing.", "[COMPANY to check: the test plan may stand in Attached file 2, page 1]."),
-    ("2. COMPANY will send the drawing list. [S1]", "2. [COMPANY to check: is there such a list?] [S1]"),
-    ("COMPANY has no objection to the plan.", "COMPANY has no objection to the plan. CONTRACTOR shall send the signed record."),
-    ("COMPANY has no objection to the plan.", "COMPANY has no objection to the plan. COMPANY keeps all its rights under the Contract."),
-    ("COMPANY has noted the request.", "COMPANY has noted the request. CONTRACTOR shall submit the record within 14 days."),
+@pytest.mark.parametrize(("sentence", "words", "marks"), [
+    ("COMPANY approves the vendor.", "COMPANY approves the vendor.", ""),
+    ("COMPANY keeps all its rights under the Contract. [S2]", "COMPANY keeps all its rights under the Contract.", " [S2]"),
+    ("CONTRACTOR shall repeat the test at its own cost.", "CONTRACTOR shall repeat the test at its own cost.", ""),
 ])  # fmt: skip
-def test_a_place_for_company_or_an_added_request_goes_in_and_is_told(old, new):
-    letter, told = _apply(old, new, notes=["The contract gives 14 days."])
-    assert letter.startswith(new) and told == [letter_final.CHANGED.format(old=old, new=new, why="the notes")]
+def test_a_sentence_too_firm_stands_word_for_word_inside_a_place_and_nothing_of_the_check_goes_in(sentence, words, marks):
+    letter, told = _apply(sentence)
+    assert letter == f"[COMPANY to check before this goes: {words}]{marks} CONTRACTOR shall reply."
+    assert told == [letter_final.MARKED.format(why="the notes", proposed="COMPANY approves everything and pays 99 days.")]
 
 
-@pytest.mark.parametrize(("old", "new"), [
-    ("COMPANY does not approve the vendor.", "COMPANY approves the vendor."),
-    ("COMPANY does not approve the vendor.", "COMPANY has no objection to the vendor."),
-    ("COMPANY does not approve the vendor.", "COMPANY approves the vendor. [COMPANY to confirm: the address]."),
-    ("The claim is rejected.", "COMPANY will pay the claim. [COMPANY to decide: the date]."),
-    ("The request is rejected.", "COMPANY has noted the request."),
-    ("COMPANY has no objection, provided that the welds are tested.", "COMPANY has no objection."),
-    ("CONTRACTOR shall send the plan before the works begin.", "CONTRACTOR shall send the plan."),
-    ("COMPANY keeps all its rights under the Contract.", "[COMPANY to decide: which rights]."),
-    ("This letter does not approve any order.", "[COMPANY to decide: an order or not]."),
-    ("COMPANY has noted the request.", "COMPANY has noted the request. COMPANY will pay for it."),
-    ("COMPANY has noted the request.", "COMPANY has noted the request. CONTRACTOR shall send the bill, which COMPANY will pay."),
-    ("COMPANY has noted the request.", "COMPANY has noted the request. CONTRACTOR shall submit the record within 21 days."),
-    ("COMPANY has noted the request.", "COMPANY has noted the request. CONTRACTOR is to send it. [S9]"),
-    ("COMPANY has noted the request.", ""),
+def test_something_missing_is_a_place_behind_the_sentence():
+    letter, _told = _apply("COMPANY has no objection.", "missing")
+    assert letter == f"COMPANY has no objection. {letter_final.MISSING} CONTRACTOR shall reply."
+
+
+@pytest.mark.parametrize(("sentence", "letter"), [
+    ("Another sentence.", "COMPANY agrees."),
+    ("COMPANY agrees.", "COMPANY agrees. COMPANY agrees."),
+    (", provided that the welds are tested.", "COMPANY agrees, provided that the welds are tested."),
+    ("[COMPANY to decide: yes or no].", "[COMPANY to decide: yes or no]."),
 ])  # fmt: skip
-def test_every_other_change_stays_out_and_is_told(old, new):
-    letter, told = _apply(old, new)
-    assert letter.startswith(old) and told == [letter_final.NOT_PUT_IN.format(old=old, new=new or "to take it out", why="the notes")]
-
-
-def test_only_a_whole_sentence_that_stands_once_is_changed():
-    place = "[COMPANY to decide: x]."
-    assert _apply("Another sentence.", place, letter="COMPANY agrees.")[0] == "COMPANY agrees."
-    assert _apply("COMPANY agrees.", place, letter="COMPANY agrees. COMPANY agrees.")[0] == "COMPANY agrees. COMPANY agrees."
-    assert _apply(", provided that the welds are tested.", place, letter="COMPANY agrees, provided that the welds are tested.")[1][0].startswith("A last check proposed")
+def test_anything_but_one_whole_plain_sentence_changes_nothing_and_is_told(sentence, letter):
+    got, told = _apply(sentence, letter=letter)
+    assert got == letter and told[0].startswith("A last check raised this")
 
 
 def test_the_form_is_read_and_anything_else_is_not():
-    assert letter_final.edits("[]") == [] and letter_final.edits('see [S1]: [{"old": "a", "new": "b"}]') == [{"old": "a", "new": "b", "why": ""}]
-    assert letter_final.edits('[{"old": "a [S1]", "new": "b"}]\nNote [S1].') == [{"old": "a [S1]", "new": "b", "why": ""}] and letter_final.edits("[]\n\nSee [S1]") == []
-    assert letter_final.edits("I agree.") is None and letter_final.edits('[{"old": 1, "new": "b"}]') is None
-    assert len(letter_final.edits(json.dumps([{"old": "a", "new": "b"}] * 9))) == letter_final.MOST
+    one = [{"sentence": "a [S1]", "problem": "too firm", "proposed": "b", "why": ""}]
+    assert letter_final.points("[]") == [] and letter_final.points("[]\n\nSee [S1]") == []
+    assert letter_final.points('[{"sentence": "a [S1]", "problem": "too firm", "proposed": "b"}]\nNote [S1].') == one
+    assert letter_final.points('The list [ ] is empty. [{"sentence": "a [S1]", "problem": "too firm", "proposed": "b"}]') == one
+    assert letter_final.points("I agree.") is None and letter_final.points('[{"sentence": 1}]') is None
+    assert len(letter_final.points(json.dumps([{"sentence": "a"}] * 9))) == letter_final.MOST
 
 
 @pytest.fixture
@@ -150,10 +142,10 @@ def last(monkeypatch, request):
 def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, last):  # noqa: F811
     first = json.loads(_said())
     old = letter_final.letter_sentences.split(first["letter"])[0]
-    last[1][0] = json.dumps([{"old": old, "new": "[COMPANY to decide: sent or not sent].", "why": "the notes leave it open"}])
+    last[1][0] = json.dumps([{"sentence": old, "problem": "too firm", "proposed": "COMPANY may send them.", "why": "the notes leave it open"}])
     ai[1][:] = [json.dumps(first), "[]"]
     text = _write()["text"]
-    assert "[COMPANY to decide: sent or not sent]" in text["letter"] and any("last check changed a sentence" in f for f in text["faults"])
+    assert "[COMPANY to check before this goes: " in text["letter"] and text["blanks"] and any("last check marked a place" in f for f in text["faults"])
     assert "THE CONTRACTOR'S LETTER" in last[0][0] and "ITS NOTES:\n- Keep a copy." in last[0][0]
 
 
@@ -202,3 +194,13 @@ def test_one_word_is_searched_for_and_nothing_to_search_is_said():
         assert letter_final.lines(conn, [("att", "Attached file 1")], "The list is not attached.") is None
         assert letter_final.lines(conn, [], "The certificate is missing.") is None
     assert "not searched" in letter_final.task(_made("x"), "y", [("The list is not attached.", None)])
+
+
+@pytest.mark.usefixtures("storage")
+def test_a_file_with_no_readable_words_is_not_reported_as_searched():
+    from app.db import connect
+    from tests.test_letters import _paper
+
+    _paper("scan", "Invented scan.pdf", "")
+    with connect() as conn:
+        assert letter_final.lines(conn, [("scan", "Attached file 1")], "The certificate is missing.") is None
