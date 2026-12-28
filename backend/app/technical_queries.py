@@ -13,6 +13,7 @@ import re
 import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from email.utils import parseaddr
 from typing import Any, Sequence
 
 from . import document_copies
@@ -734,6 +735,12 @@ class NotJoined(ValueError):
     """The message was not added: the query it belongs to is not free to take it (`import_message(join_if=...)`)."""
 
 
+def _sender(written: str) -> str:
+    """The address in a "From" line; the whole line where none is written in it."""
+    address = parseaddr(written)[1]
+    return (address if "@" in address else written).strip().casefold()
+
+
 def import_message(
     data: dict[str, Any],
     actor_user_id: str | None,
@@ -779,11 +786,8 @@ def import_message(
                 "SELECT query_id,from_address FROM query_messages WHERE provider=? AND mailbox_id IS ? AND provider_thread_id=? ORDER BY received_at LIMIT 1",
                 (data["provider"], mailbox_id, thread),
             ).fetchone()
-            if (
-                threaded
-                and threaded["from_address"].strip().casefold()
-                != data["from_address"].strip().casefold()
-            ):
+            # the address decides, not the name written beside it (E10, 28 Dec 2026: a correction became a query of its own, unsaid on the first)
+            if threaded and _sender(threaded["from_address"]) != _sender(data["from_address"]):
                 threaded = None
             if threaded and ref and ref["prefixed"]:  # sent as an answer in another query's thread: its own full number says it is another query
                 known = conn.execute("SELECT ref_key FROM technical_queries WHERE id=?", (threaded["query_id"],)).fetchone()[0]
