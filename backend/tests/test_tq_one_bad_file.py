@@ -295,7 +295,7 @@ def test_a_form_that_comes_late_still_gets_its_own_query(poll):
 
 @pytest.mark.parametrize(("name", "size", "said"), [
     ("list.xlsx", 9_000, True), ("list.xlsm", 9_000, True), ("old.doc", 9_000, True), ("drawing.dwg", 9_000, True), ("no ending", 10, True), ("photo.png", 90_000, True),
-    ("logo.png", 2_000, False), ("shared.png", 50_000, False), ("smime.p7s", 9_000, False), ("person.vcf", 9_000, False), ("late.pdf", 9_000, False),
+    ("logo.png", 2_000, False), ("shared.png", 50_000, False), ("shared.png", 900_000, True), ("smime.p7s", 9_000, False), ("person.vcf", 9_000, False), ("late.pdf", 9_000, False),
 ])  # fmt: skip
 def test_every_file_nobody_read_is_named_beside_the_reply_and_a_logo_is_not(poll, name, size, said):
     poll(_Gmail([("form.pdf", GOOD)]))
@@ -312,6 +312,23 @@ def test_every_file_nobody_read_is_named_beside_the_reply_and_a_logo_is_not(poll
             conn.execute(put, ("a9", "other", name, kind, size))
         line = technical_query_unread.files_missing(conn, q)
         assert (line == f"Not read, so this reply does not know what stands in it: {name}. Open it yourself.") if said else line is None
+
+
+def test_a_drawing_or_a_photo_in_a_zip_is_named(poll):
+    poll(_Gmail([("form.pdf", GOOD), ("papers.zip", _zip({"plan.tif": b"x" * 50_000, "calc.xlsx": b"x"}))]))
+    with db.connect() as conn:
+        q = conn.execute("SELECT query_id FROM query_messages WHERE provider_message_id='m1'").fetchone()[0]
+        assert "plan.tif, calc.xlsx" in technical_query_unread.files_missing(conn, q)
+
+
+def test_each_form_of_one_mail_names_the_unread_file_that_came_with_it(poll):
+    files = [(f"{n}.pdf", _pdf([f"Code: {PRE}TQ-0094{n}\nPlease confirm the pipe {n}."])) for n in (1, 2)]
+    client = _Gmail([*files, ("calc.xlsx", b"x")])
+    client.payload["payload"]["headers"][2]["value"] = "Two invented forms"
+    poll(client)
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id FROM technical_queries WHERE ref_key IS NOT NULL").fetchall()
+        assert len(rows) == 2 and all("calc.xlsx" in (technical_query_unread.files_missing(conn, r[0]) or "") for r in rows)
 
 
 @pytest.mark.parametrize(("status", "said"), [("failed", True), ("stopped", True), ("ready", False), ("queued", False)])

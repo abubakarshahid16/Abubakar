@@ -123,34 +123,40 @@ def mail_cut(conn, query_id: str) -> str | None:
     return f"The e-mails are longer than the AI is given: the newest are given first, {left} characters of the others were left out." if left else None
 
 
+#: An attached picture of this size is no logo, also when two queries bring it (bytes).
+LOGO = 200_000
 #: Files that a mail program adds by itself: a digital signature, a contact card, a meeting.
 _ADDED = (".p7s", ".p7m", ".asc", ".sig", ".vcf", ".ics")
 _PICTURE = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic")
 
 
-def _unread(conn, query_id: str, a) -> bool:
-    """True for a file nobody has read and that is not on its way; a small picture, or one that comes with other queries too, is a logo."""
+def _unread(conn, a) -> bool:
+    """True for a file nobody has read and that is not on its way. A very small picture, or a rather small one that comes with other queries
+    too, is a logo; one in a zip was sent on purpose (and its size is not known)."""
     name = str(a["filename"]).lower()
     if a["document_id"]:
         return a["paper"] in ("failed", "stored_not_indexed", "stopped")
     if name.endswith((".pdf", ".docx", ".zip")):
         return a["scan_status"] != "pending"  # pending: it is still to come
     if name.endswith(_PICTURE) or str(a["media_type"] or "").startswith("image/"):
-        return (a["size_bytes"] or 0) >= ICON and conn.execute(
+        size = a["size_bytes"] or 0
+        return bool(a["from_zip"]) or size >= LOGO or (size >= ICON and conn.execute(
             "SELECT 1 FROM query_attachments b JOIN query_messages n ON n.id = b.message_id WHERE b.size_bytes = ? AND n.query_id <> ? AND (b.inline_picture = 1 "
-            "OR b.media_type = ?)", (a["size_bytes"], query_id, a["media_type"])).fetchone() is None  # fmt: skip
+            "OR b.media_type = ?)", (size, a["query_id"], a["media_type"])).fetchone() is None)  # fmt: skip
     return not name.endswith(_ADDED)
 
 
 def files_missing(conn, query_id: str) -> str | None:
     """A point for the engineer who decides, beside the reply: every file of the e-mails nobody has read, whatever its kind (an Excel file was
-    named only in the list of files until 28 Dec 2026). Names only: what stands in it goes nowhere."""
+    named only in the list of files until 28 Dec 2026). A form that came with others in one e-mail names what that e-mail brought besides.
+    Names only: what stands in it goes nowhere."""
     names = [str(a["filename"]) for a in conn.execute(
-        "SELECT a.*, d.status AS paper FROM query_attachments a JOIN query_messages m ON m.id = a.message_id LEFT JOIN documents d ON d.id = a.document_id "
-        "WHERE m.query_id = ? AND m.is_inbound = 1 AND COALESCE(a.inline_picture, 0) = 0 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' "
+        "SELECT a.*, m.query_id, d.status AS paper FROM query_attachments a JOIN query_messages m ON m.id = a.message_id LEFT JOIN documents d ON d.id = a.document_id "
+        "WHERE (m.query_id = ? OR m.id IN (SELECT w.message_id FROM query_attachments p JOIN query_messages pm ON pm.id = p.message_id "
+        "JOIN query_attachments w ON w.id = p.split_from WHERE pm.query_id = ?)) AND m.is_inbound = 1 AND COALESCE(a.inline_picture, 0) = 0 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' "
         "AND NOT EXISTS (SELECT 1 FROM query_attachments b JOIN query_messages n ON n.id = b.message_id WHERE n.query_id = m.query_id AND n.is_inbound = 1 "
         "AND n.received_at > m.received_at AND b.filename = a.filename AND (b.document_id IS NOT NULL OR b.scan_status = 'zip_opened')) ORDER BY a.rowid",
-        (query_id,)) if _unread(conn, query_id, a)]  # fmt: skip
+        (query_id, query_id)) if _unread(conn, a)]  # fmt: skip
     out = [f"Not read, so this reply does not know what stands in it: {', '.join(dict.fromkeys(names))}. Open it yourself."] if names else []
     if conn.execute(  # beside a person's work nothing is written again by itself
             "SELECT 1 FROM query_events WHERE query_id = ? AND event = 'attachment_linked' AND created_at > (SELECT MAX(created_at) FROM query_drafts WHERE query_id = ?)",
