@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from openpyxl import Workbook
 from starlette.datastructures import UploadFile
 
-from app import access, db, letter_log, letters
+from app import access, db, letter_log, letter_reader, letters
 from app import technical_queries as tq
 from app.api import letters as api
 from tests.test_letter_reader import MINE, _in, _out
@@ -892,3 +892,39 @@ def test_reading_a_letter_again_keeps_its_place_and_what_was_read(monkeypatch):
 @pytest.mark.parametrize(("status", "waits"), [("Under sign", True), ("Signed and sent", False), ("Signed, not sent", True), ("Signed, to be sent", True), ("Signed", True), ("Sent", False), ("Signed and sent on 4 May 2031", False), ("Signed and sent by email", False), ("Signed and sent on hold", True), ("Sent for signature", True), ("Signed, will be sent", True), ("Signed, has not been sent", True), ("Signed but never sent", True)])
 def test_a_reply_signed_and_sent_waits_for_nothing(status, waits):
     assert (letters._step(status) == letters.WRITTEN) == waits
+
+
+@pytest.mark.parametrize(("status", "said"), [("Draft", False), ("On hold", False), ("Not sent", False), ("In review", False), ("Cancelled", False), ("Under sign", False), ("Signed and sent", True), ("Sent", True), ("Closed", True), ("", None), (None, None), ("Done?", None),
+    ("Sent, awaiting response", True), ("Open - awaiting reply", True), ("Issued for review", True), ("Closed - approved", True), ("Sent. No reply yet", True), ("Closed - not required", True), ("Closed, hold lifted", True), ("Open - reply not yet received", True),
+    ("Signed and sent by email, cancelled", False), ("Signed and sent by hand, not yet delivered", False), ("Will be sent", False), ("Ready to send", False), ("Issued for approval", True), ("Approved", False), ("Under review", False), ("Not yet issued", False), ("Hold", False), ("Not been sent", False), ("Has not been sent", False), ("Not yet been sent", False), ("Not been issued yet", False), ("Never sent", False), ("Never issued", False), ("Hasn't been sent yet", False), ("Cannot be sent yet", False), ("Not formally issued", False), ("Not yet officially sent", False), ("To be re-issued", False), ("To be re-sent", False), ("Haven’t sent", False), ("Re-issued", True), ("Sent. No reply yet", True)])
+def test_one_rule_for_what_a_status_says(status, said):
+    assert letters.sent_by(status) is said
+
+
+@pytest.mark.parametrize(("status", "state"), [("Draft", letters.WRITTEN), ("Not sent", letters.WRITTEN), ("Done?", letters.CONFIRM), (None, letters.CONFIRM), ("Sent", letters.ANSWERED)])
+def test_a_reply_that_the_log_does_not_show_as_sent_answers_nothing(status, state):
+    _paper("d1", f"{MINE}00015.pdf", _in())
+    letters.read_files()
+    rows, _ = letter_log.read(_log((B + "0014-31", date(2031, 12, 9), MINE + "00015", "Reply", "No", None, "AB", None, None, status)))
+    letters.load_log(rows, "u1")
+    assert _row(A + "15")["state"] == state
+
+
+@pytest.mark.parametrize("said", ["", "At the Earliest", "Within 7 days", "December 5th, 2031"])
+def test_a_reply_date_that_is_empty_words_or_readable_is_not_called_unread(said):
+    _paper("d1", f"{MINE}00015.pdf", _in(by=said))
+    letters.read_files()
+    assert _row(A + "15")["unread_dates"] == []
+
+
+@pytest.mark.parametrize(("said", "date"), [("05/12/2031", True), ("5-Dec-31", True), ("6th of December 2", True), ("5 Dec 31", True), ("05/12", True), ("5 Dec", True), ("Page 1 of 1", False), ("Within 7 days", False), ("At the earliest, maybe", False), ("XYZ-AB-PKG9-LTR-0009-31", False), ("Clause 7.1.9 applies", False)])
+def test_what_counts_as_a_written_date(said, date):
+    assert bool(letter_reader.FIGURES.search(said)) is date
+
+
+def test_a_date_that_cannot_be_read_is_shown_and_no_other_is_borrowed():
+    _paper("d1", f"{MINE}00015.pdf", _in(dated="05/12/2031", by="05/01/2032", yours="XYZ-AB-PKG9-L-0009-31 dated 3 December 2030"))
+    letters.read_files()
+    row = _row(A + "15")
+    assert row["dated"] is None and row["unread_dates"] == ["Date: 05/12/2031", "Reply date: 05/01/2032"]
+

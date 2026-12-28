@@ -231,6 +231,8 @@ class Letter:
     mentions: tuple[str, ...]  # other letters named in its text
     reply_wanted: bool | None  # None = not said, or the tick could not be read
     reply_by: date | None
+    #: The Date line, when it is filled and cannot be read.
+    dated_said: str | None
     reply_by_said: (
         str | None
     )  # the words of the field, so that a person sees what could not be read
@@ -288,6 +290,14 @@ def numbers(text: str | None) -> tuple[str, ...]:
         if one not in found:
             found.append(one)
     return tuple(found)
+
+
+#: A date that stands there, with figures or a month's name ("05/12/2031", "5-Dec-31", "6th of December 2", "5 Dec"): when `day` cannot read it, it
+#: is shown. A page number under an empty field, a letter number or "within 7 days" is none.
+_MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])"
+FIGURES = re.compile(
+    rf"(?<!\d)\d{{1,4}}\s?[./-]\s?(?:\d{{1,2}}|{_MONTH})\s?[./-]\s?\d{{2,4}}(?!\d)|(?<!\d)\d{{1,2}}(?:st|nd|rd|th)?(?:\s+of)?[\s.,-]*{_MONTH}"
+    rf"|(?<![a-z]){_MONTH}[\s.,-]*\d|^\W*\d{{1,2}}[./]\d{{1,2}}\b", re.IGNORECASE)
 
 
 def day(text: str | None) -> date | None:
@@ -389,7 +399,9 @@ def read(text: str | None, filename: str | None = None) -> Letter:
     subject = (
         " ".join(_block(text, subject_at.end(), 4).split()) if subject_at else None
     )
-    dated = day(_value(_DATE_LINE, head)) or day(head)
+    line = _value(_DATE_LINE, head)
+    unread = line if FIGURES.search(line) and not day(line) else None
+    dated = day(line) or (None if unread else day(head))  # a filled Date line that cannot be read borrows no other date of the page
     parts = LETTER_NO.search(own) if own else None
     year = parts["year"] if parts else None
     # "Yes [] : No [x]" prints both words and loses the tick: only a field with one word is an answer
@@ -408,6 +420,7 @@ def read(text: str | None, filename: str | None = None) -> Letter:
         addressed=bool(_ADDRESSED.search(text)),
         subject=subject or None,
         dated=dated,
+        dated_said=unread,
         date_doubt=bool(dated and year and dated.year % 100 != int(year)),
         answers=answers,
         mentions=mentions,
