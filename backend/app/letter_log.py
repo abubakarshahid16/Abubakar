@@ -29,7 +29,13 @@ _HEADINGS = {
     "by_whom": r"(?:action|initiated)\s*by",
     "reply": r"reply\s*reference",
     "status": r"status$",
+    # where the office has it (steps 1 to 7, cancelled, on hold), how the contractor's side shows it, and which departments it went to
+    "stage": r"(?:letter\s*)?stage$",
+    "their_status": r"(?:tr|contractor)\s*status$",
+    "sent_to": r"out$",
+    "came_back": r"in$",
 }
+_WANTED = {"yes": True, "y": True, "no": False, "n": False}
 _HEAD_ROWS = 6
 
 
@@ -45,6 +51,10 @@ class LogRow:
     replies: tuple[str, ...]  # the letters its "Reply Reference No." names
     replied_on: date | None
     status: str | None
+    stage: str | None = None
+    their_status: str | None = None
+    sent_to: str | None = None
+    came_back: str | None = None
 
 
 def _words(value: Any) -> str:
@@ -61,6 +71,12 @@ def _day(value: Any) -> date | None:
         else letter_reader.day(_words(value))
     )
     return day if day and day.year >= 2000 else None
+
+
+def _cell(value: Any) -> str | None:
+    """A free cell as the person sees it: a date without a clock time."""
+    day = _day(value) if isinstance(value, date) else None
+    return day.strftime("%d %b %Y") if day else _words(value) or None
 
 
 def _columns(row: tuple) -> dict[str, int] | None:
@@ -93,7 +109,7 @@ def _row(cells: tuple, at: dict[str, int]) -> LogRow | None:
         reference=own[0],
         dated=_day(cell("dated")) or _day(cell("issued")),
         subject=_words(cell("subject")) or None,
-        reply_wanted={"yes": True, "no": False}.get(_words(cell("wanted")).lower()),
+        reply_wanted=_WANTED.get(_words(cell("wanted")).lower().rstrip(".")),
         due=_day(cell("due")),
         by_whom=_words(cell("by_whom")) or None,
         answers=tuple(
@@ -104,6 +120,10 @@ def _row(cells: tuple, at: dict[str, int]) -> LogRow | None:
         ),
         replied_on=_day(cell("replied_on")),
         status=_words(cell("status")) or None,
+        stage=_words(cell("stage")) or None,
+        their_status=_words(cell("their_status")) or None,
+        sent_to=_cell(cell("sent_to")),
+        came_back=_cell(cell("came_back")),
     )
 
 
@@ -136,7 +156,7 @@ def read(data: bytes) -> tuple[list[LogRow], int]:
                     continue
                 row = _row(cells, at)
                 # a log is often numbered ahead: a number with nothing beside it is no letter yet
-                if row and not (row.dated or row.subject or row.status or row.replies):
+                if row and not (row.dated or row.subject or row.status or row.stage or row.replies):
                     continue
                 if row:
                     rows.append(row)

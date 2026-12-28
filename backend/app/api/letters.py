@@ -12,19 +12,23 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
+    claude_host,
     letter_asks,
     letter_check_mail,
     letter_log,
     letter_mail,
     letter_reader,
+    letter_register,
     letter_reply,
     letter_reply_docx,
+    letter_stages,
     letters,
     schemas,
     technical_queries,
     technical_query_inbox,
 )
 from ..api_utils import _require_identity_to_write, reject_unknown_params
+from ..db import connect
 
 router = APIRouter()
 MAX_BYTES = 100_000_000
@@ -102,6 +106,19 @@ class LetterOut(BaseModel):
     attachments: int
     in_log: bool
     log_status: str | None = None
+    #: The office's own log: its stage, the contractor's side, the departments it went to and what came back. `on_hold`: never counted late.
+    log_stage: str | None = None
+    their_status: str | None = None
+    sent_to: str | None = None
+    came_back: str | None = None
+    on_hold: bool = False
+    #: Where it stands in the office, 1 (received) to 7 (reply issued), for a contractor's letter. `aside`: hold, cancelled or duplicate, set here.
+    step: int | None = None
+    step_name: str | None = None
+    aside: str | None = None
+    reply_needed: bool | None = None
+    next_date: str | None = None
+    note: str | None = None
     #: Its reply is written and not sent, and these later letters of the contractor on the matter came after it.
     newer: list[LetterNameOut] = []
     #: The e-mails kept with it, the newest first.
@@ -279,6 +296,26 @@ class LinkIn(BaseModel):
     agreed: bool
 
 
+class LetterStageIn(BaseModel):
+    """Only the fields sent are changed."""
+    model_config = {"extra": "forbid"}
+    step: int | None = Field(None, ge=1, le=7)
+    aside: str | None = Field(None, max_length=20)
+    reply_needed: bool | None = None
+    next_date: str | None = Field(None, max_length=10)
+    note: str | None = Field(None, max_length=letter_stages.NOTE_MAX)
+
+
+class LetterHistoryLineOut(BaseModel):
+    what: str
+    at: str
+    by: str | None = None
+
+
+class LetterHistoryOut(BaseModel):
+    lines: list[LetterHistoryLineOut]
+
+
 def _administrator(scope: access.AccessScope) -> None:
     _on()
     _require_identity_to_write(scope)
@@ -312,6 +349,14 @@ def _one(rows: list[dict], letter: str) -> dict:
     row = next((r for r in rows if r["letter"] == letter and r["document_id"]), None)
     if row is None:
         raise HTTPException(status_code=404, detail="the file of this letter is not in the app or not open to you")
+    return row
+
+
+def _line(scope: access.AccessScope, letter: str) -> dict:
+    """The row of a letter the caller may see, with or without a file."""
+    row = next((r for r in _rows(scope) if r["letter"] == letter), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="this letter is not known")
     return row
 
 
@@ -445,7 +490,37 @@ def put_letter_reply(
         raise HTTPException(
             status_code=404, detail="this letter or reply is not known"
         ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _list(scope)
+
+
+@router.put("/api/letters/{letter}/stage", response_model=LettersOut, responses=schemas.ERRORS_422)
+def put_stage(letter: str, body: LetterStageIn, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """A person marks where a letter stands. "Reply needed: yes" starts the AI's reply when the letter's file is here and no text is."""
+    _administrator(scope)
+    _line(scope, letter)
+    change = body.model_dump(exclude_unset=True)
+    try:
+        letters.stage(letter, scope.user_id, change)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="this letter is not known") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if change.get("reply_needed") and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        row = _line(scope, letter)
+        if row["side"] == letters.IN and row["state"] == letters.OPEN and row["document_id"] and not row["unread"] and not letter_reply.states([row]):
+            _said(letter_reply.start, [row], scope.user_id)
+    return _list(scope)
+
+
+@router.get("/api/letters/{letter}/history", response_model=LetterHistoryOut, responses=schemas.ERRORS_422)
+def get_history(letter: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """What happened to this letter and who did it, the newest first."""
+    _administrator(scope)
+    _line(scope, letter)
+    with connect() as conn:
+        return {"lines": letter_stages.history(conn, letter)}
 
 
 # ---------------------------------------------------------------- the reply the app writes, and its check of a letter of ours
@@ -468,6 +543,19 @@ def get_checks_file(scope: access.AccessScope = Depends(access.current_scope)) -
     if not found:
         raise HTTPException(status_code=404, detail="no letter of ours was checked yet")
     return _word(letter_reply_docx.checks(found, len(ours) - len(found), technical_query_inbox.today()), "our-letters-checked")
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/api/letters/register.xlsx", response_class=Response, responses={200: {"content": {_XLSX: {"schema": {"type": "string", "format": "binary"}}}}})
+def get_register(scope: access.AccessScope = Depends(access.current_scope)) -> Response:
+    """The letter register as an Excel file, with the column names of an office's own log."""
+    _administrator(scope)
+    name = f"letter-register-{technical_query_inbox.today().isoformat()}.xlsx"
+    hidden: list[str] = []
+    rows = letters.overview(scope, technical_query_inbox.today(), hidden)["rows"]
+    return Response(letter_register.workbook(rows, hidden), media_type=_XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.post("/api/letters/write", response_model=LettersOut, responses=schemas.ERRORS_422)
