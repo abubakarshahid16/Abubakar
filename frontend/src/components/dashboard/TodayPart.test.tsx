@@ -199,8 +199,9 @@ it("a point on a question of an earlier one of the same kind is a part of it, wh
   const onOpen = vi.fn(), letter = point({ title: "Fence letter", side: "lose", questions: [q(5)] });
   render(<TodayPart day="2026-03-10" beside={{ points: [letter], time: "today at 09:18" }} counted={() => <div>counted</div>} onOpen={onOpen} />);
   const lose = within((await screen.findByRole("heading", { name: "Where can KJO lose money?" })).closest("section")!);
-  expect(lose.getByRole("heading", { name: "Fence letter" })).toBeVisible();
-  expect(lose.getByText("Also part of this: The fence moves")).toBeVisible();
+  // it leads the page, so here it is named with what belongs to it, and told whole behind its name
+  expect(lose.getByText(/^Fence letter, with: The fence moves/)).toBeVisible();
+  expect(lose.getByText("Also part of this: The fence moves")).toBeInTheDocument();
   for (const kept of ["Its whole reason.", "It may cost KJO.", "no sum known"]) expect(lose.getByText(kept, { exact: false })).toBeInTheDocument();
   expect(lose.getAllByText("KJO has already answered TQ-5. Read that reply before anything new is written.")[0]).toBeVisible(); // beside the first point, not only behind the fold
   fireEvent.click(lose.getByText("TQ-7"));

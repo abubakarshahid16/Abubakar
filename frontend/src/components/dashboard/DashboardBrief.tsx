@@ -94,7 +94,7 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
   const figures = { brief, reviews, missing, delivery, isAdmin };
   const work = brief?.work;
   if (brief && work) {
-    const list = needs(figures);
+    const list = needs(figures), changed = groupChanges(brief.changes, saudiDay).length;
     const beside = { points: money.points, time: money.time, sure: money.sure, old: money.old, unproven: money.unproven, rights: rightsOf(money.money), late: lateOnUs(work, brief.today, people, setNaming, onOpen) };
     const kjo = day.today && !day.waiting && !money.waiting ? dayOf(day.today, brief.today, beside, onOpen) : null;
     const row = (key: "lose" | "save" | "delay", one: string, many: string) => { const points = (kjo?.questions?.find((q) => q.key === key)?.points ?? []).flatMap((p) => [p, ...(p.also ?? []).filter((a) => !a.key.endsWith("-save"))]), /* a saving told again inside its own matter is no second one */ proven = points.filter((p) => p.proven !== false), open = points.length - proven.length;
@@ -114,8 +114,9 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
             {brief.queries && (brief.queries.open > 0 || brief.queries.late.count > 0) ? <OnCard><Deadlines queries={brief.queries} onOpen={onOpen} ahead /></OnCard> : null}
             <Pair>
               <WhoHasIt brief={brief} figures={people} onFigures={setPeople} naming={naming} onNamed={() => setNaming(null)} />
-              {brief.changes.length > 0 ? <Changed brief={brief} onOpen={onOpen} /> : null /* the band says it */}
+              {changed > FEW_CHANGES ? <Changed brief={brief} onOpen={onOpen} /> : null}
             </Pair>
+            {changed > 0 && changed <= FEW_CHANGES ? <Changed brief={brief} onOpen={onOpen} /> : null /* a few lines would leave a tall card empty; none: the band says it */}
           </>}>
             <Fold title="Show how the library, the reviews and the standards stand" testId="library-fold">
               <Findings brief={brief} missing={missing} onOpen={onOpen} library={list.filter((x) => QUIET.has(x.id))} who={<NamedMost figures={people} onOpen={onOpen} />} />
@@ -155,6 +156,8 @@ function Day({ delivery, isAdmin, onRetry, onOpen, actions }: DashboardBriefProp
 const ROWS_SHOWN = 5;
 
 /** What happened today and yesterday over every kind of work, the same happenings of a day as one line. */
+/** Up to so many lines of changes stand in a low card of their own, not beside a tall one. */
+const FEW_CHANGES = 3;
 function Changed({ brief, onOpen }: { brief: Brief; onOpen: (to: Target) => void }) {
   const rows = groupChanges(brief.changes, saudiDay).slice(0, ROWS_SHOWN);
   return (

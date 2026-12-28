@@ -103,8 +103,9 @@ it("a question tells its next point where the page already begins with its first
   const [titles, all] = shown([d("Fence", { first: true }), d("Pump")]);
   expect(titles).toEqual(["Pump"]);
   expect(all).toContain("Fence matters."); // folded, whole
-  expect(shown([d("Fence", { first: true })])[0]).toEqual(["Fence"]);
-  expect(shown([d("Fence", { first: true }), d("Pump", { proven: false })])[0]).toEqual(["Fence"]);
+  const [alone, words] = shown([d("Fence", { first: true }), d("Pump", { proven: false })]);
+  expect(alone).toEqual([]);
+  expect(words).toMatch(/It is told at the top of this page\..*Fence matters\..*Pump \(not proven\)/); // named, not told a second time in view
   expect(shown([d("Fence"), d("Pump")])[0]).toEqual(["Fence"]);
 });
 
