@@ -104,6 +104,20 @@ describe("The AI only, and a page that reads easily", () => {
     expect(screen.queryByTestId("claude-writing")).toBeNull();
   });
 
+  it("the deadline line stands once while the AI writes, however often the page looks", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const at = "2026-01-01T00:00:00Z";
+    const inbox = { received_at: at, follow_up_at: null, latest_at: at, day: "2026-01-01", status: "In progress", deadline: null, deadline_state: "none", deadline_note: "Not stated in the form", days_left: null, next_action: "Wait for the draft" };
+    const waiting = { ...query, inbox, drafts: [localDraft] };
+    await open({ inbox, drafts: [localDraft] });
+    api.generateDraft.mockResolvedValue({ ok: true, data: waiting });
+    api.get.mockImplementation(async () => ({ ok: true, data: { ...waiting } }));
+    fireEvent.click(within(screen.getByTestId("claude-offer")).getByRole("button", { name: "Let the AI write this reply" }));
+    expect(await screen.findByTestId("claude-writing")).toBeTruthy();
+    for (let look = 0; look < 4; look += 1) await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect(screen.getAllByTestId("query-deadline")).toHaveLength(1);
+  });
+
   it("a press the app refused never goes on saying that AI is writing", async () => {
     await open({ drafts: [localDraft] });
     api.generateDraft.mockResolvedValue({ ok: false, disconnected: false, error: { message: "An invented refusal." } });

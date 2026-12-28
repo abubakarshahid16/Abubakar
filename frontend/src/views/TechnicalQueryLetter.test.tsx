@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { ReplyLetter } from "../api/technicalQueries";
-import { decideNotes, EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, NOTES_WORDS, SHOW_CHECKS } from "./TechnicalQueryLetter";
+import { decideNotes, toDecide, EVIDENCE_TITLE, FLAGGED_WORDS, HIDE_CHECKS, LetterWithEvidence, NOTES_WORDS, SHOW_CHECKS } from "./TechnicalQueryLetter";
 
 const LETTER: ReplyLetter = {
   header: "Draft by Claude (invented-app-model) — an engineer checks and signs before it is sent.",
@@ -135,7 +135,7 @@ describe("LetterWithEvidence", () => {
   it("shows a point the engineer settles first above the letter, not in the closed notes", () => {
     const notes = [[{ t: "- Decide this first, before the letter is approved: which invented edition governs.", n: null, flag: false }], [{ t: "- A plain note.", n: null, flag: false }]];
     render(<LetterWithEvidence letter={{ ...LETTER, notes }} />);
-    expect(screen.getByTestId("decide-first")).toHaveTextContent("which invented edition governs");
+    expect(screen.getByTestId("decide-first")).toHaveTextContent("Which invented edition governs");
     expect(screen.getByTestId("engineer-notes")).not.toHaveTextContent("invented edition");
     expect(screen.getByTestId("engineer-notes")).toHaveTextContent("A plain note.");
   });
@@ -149,5 +149,31 @@ describe("LetterWithEvidence", () => {
     expect(screen.getByTestId("decide-first").querySelectorAll("li")).toHaveLength(1);
     expect(screen.getByTestId("written-twice")).toHaveTextContent("wrote this letter a second time");
     expect(screen.getByTestId("engineer-notes")).not.toHaveTextContent("second time");
+  });
+
+  it("shows each question to settle once, short, with every answer to compare one press away", () => {
+    const say = (t: string) => [{ t: `- Decide this first, before the letter is approved: ${t}`, n: null, flag: false }];
+    const notes = [
+      say("a second AI reader says this decision may be unsafe. Question: Which invented pump stays?. The letter: Pump one. Better: Both pumps. Why: The clause names two. The letter was written again after this point was raised: see whether it now settles it."),
+      say("3 held paper(s) could not be read."),
+      say("the second letter answers this question otherwise. Question: Which invented pump stays?. Before: Pump one. Now: Both pumps. It is a matter of safety."),
+    ];
+    const made = toDecide(notes);
+    expect(made.map((d) => [d.question, d.points.length])).toEqual([["Which invented pump stays?", 2], [null, 1]]);
+    render(<LetterWithEvidence letter={{ ...LETTER, notes }} />);
+    const box = screen.getByTestId("decide-first");
+    expect(box.querySelectorAll("li")).toHaveLength(2);
+    expect(box).toHaveTextContent("A second AI reader says this decision may be unsafe.");
+    const more = within(box).getByTestId("decide-readings");
+    expect(more).not.toHaveAttribute("open");
+    for (const words of ["The letter: Pump one.", "Better: Both pumps.", "Why: The clause names two.", "Before: Pump one.", "Now: Both pumps."]) expect(more).toHaveTextContent(words);
+    expect(made[0].points[1].what).toBe("The second letter answers this question otherwise. It is a matter of safety."); // never behind the press
+    expect(made[0].points[0].what).toContain("see whether it now settles it.");
+    const doubt = toDecide([say("a reader says so. Question: Which one?. The letter: One. Why: Two are named. The app did not find the words it rests on: read the page yourself.")])[0].points[0];
+    expect(doubt).toEqual({ what: "A reader says so. The app did not find the words it rests on: read the page yourself.", parts: ["The letter: One.", "Why: Two are named."], flag: false });
+    expect(toDecide([say("a. Question: Which?. Why: Nobody asked. It is about cost or time")])[0].points[0]).toEqual({ what: "A. It is about cost or time.", parts: ["Why: Nobody asked."], flag: false });
+    expect(toDecide([say("a. Question: not named. Answer: One."), say("b. Question: not named. Answer: Two.")])).toHaveLength(2);
+    expect(toDecide([say("a reader says so. Question: Which one?. The letter: One. Why: Two are named. THIS WAS NOT FOUND IN THE LETTER: 4.5 m, pump two. The letter was written again.")])[0].points[0].what)
+      .toBe("A reader says so. THIS WAS NOT FOUND IN THE LETTER: 4.5 m, pump two.");
   });
 });

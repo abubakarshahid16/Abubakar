@@ -913,7 +913,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           <p data-testid="query-headline" className="mt-1 text-sm text-slateish-300">{queryHeadline(selected, questionDraft)}</p>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{selected.inbox ? `${statusWords(selected.inbox.status)}${selected.priority && selected.priority !== "normal" ? ` · ${selected.priority} priority` : ""}.${nextWords}` : plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {nowBox ? null : recordNote}
-          <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
+          <DeadlineLine key={`deadline-${selected.id}`} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           {unknownToReply.length > 0 && <div data-testid="before-sending" className="mt-3"><Notice tone="warn" title="Look at this before you send the approved reply">{unknownToReply.map((line) => <p key={line}>{line}</p>)}</Notice></div>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
@@ -995,7 +995,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {/* the line of the running look-through says it already: "it starts when the app is free" beside "5 questions asked" were two answers (23 Dec 2026) */}
           {readyLine(selected.ready) && (selected.ready?.draft === "waiting_app" && !appAway(selected.draft_engines)
             // opened or reloaded while Claude is writing it: the moving line and Stop, not "it starts when the app is free" (24 Dec 2026)
-            ? claudeWriting?.id !== selected.id && <LookThrough key={selected.id} queryId={selected.id} idle={readyLine(selected.ready)} />
+            ? claudeWriting?.id !== selected.id && <LookThrough key={`look-${selected.id}`} queryId={selected.id} idle={readyLine(selected.ready)} />
             : <p role="status" data-testid="ready-line" className="mt-1 text-xs text-slateish-300">{readyLine(selected.ready)}</p>)}
           {/* who wrote the reply, Claude or the AI on this computer, in plain sight beside it (owner's second reviewer, 1 Dec 2026) */}
           {/* only beside a reply shown as the current one: an old, being-rewritten or earlier-wording reply is not the live reply */}
@@ -1025,7 +1025,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             onAdd={(line) => { setEdit((now) => ({ ...now, letter: withPositionLine(now.letter, line) })); openEditor(); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "The AI writes the reply, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
-          {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
+          {claudeWriting?.id === selected.id && <LookThrough key={`writing-${selected.id}`} queryId={selected.id} />}
           {mayRemark && current && <div id={PLACES.remark}><TechnicalQueryRemark key={`${current.id}-${usingAnswer?.draftId === current.id ? usingAnswer.n : 0}`} startOpen={usingAnswer?.draftId === current.id} busy={busy} remark={remarks[current.id] ?? ""} onRemark={(words) => setRemarks((now) => ({ ...now, [current.id]: words }))} onWrite={(remark) => writeWithClaude([], remark)} /></div>}
           {/* WHAT IS STILL OPEN, THEN WHAT IT RESTS ON (walk of 24 Dec 2026: the open points stood under the long list of sources): every point
               a person must settle before approval, right under the reply, all in plain sight (reviewer B, 1 Dec 2026: the marks a decision
