@@ -19,61 +19,9 @@ from tests.test_tq_g_feature_off import (
     storage,  # noqa: F401 - the database fixture that `ready` asks for
 )
 
-CLAIM = [
-    "The pump curve is missing.",
-    "The test plan has not been provided.",
-    "The layout drawing was not included.",
-    "The calibration record is not attached.",
-    "The schedule does not include the second pump.",
-    "Attachment 2 does not show the valve tag.",
-    "No method statement was attached.",
-    "No signed copy has been received.",
-    "The vendor stands only on the older list.",
-    "The data appear only in Attachment 3.",
-    "The approved list will be provided with a separate letter.",
-    "COMPANY will send the drawing list.",
-    "COMPANY will provide the soil report.",
-    "A copy of the schedule is attached.",
-    "Attached are the requested lists.",
-    "The certificate is absent.",
-    "The document is not held.",
-    "The names are not listed.",
-    "The list is enclosed for your use.",
-    "The drawings shall be issued next week.",
-    "The test plan has not yet been provided.",
-    "The plan could not be found.",
-    "The curve cannot be found in the attachments.",
-    "CONTRACTOR did not attach the curve.",
-    "The submission lacks the pump curve.",
-    "The attachments contain no pump curve.",
-    "The letter came without the pump curve.",
-    "The curve is not yet available.",
-    "There is no pump curve in the submission.",
-    "The test plan was omitted.",
-    "CONTRACTOR failed to submit the curve.",
-]
-NO_CLAIM = [
-    "COMPANY does not approve the request.",
-    "CONTRACTOR shall submit the test plan before the works begin.",
-    "COMPANY has no objection, provided that the welds are tested.",
-    "This letter does not approve any order.",
-    "CONTRACTOR is not relieved of any duty.",
-    "COMPANY keeps all its rights under the Contract.",
-    "The request is rejected.",
-    "Clause 4.2 applies to this work.",
-    "CONTRACTOR shall resubmit by the date set.",
-    "COMPANY orders no change.",
-]
 
-
-@pytest.mark.parametrize("sentence", CLAIM)
-def test_a_sentence_that_says_missing_only_or_to_be_sent_is_searched_for(sentence):
-    assert letter_final.claims(sentence) == [sentence]
-
-
-@pytest.mark.parametrize("sentence", NO_CLAIM)
-def test_other_sentences_are_not_searched_for(sentence):
-    assert letter_final.claims(sentence) == []
+def test_every_sentence_with_words_to_look_for_is_searched():
+    assert letter_final.sentences("The pump curve was left out. COMPANY agrees. No. It is so.") == ["The pump curve was left out."]
 
 
 def _made(letter, **more):
@@ -105,11 +53,31 @@ def test_something_missing_is_a_place_behind_the_sentence():
     ("Another sentence.", "COMPANY agrees."),
     ("COMPANY agrees.", "COMPANY agrees. COMPANY agrees."),
     (", provided that the welds are tested.", "COMPANY agrees, provided that the welds are tested."),
-    ("[COMPANY to decide: yes or no].", "[COMPANY to decide: yes or no]."),
+    ("", "COMPANY agrees."),
 ])  # fmt: skip
-def test_anything_but_one_whole_plain_sentence_changes_nothing_and_is_told(sentence, letter):
+def test_what_is_not_one_sentence_of_the_letter_changes_nothing_and_is_told(sentence, letter):
     got, told = _apply(sentence, letter=letter)
     assert got == letter and told[0].startswith("A last check raised this")
+
+
+@pytest.mark.parametrize("copy", ["COMPANY approves the vendor.", "2. COMPANY approves the vendor.", "company  approves the vendor", "COMPANY approves the vendor. [S4]"])
+def test_a_sloppy_copy_finds_the_sentence_and_the_number_and_mark_stay(copy):
+    got, _told = _apply(copy, letter="Reply.\n\n2. COMPANY approves the vendor. [S1]")
+    assert got == "Reply.\n\n2. [COMPANY to check before this goes: COMPANY approves the vendor.] [S1]"
+
+
+@pytest.mark.parametrize(("problem", "place"), [("too firm", letter_final.SEE_BEFORE), ("Missing", letter_final.MISSING)])
+def test_a_sentence_that_holds_a_place_gets_a_mark_behind_it(problem, place):
+    held = "COMPANY sends it by [COMPANY to confirm: the date]."
+    got, _told = _apply(held, problem, letter=held)
+    assert got == f"{held} {place}"
+
+
+def test_two_neighbours_are_both_marked_and_one_raised_twice_is_marked_once():
+    letter = "COMPANY approves the vendor. [S1] COMPANY will send the list. [S2] CONTRACTOR shall reply."
+    raised = [{"sentence": x, "problem": "too firm", "proposed": "", "why": ""} for x in ("COMPANY approves the vendor.", "COMPANY will send the list.", "COMPANY approves the vendor.")]
+    made, told = letter_final.apply(_made(letter), raised)
+    assert made["letter"].count("[COMPANY to check before this goes: ") == 2 and len(told) == 3 and all(x.startswith("A last check marked") for x in told)
 
 
 def test_the_form_is_read_and_anything_else_is_not():
@@ -145,7 +113,7 @@ def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, last):  # noqa
     last[1][0] = json.dumps([{"sentence": old, "problem": "too firm", "proposed": "COMPANY may send them.", "why": "the notes leave it open"}])
     ai[1][:] = [json.dumps(first), "[]"]
     text = _write()["text"]
-    assert "[COMPANY to check before this goes: " in text["letter"] and text["blanks"] and any("last check marked a place" in f for f in text["faults"])
+    assert "THE FIRST WRITING" in last[0][0] and "[COMPANY to check before this goes: " in text["letter"] and text["blanks"] and any("last check marked a place" in f for f in text["faults"])
     assert "THE CONTRACTOR'S LETTER" in last[0][0] and "ITS NOTES:\n- Keep a copy." in last[0][0]
 
 
@@ -161,7 +129,7 @@ def test_a_last_check_that_did_not_finish_keeps_the_letter_and_says_so(ai, last,
 @pytest.mark.usefixtures("second", "last")
 def test_a_fault_in_the_last_check_never_costs_the_letter(ai, monkeypatch):  # noqa: F811
     ai[1][:] = [_said(), "[]"]
-    monkeypatch.setattr(letter_reply.letter_final, "claims", lambda _x: 1 / 0)
+    monkeypatch.setattr(letter_reply.letter_final, "sentences", lambda _x: 1 / 0)
     text = _write()["text"]
     assert text["letter"].startswith("COMPANY does not send") and letter_final.NOT_FINISHED in text["faults"]
 

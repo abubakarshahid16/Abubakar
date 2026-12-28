@@ -572,7 +572,7 @@ def _last_check(made: dict[str, Any], contractor: str, came_with: frozenset[str]
     try:
         files = [(d, f"Attached file {n}") for n, d in enumerate(sorted(gate(came_with)), 1)]  # the send gate is asked again, now
         with connect() as conn:
-            found = [(claim, F.lines(conn, files, claim)) for claim in F.claims(made["letter"])]
+            found = [(x, F.lines(conn, files, x)) for x in F.sentences(made["letter"])]
         looked = ask(F.BRIEF, F.task(made, contractor, found), library_reader.Reader(frozenset(), hand_over=gate), step=F.STEP, seconds=F.SECONDS)
         asked = F.points(looked.text) if looked.ended == claude_session.FINISHED else None
         if asked is None:
