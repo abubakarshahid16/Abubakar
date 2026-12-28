@@ -335,6 +335,11 @@ export function returnedFileHref(id: string, attachmentId: string | null | undef
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 
+/** One clause the letter rests on, whole, in pieces: `used` words are the ones the letter quotes (`technical_query_deciding`). */
+export interface LetterClause { document_id: string; document: string; page: number; clause: string; quotes: string[]; sentences: string[]; more_sentences: number; /** Empty when its words are not in the text (a drawing): its page is opened instead. */ pieces: { t: string; used: boolean }[] }
+export interface LetterClauses { draft_id: string | null; clauses: LetterClause[]; /** How many are shown at once. */ first: number; /** Sources in papers this person may not open. */ closed: number }
+export const letterClauses = (id: string): Promise<Result<LetterClauses>> => request(`/technical-queries/${encodeURIComponent(id)}/letter-clauses`, undefined, hasArrayField("clauses"));
+
 export const technicalQueriesApi = {
   list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null; /** The Saudi day the list was read on. */ today?: string | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
