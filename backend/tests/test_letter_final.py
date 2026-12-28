@@ -137,7 +137,7 @@ def test_the_reply_is_shown_with_the_change_of_the_last_check(ai, last):  # noqa
     last[1][0] = json.dumps([{"sentence": old, "problem": "too firm", "proposed": "COMPANY may send them.", "why": "the notes leave it open"}])
     ai[1][:] = [json.dumps(first), "[]"]
     text = _write()["text"]
-    assert "THE FIRST WRITING" in last[0][0] and "[COMPANY to check before this goes: " in text["letter"] and text["blanks"] and any("last check marked a place" in f for f in text["faults"])
+    assert "THE FIRST WRITING" not in last[0][0] and "[COMPANY to check before this goes: " in text["letter"] and text["blanks"] and any("last check marked a place" in f for f in text["faults"])
     assert "THE CONTRACTOR'S LETTER" in last[0][0] and "ITS NOTES:\n- Keep a copy." in last[0][0]
 
 

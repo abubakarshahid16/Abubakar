@@ -27,7 +27,7 @@ SHARED = 2
 
 BRIEF = """You check one reply of COMPANY to a contractor before a person of COMPANY reads it. You do not write it again: you name the few sentences that a person has to look at.
 
-1. Compare the letter with its own choices ("decide"), its own notes and the points of the second reader. Find a sentence that is firmer than these allow (a yes, a no, a promise or a fact that they leave to COMPANY, call a guess, not proven or not held), and a condition, a reservation or a request that they say the letter must hold, or that the first writing made, and on which the letter is silent.
+1. Compare the letter with its own choices ("decide"), its own notes and the points of the second reader. Find a sentence that is firmer than these allow (a yes, a no, a promise or a fact that they leave to COMPANY, call a guess, not proven or not held), and a condition, a reservation or a request that they say the letter must hold and on which the letter is silent.
 2. Where a sentence says that something is missing, not included, not held or stands only in one place, or promises a list or a paper, read the lines code found. When they show that the thing may be there, or that there may be no such list, that sentence is one of them.
 
 Leave alone what a note or a choice says was left out or left open on purpose, and a condition or reservation that already stands in the letter or in the text of a choice. A needless mark costs a person's time: raise only what would make the letter wrong if it went as it is.
@@ -83,7 +83,7 @@ def task(made: dict[str, Any], contractor: str, found: Sequence[tuple[str, list[
     listed = lambda head, items: f"{head}\n" + ("\n".join(f"- {x}" for x in items) if items else "none")  # noqa: E731
     searched = [f"For the sentence \"{claim}\":\n" + ("\n".join(f"  - {x}" for x in rows) if rows else "  - not searched: this says nothing about the sentence" if rows is None else "  - no line with these words in what was searched (scans, tables and papers bound behind the letter can be missed)") for claim, rows in found]
     return "\n\n".join([f"THE CONTRACTOR'S LETTER:\n{contractor}", f"THE REPLY:\n{made['letter']}", listed("ITS CHOICES (decide):", made["decide"]), listed("ITS NOTES:", made["notes"]),
-                        listed("THE SECOND READER:", made.get("second") or []), f"THE FIRST WRITING, AND WHAT THE SECOND CHANGED:\n{made.get('first_letter') or 'none'}", listed("THE LINES CODE FOUND in the files that came with the letter:", searched)])  # fmt: skip
+                        listed("THE SECOND READER:", made.get("second") or []), listed("THE LINES CODE FOUND in the files that came with the letter:", searched)])  # fmt: skip
 
 
 def points(text: str) -> list[dict[str, str]] | None:
