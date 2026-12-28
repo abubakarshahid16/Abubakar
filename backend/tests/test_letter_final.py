@@ -80,6 +80,30 @@ def test_two_neighbours_are_both_marked_and_one_raised_twice_is_marked_once():
     assert made["letter"].count("[COMPANY to check before this goes: ") == 2 and len(told) == 3 and all(x.startswith("A last check marked") for x in told)
 
 
+def _raise(letter, *points):
+    return letter_final.apply(_made(letter), [{"sentence": x, "problem": p, "proposed": "", "why": ""} for x, p in points])[0]["letter"]
+
+
+@pytest.mark.parametrize("order", [("too firm", "missing"), ("missing", "too firm")])
+def test_both_problems_of_one_sentence_are_two_places_side_by_side(order):
+    got = _raise("COMPANY agrees to it. Next.", *(("COMPANY agrees to it.", p) for p in order))
+    assert got == f"[COMPANY to check before this goes: COMPANY agrees to it.] {letter_final.MISSING} Next."
+
+
+@pytest.mark.parametrize("copied", ["[COMPANY to decide: approve it.", "Or refuse it.]", "Then say so."])
+def test_nothing_is_put_inside_a_place_that_holds_several_sentences(copied):
+    letter = "[COMPANY to decide: approve it. Then say so. Or refuse it.] Next."
+    assert _raise(letter, (copied, "missing")) == letter and _raise(letter, (copied, "too firm")) == letter
+
+
+@pytest.mark.parametrize(("letter", "copied"), [
+    ("a) COMPANY agrees to it.\nb) COMPANY agrees to it.", "b) COMPANY agrees to it."),
+    ("The gap is +5 mm. The gap is -5 mm.", "The gap is -5 mm."),
+])  # fmt: skip
+def test_an_exact_copy_is_taken_before_the_words_alone(letter, copied):
+    assert _raise(letter, (copied, "too firm")).count("[COMPANY to check before this goes: ") == 1
+
+
 def test_the_form_is_read_and_anything_else_is_not():
     one = [{"sentence": "a [S1]", "problem": "too firm", "proposed": "b", "why": ""}]
     assert letter_final.points("[]") == [] and letter_final.points("[]\n\nSee [S1]") == []

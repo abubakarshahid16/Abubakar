@@ -109,28 +109,39 @@ def _plain(sentence: str) -> str:
     return " ".join(re.findall(r"\w+|\[", _MARK.sub("", _NUMBERED.sub("", sentence)).casefold()))
 
 
+def _open(text: str) -> int:
+    return text.count("[") - text.count("]")
+
+
+def _find(letter: str, copied: str) -> str:
+    """The one sentence of the letter that is meant, or "": the exact copy first, then the words alone. Never a sentence that is inside a place,
+    or that holds half of one."""
+    held = letter_sentences.split(letter)
+    found = [s for s in held if s == copied] or [s for s in held if _plain(copied) and _plain(s) == _plain(copied)]
+    if len(found) != 1 or letter.count(found[0]) != 1 or _open(found[0]) or _open(letter[: letter.index(found[0])]):
+        return ""
+    return found[0]
+
+
 def apply(made: dict[str, Any], raised: Sequence[dict[str, str]]) -> tuple[dict[str, Any], list[str]]:
-    """(the reply with its places marked, what the person is told)."""
-    letter, told, done = made["letter"], [], set()
-    held = letter_sentences.split(letter)  # the letter as it was: a place put in does not join its neighbours
+    """(the reply with its places marked, what the person is told). Each sentence is marked once, from the letter as it was, whatever was raised
+    on it, so that no place is put inside another."""
+    letter, told, marked = made["letter"], [], {}
     for x in raised:
-        why, proposed, missing = x["why"] or "not said", x["proposed"] or "none", x["problem"].casefold().startswith("missing")
-        found = [s for s in held if _plain(s) == _plain(x["sentence"])] if _plain(x["sentence"]) else []
-        if len(found) == 1 and (found[0], missing) in done:
+        why, proposed = x["why"] or "not said", x["proposed"] or "none"
+        if sentence := _find(letter, x["sentence"]):
+            marked.setdefault(sentence, set()).add(x["problem"].casefold().startswith("missing"))
             told.append(MARKED.format(why=why, proposed=proposed))
-            continue
-        if len(found) != 1 or letter.count(found[0]) != 1:
-            told.append(NOT_MARKED.format(sentence=x["sentence"], why=why, proposed=proposed))
-            continue
-        sentence = found[0]
-        number = m[0] if (m := _NUMBERED.match(sentence)) else ""
-        words = _MARK.sub("", sentence[len(number):]).strip()
-        marks = "".join(f" {m}" for m in _MARK.findall(sentence))
-        if missing or "[" in words or "]" in words:
-            new = f"{sentence} {MISSING if missing else SEE_BEFORE}"
         else:
-            new = number + TOO_FIRM.format(sentence=words) + marks
+            told.append(NOT_MARKED.format(sentence=x["sentence"], why=why, proposed=proposed))
+    for sentence, problems in marked.items():
+        new = sentence
+        if False in problems:
+            number = m[0] if (m := _NUMBERED.match(sentence)) else ""
+            words = _MARK.sub("", sentence[len(number):]).strip()
+            marks = "".join(f" {m}" for m in _MARK.findall(sentence))
+            new = f"{sentence} {SEE_BEFORE}" if "[" in words else number + TOO_FIRM.format(sentence=words) + marks
+        if True in problems:
+            new = f"{new} {MISSING}"
         letter = letter.replace(sentence, new)
-        done.add((sentence, missing))
-        told.append(MARKED.format(why=why, proposed=proposed))
     return {**made, "letter": letter}, told
