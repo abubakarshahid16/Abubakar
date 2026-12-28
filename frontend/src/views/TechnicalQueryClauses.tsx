@@ -12,6 +12,9 @@ export const CLAUSES_TITLE = "Read the clauses to their end";
 export const CLAUSES_WHY = "The AI can miss a condition in the very clause it quotes. Each place opens at the words the letter quotes, with the printed text before and after. Does the clause hold a condition, a limit or an exception that the letter does not say? The shaded part is where the app thinks the clause stands. It can be wrong, so look above and below it too.";
 export const CLAUSES_LIMIT = "Only clauses that the letter names stand here. Another clause or a later paper may still change the answer.";
 
+/** Never silently absent: six replies loaded from Word named no source beside a sentence, and two of them could be approved (28 Dec 2026). */
+export const CLAUSES_UNKNOWN = "The app does not know which clause each sentence of this reply rests on. This is so for a reply loaded from a Word file. Before you approve it, open the papers it names and read those clauses to their end.";
+
 const placeOf = (c: LetterClause) => `${c.document.replace(/\.(pdf|docx?|xlsx?)$/i, "") || "Source"}, page ${c.page}`;
 /** What the remark opens with; the person ends the sentence. */
 export const MISSING = (c: LetterClause) => `${placeOf(c)}: the reply does not say this: `;
@@ -31,7 +34,7 @@ function Printed({ clause }: { clause: LetterClause }) {
       {clause.pages.map((p) => (
         <div key={p.page}>
           <p className="my-2 text-xs text-slateish-300">Page {p.page}</p>
-          {!p.pieces.length && <p className="text-warn-500">The app cannot read this page (a scan or a drawing). <PageLink source={{ name: clause.document, documentId: clause.document_id, page: p.page }}>Open page {p.page}</PageLink></p>}
+          {!p.pieces.length && <p className="text-warn-500">The app holds no readable text of this page. It may be a scan, a drawing or blank. <PageLink source={{ name: clause.document, documentId: clause.document_id, page: p.page }}>Open page {p.page}</PageLink></p>}
           <div className="whitespace-pre-wrap">{p.pieces.map((x, i) => {
             const ground = x.near ? "bg-ink-700" : undefined;
             return x.used ? <mark key={i} data-first={p === place && i === first ? "" : undefined}>{x.t}</mark> : <span key={i} className={ground}>{x.t}</span>;
@@ -80,7 +83,8 @@ export function DecidingClauses({ queryId, draftId, busy, onRemark }: { queryId:
     return () => { live = false; };
   }, [queryId, draftId]);
   if (found === "failed") return <p data-testid="clauses-failed" className="mt-6 text-sm text-slateish-300">The clauses could not be laid out here. Open the sources below and read each to its end.</p>;
-  if (!found || found.draft_id !== draftId || (!found.clauses.length && !found.closed)) return null;
+  if (!found || found.draft_id !== draftId) return null;
+  if (!found.clauses.length && !found.closed) return <p data-testid="clauses-unknown" className="mt-6 max-w-prose text-sm text-warn-500">{CLAUSES_UNKNOWN}</p>;
   const many = Math.max(shown, found.first);
   return (
     <section data-testid="deciding-clauses" aria-label={CLAUSES_TITLE} className="mt-6 border-t border-ink-700 pt-4">

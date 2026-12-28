@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LetterClause } from "../api/technicalQueries";
-import { CLAUSES_LIMIT, DecidingClauses, LATER, MISSING } from "./TechnicalQueryClauses";
+import { CLAUSES_LIMIT, CLAUSES_UNKNOWN, DecidingClauses, LATER, MISSING } from "./TechnicalQueryClauses";
 
 const letterClauses = vi.hoisted(() => vi.fn());
 vi.mock("../api/technicalQueries", () => ({ letterClauses }));
@@ -20,7 +20,7 @@ describe("the clauses a reply decides by", () => {
     row.open = true;
     fireEvent(row, new Event("toggle"));
     const text = await screen.findByTestId("letter-clause-text");
-    expect(text.textContent).toBe("Page 14.1 Lids\nThe lid is grey, but blue where rain falls.Page 2The app cannot read this page (a scan or a drawing). Open page 2");
+    expect(text.textContent).toBe("Page 14.1 Lids\nThe lid is grey, but blue where rain falls.Page 2The app holds no readable text of this page. It may be a scan, a drawing or blank. Open page 2");
     expect([...text.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["The lid is grey"]);
     expect(screen.getByText("Lid book, page 1")).toBeTruthy();
     expect(screen.getByText(CLAUSES_LIMIT)).toBeTruthy();
@@ -46,6 +46,12 @@ describe("the clauses a reply decides by", () => {
     expect(screen.getByText("2 sources of this letter stand in papers that you may not open.")).toBeTruthy();
     fireEvent.click(screen.getByText("Show 2 more"));
     expect(screen.getAllByTestId("letter-clause")).toHaveLength(5);
+  });
+
+  it("is never silently absent: a reply that ties no sentence to a clause says so", async () => {
+    found([]);
+    render(<DecidingClauses queryId="q" draftId="v1" busy={false} onRemark={null} />);
+    expect((await screen.findByTestId("clauses-unknown")).textContent).toBe(CLAUSES_UNKNOWN);
   });
 
   it("says so where a clause has no text, where loading failed, and shows nothing of another version", async () => {
