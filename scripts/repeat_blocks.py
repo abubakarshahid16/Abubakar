@@ -24,6 +24,13 @@ ANSWERS = re.compile(r"backend/app/(?:letter_|technical_quer)\w*\.py$")
 #: The one line a branch needs when it changes such a file again.
 TRIED = re.compile(r"(?mi)^tried before:[ \t]*(\S.{29,})$")
 WALL = ("monotonic", "perf_counter", "time")
+#: New lines of app code (tests, styles and lists left out) above which a change is told to be split, and above which it is stopped.
+LARGE, TOO_LARGE = 400, 1000
+APP = re.compile(
+    r"(?!.*[/._]tests?[/._])(?:backend/app|frontend/src)/.*\.(?:py|tsx?)$"
+)
+#: The one line that lets a large change through: a joined release, moved code, or a part that cannot stand alone.
+WHY_LARGE = re.compile(r"(?mi)^large change:[ \t]*(\S.{29,})$")
 #: A limit in seconds up to which a busy computer fails a good test.
 SHORT = 5
 
@@ -41,7 +48,10 @@ def _git(root: Path, *args: str) -> str:
 
 
 def concerns(files: list[str]) -> bool:
-    return any(ANSWERS.search(f) or f.startswith("backend/tests/") for f in files)
+    return any(
+        ANSWERS.search(f) or APP.search(f) or f.startswith("backend/tests/")
+        for f in files
+    )
 
 
 def _reads_clock(node: ast.AST) -> bool:
@@ -160,6 +170,15 @@ def changed_again(root: Path, files: list[str], base: str) -> list[str]:
     return out
 
 
+def new_lines(root: Path, base: str) -> int:
+    """How many lines of app code this branch adds."""
+    rows = _git(
+        root, "diff", "--no-renames", "--numstat", f"{base}...HEAD"
+    ).splitlines()
+    parts = [row.split("\t") for row in rows]
+    return sum(int(a) for a, _, name in parts if a != "-" and APP.search(name))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -191,6 +210,21 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(clock[:3]))
         print(
             f"A SHORT TIME LIMIT IN A TEST fails on a busy computer. Measure time.process_time() instead, or allow more than {SHORT} seconds."
+        )
+    size = new_lines(root, args.base)
+    if size > TOO_LARGE and not WHY_LARGE.search(
+        _git(root, "log", f"{args.base}..HEAD", "--format=%B")
+    ):
+        stops.append("too-large")
+        print(
+            f"TOO LARGE: {size} new lines of app code. Split it into parts that each work alone (about {LARGE}), or put one line into a commit message:"
+        )
+        print(
+            "  Large change: <why it cannot be split; or: a joined release of parts already reviewed>"
+        )
+    elif size > LARGE:
+        print(
+            f"WARNING (not a stop): {size} new lines of app code in one change; about {LARGE} is the aim, larger ones are hard to review."
         )
     if stops:
         lessons.used([], stops)
