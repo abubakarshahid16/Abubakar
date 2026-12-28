@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRoomAtLeast } from "../../room";
 import { REGISTER_NEEDS, registerPage, registerRecord, type RegisterNeedId, type RegisterPage, type RegisterRow, type RegisterSort } from "../../api/register";
 import { formatDay } from "../../format/when";
+import { cameTo, markOf, writeOpen } from "../../hooks/openEntry";
 import { IDLE_MS, tabHidden } from "../../hooks/usePoll";
 import type { DocumentRole } from "../../types/api";
 import { Button, LinkButton, Notice, Row, SelectField, Small, Stack } from "../kit/Kit";
@@ -51,6 +52,9 @@ export function searchOf(v: View): string {
   const s = p.toString();
   return s ? `?${s}` : "";
 }
+
+/** This list's name in the browser's history. */
+const LIST = "documents";
 
 /** With less room (50rem, the same width as in kitInsight.css) the record stands above the list, so nothing is chosen until a person chooses. */
 const BESIDE = 50;
@@ -95,10 +99,28 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
   const seq = useRef(0);
   const told = useRef(false);
 
+  // A paper opened from the list: the browser's Back closes it and leaves the list as it stands (`openEntry.ts`; walk of 28 Dec 2026)
+  const at = useRef(markOf(LIST));
+  const drawn = useRef(view);
+  const shownAlready = useRef(false); // the first paper stands beside the list before anybody presses it: nothing for Back to undo
   useEffect(() => {
+    const from = view.open && !drawn.current.open ? drawn.current.shown : undefined; // a row of "All columns" opens beside the list; Back returns to the columns
+    drawn.current = view;
     if (import.meta.env.MODE === "test") return; // a rendered test does not own the address bar
-    window.history.replaceState(window.history.state, "", window.location.pathname + searchOf(view));
+    at.current = writeOpen(LIST, view.open, { arrived: shownAlready.current || !markOf(LIST), url: window.location.pathname + searchOf(view), from });
+    shownAlready.current = false;
   }, [view]);
+  useEffect(() => {
+    const back = () => {
+      const from = at.current?.from as Shown | undefined, came = cameTo(LIST, at.current);
+      if (!came) return;
+      at.current = came.mark;
+      if (came.same) setView((v) => ({ ...v, open: came.mark.open, shown: came.mark.top ? "desk" : from ?? v.shown }));
+      else visitList(viewFrom(window.location.search));
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
 
   const { need, button, q, shown, open, type } = view;
   const searching = q.trim() !== "" && need !== "same_number"; // the files of one number stay together, searched or not
@@ -129,19 +151,21 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     return () => { window.clearTimeout(timer); window.clearInterval(again); };
   }, [read, refreshKey]);
 
-  // another visit to this page (the menu, Back) opens the list its address names
+  // another visit to this page (the menu, a link) opens the list its address names; Back and Forward are answered above
+  const visitList = (next: View) => {
+    place.current = null; // a new visit begins with the whole list
+    setView(next); setOrder(firstSort(next.need, next.button)); setOffset(0); setHeld(null);
+  };
   const visited = useRef({ initialSearch, visit });
   useEffect(() => {
     if (visited.current.initialSearch === initialSearch && visited.current.visit === visit) return;
     visited.current = { initialSearch, visit };
-    const next = viewFrom(initialSearch);
-    place.current = null; // a new visit begins with the whole list
-    setView(next); setOrder(firstSort(next.need, next.button)); setOffset(0); setHeld(null);
+    if (!markOf(LIST)) visitList(viewFrom(initialSearch));
   }, [initialSearch, visit]);
 
   // the paper just settled stays in view though its list no longer holds it: a second press never lands on the next paper's button
   // It is held when the save starts, so a save that ends late cannot take the place of a paper chosen since.
-  const hold = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked(0); };
+  const hold = (id: string) => { shownAlready.current = !open && id === chosenId; setView((v) => ({ ...v, open: id })); setAsked(0); };
   const page = answer?.page ?? null;
   const loading = shown === "desk" && answered !== null && answered !== asking && !failed;
   const rows = page?.rows ?? [];
@@ -174,7 +198,7 @@ export function RegisterDesk({ initialSearch = "", visit, isAdmin, onAvailable, 
     change({ need: next, button: "all", shown, type: undefined }); // every kind, so the list holds the tile's own figure
     setOrder(firstSort(next));
   };
-  const choose = (id: string) => { setView((v) => ({ ...v, open: id })); setAsked((x) => x + 1); };
+  const choose = (id: string) => { shownAlready.current = !open && id === chosenId; setView((v) => ({ ...v, open: id })); setAsked((x) => x + 1); };
   const putInOrder = searching ? setSearched : setOrder; // an order chosen for a search ends with the search
   const sortBy = (by: RegisterSort) => {
     putInOrder({ sort: by, direction: sort === by ? (direction === "asc" ? "desc" : "asc") : by === "uploaded_at" ? "desc" : "asc" });

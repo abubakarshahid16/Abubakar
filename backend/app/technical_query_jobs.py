@@ -83,21 +83,29 @@ def enqueue(
     automatic: bool = False,
     no_local_draft: bool = False,
     rulings_viewer: dict | None = None,
+    follow_up: bool = False,
 ) -> str:
     """Queue the preparation; one active job per query (the same one is returned while it is queued or running). `start_thread=False`
-    (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn."""
+    (the automatic preparation after an import) only queues it: the app's one job thread, started with the app, takes it in turn.
+    `follow_up`: for a new e-mail, which a preparation that runs already does not know; this one waits until that one has ended."""
     with connect() as conn:
         create_table(conn)
         active = conn.execute(
-            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
-            (query_id,),
+            f"SELECT id, state, caller_json FROM {TABLE} WHERE query_id=? AND (state='queued' OR (state='running' AND ?=0)) "
+            "ORDER BY (? AND (json_extract(caller_json,'$.user_id') IS NOT ? OR json_extract(caller_json,'$.rulings_viewer') IS NOT NULL)), created_at LIMIT 1",  # for a new e-mail: this person's own waiting one first
+            (query_id, int(follow_up), int(follow_up), user_id),
         ).fetchone()
         if active:
             waiting = json.loads(active["caller_json"]) if active["state"] == "queued" else {}
             if waiting and waiting.get("user_id") == user_id and not (rulings_viewer or waiting.get("rulings_viewer")):  # the same person may read files that came in since (a zip just opened)
                 waiting["allowed"] = sorted(allowed_document_ids)
-                conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"]))
-            return active["id"]
+                if follow_up:
+                    waiting["follow_up"] = True
+                kept = conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=? AND state='queued'", (json.dumps(waiting), active["id"])).rowcount
+                follow_up = follow_up and not kept  # it began this moment, without the new e-mail: another one follows it
+            # for a new e-mail, another person's waiting preparation stays theirs, with their rights: this one follows it (28 Dec 2026: no new reply was made)
+            if not follow_up:
+                return active["id"]
         job_id, at = str(uuid.uuid4()), technical_queries.now()
         caller = {
             "allowed": sorted(allowed_document_ids),
@@ -109,8 +117,11 @@ def enqueue(
             caller["auto"] = True
         if no_local_draft:  # the redraft on the Claude app (`technical_query_redraft`): the AI on this computer never writes its reply
             caller["no_local_draft"] = True
+        if follow_up:
+            caller["follow_up"] = True
         if rulings_viewer:  # earlier rulings looked up only among the queries this person may see too (`technical_queries.rulings_as`)
             caller["rulings_viewer"] = {"user_id": rulings_viewer.get("user_id"), "is_admin": bool(rulings_viewer.get("is_admin"))}
+            caller["within"] = caller["allowed"]  # a reply that follows this preparation reads no more than it did (`technical_query_app_draft._scope`)
         conn.execute(
             f"INSERT INTO {TABLE}(id,query_id,state,label,caller_json,created_at,updated_at,question_rules) "
             "VALUES (?,?,'queued','queued',?,?,?,?)",
@@ -166,14 +177,8 @@ def is_drafting(query_id: str) -> bool:
         return _DRAFTING_NOW.get(query_id, 0) > 0
 
 
-def waiting_on_person(conn, rows) -> set[str]:
-    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
-    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
-    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
-    never changed. Reads only: a GET never creates the table."""
-    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
-    if not ids:
-        return set()
+def under_way(conn, ids: list[str]) -> set[str]:
+    """The ids whose preparation or reply is queued or running now. Reads only: a GET never creates the table."""
     marks = ",".join("?" * len(ids))
     has_jobs = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)
@@ -183,6 +188,19 @@ def waiting_on_person(conn, rows) -> set[str]:
     } if has_jobs else set()  # fmt: skip
     with _DRAFTING_LOCK:
         busy |= set(_DRAFTING_NOW)
+    return busy
+
+
+def waiting_on_person(conn, rows) -> set[str]:
+    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
+    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
+    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
+    never changed. Reads only: a GET never creates the table."""
+    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
+    if not ids:
+        return set()
+    busy = under_way(conn, ids)
+    marks = ",".join("?" * len(ids))
     drafted = {
         r[0]
         for r in conn.execute(
@@ -226,9 +244,10 @@ def _attachments_reading(query_id: str) -> bool:
     """True while a paper this query took in (not a signature picture) is still being read by the ingest worker."""
     from . import states
 
-    # the ingest worker's own "finished" set. STOPPED is in it: a stopped paper settles at once, and the draft's
-    # material says "this attachment was stopped before it was fully read" (`technical_query_material`, #2052)
-    settled = sorted(states.TERMINAL_STATES | {states.PARTIALLY_SEARCHABLE})
+    # STOPPED is a finished state: a stopped paper settles at once, and the draft's material says "this attachment was stopped before it was
+    # fully read" (`technical_query_material`, #2052). PARTIALLY_SEARCHABLE is not: a scan is recognised in it, and the preparation takes no
+    # paper from it (audit of 28 Dec 2026: the form's question stayed empty and nothing prepared the query again)
+    settled = sorted(states.TERMINAL_STATES)
     with connect() as conn:
         return (
             conn.execute(
@@ -243,20 +262,58 @@ def _attachments_reading(query_id: str) -> bool:
         )
 
 
+def papers_read_later() -> list[str]:
+    """The queries prepared again because a paper of theirs was read, or linked, after their last preparation began (audit of 28 Dec 2026: a
+    restart in the middle of an import, or a reading longer than READING_WAIT, left the reply without the form). Only a preparation that keeps what
+    was read then (`read`) is looked at, so no older query is prepared again. Where a person has worked on it nothing is started: the page says it."""
+    from . import access, technical_query_follow_up
+
+    again = []
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT j.id, j.query_id, j.caller_json FROM {TABLE} j WHERE j.state IN ('done','failed') AND json_extract(j.caller_json,'$.read') IS NOT NULL "
+            f"AND NOT EXISTS (SELECT 1 FROM {TABLE} n WHERE n.query_id=j.query_id AND (n.created_at>j.created_at OR (n.created_at=j.created_at AND n.rowid>j.rowid)))"
+        ).fetchall()
+        for row in rows:
+            caller = json.loads(row["caller_json"])
+            read = technical_query_follow_up.papers_read(conn, row["query_id"])
+            if read - set(caller["read"]) and not _attachments_reading(row["query_id"]):
+                again.append((row, caller, read))
+    for row, caller, read in again:
+        query_id = row["query_id"]
+        with connect() as conn:
+            technical_queries._event(conn, query_id, technical_query_follow_up.PAPER_EVENT, None, "a paper was read after the preparation had begun")
+            conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=?", (json.dumps({**caller, "read": sorted(read)}), row["id"]))  # told once
+        if not technical_query_follow_up.to_write(query_id):
+            continue
+        scope, viewer = access.scope_for_user(caller["user_id"]), caller.get("rulings_viewer")
+        allowed = scope.readable_with_attachments
+        if viewer:  # written for another person: only from what that person may read too, as the first time (`technical_query_redraft.caller_for`)
+            allowed = allowed & access.scope_for_user(viewer.get("user_id")).readable_with_attachments
+        enqueue(query_id, allowed, caller["user_id"], caller["is_admin"] and scope.is_admin, caller["unrestricted"] and scope.unrestricted, start_thread=False, follow_up=True,
+                automatic=bool(caller.get("auto")), no_local_draft=bool(caller.get("no_local_draft")), rulings_viewer=viewer)  # fmt: skip
+    return [row["query_id"] for row, _caller, _read in again]
+
+
 def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
     """Do one job to its end (state done or failed). Used by the thread and by tests."""
     with connect() as conn:
         create_table(conn)
         row = conn.execute(
-            f"SELECT query_id,caller_json FROM {TABLE} WHERE id=?", (job_id,)
+            f"SELECT query_id FROM {TABLE} WHERE id=?", (job_id,)
         ).fetchone()
     if row is None:
         return
-    caller = json.loads(row["caller_json"])
     while wait_for_review and _review_running() and not _stop.is_set():
         _set(job_id, state="queued", label=WAITING_WORDS)
         _stop.wait(5)
     _set(job_id, state="running", label="starting", started_at=technical_queries.now())
+    with connect() as conn:  # read once it runs: until then a new e-mail may have changed what it is asked for (`enqueue`)
+        caller = json.loads(conn.execute(f"SELECT caller_json FROM {TABLE} WHERE id=?", (job_id,)).fetchone()[0])
+        from . import technical_query_follow_up
+
+        caller["read"] = sorted(technical_query_follow_up.papers_read(conn, row["query_id"]))  # what is read later is seen by it (`papers_read_later`)
+        conn.execute(f"UPDATE {TABLE} SET caller_json=? WHERE id=?", (json.dumps(caller), job_id))
 
     def progress(done: int, total: int, label: str) -> None:
         _set(job_id, progress_done=done, progress_total=total, label=label)
@@ -279,6 +336,20 @@ def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
 def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bool:
     """The job's two steps; False when the preparation failed (the job says why)."""
     row = {"query_id": query_id}
+    if caller.get("follow_up"):
+        from . import technical_query_follow_up
+
+        if not technical_query_follow_up.take_up(query_id):  # a person has taken the query up since the e-mail came
+            _set(job_id, state="done", label="done")
+            return False
+    from . import technical_query_app_draft, technical_query_auto
+
+    begun = []
+
+    def write_now() -> None:  # the reply opens the papers itself: two minutes of search were waited for and not read (27 Dec 2026)
+        begun.append(technical_query_app_draft.after_preparation(query_id, caller))
+
+    early = {"on_question": write_now} if not caller.get("no_local_draft") and technical_query_app_draft.need_not_wait(query_id) else {}
     try:
         with technical_queries.rulings_as(caller.get("rulings_viewer")):
             technical_queries.prepare_evidence(
@@ -289,6 +360,7 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
                 caller["unrestricted"],
                 caller["user_id"],
                 progress=progress,
+                **early,
             )
     except (
         ValueError
@@ -307,13 +379,13 @@ def _prepare_and_draft(job_id: str, query_id: str, caller: dict, progress) -> bo
     # the proposed reply follows at once, written by the LOCAL model, so the query opens ready (owner, 26 Nov 2026 21:36); a draft that
     # cannot be written leaves its reason on the query and the job still ends done (the evidence is there)
     _set(job_id, label=DRAFTING_LABEL)
-    from . import technical_query_app_draft, technical_query_auto
-
     # CLAUDE ONLY (owner, 16 Dec 2026): while the Claude app lane is on, a NEW query's first reply waits on the app's own line, one at a
     # time, and is written when the app can take it; an existing one is never re-drafted in bulk (technical_query_app_draft). The local
     # AI below writes only with that lane switched off (the way back).
-    if technical_query_app_draft.after_preparation(row["query_id"], caller):
+    if any(begun) or technical_query_app_draft.after_preparation(row["query_id"], caller):
         _set(job_id, state="done", label="done")
+        if any(begun):
+            technical_query_app_draft.again_for_new_words(query_id, caller)  # corrected after the reply was saved, while the search still ran
         return True
     if caller.get("no_local_draft"):  # the lane was switched off meanwhile: a redraft never falls back to the AI on this computer
         _set(job_id, state="done", label="done")
@@ -336,6 +408,7 @@ def next_ready(conn, taken: Collection[str] = ()) -> str | None:
     cutoff, today = ((datetime.now(UTC) - ago).strftime("%Y-%m-%dT%H:%M:%S") for ago in (timedelta(seconds=READING_WAIT), timedelta(days=1)))
     for row in conn.execute(
         f"SELECT j.id, j.query_id, j.created_at FROM {TABLE} j LEFT JOIN technical_queries q ON q.id = j.query_id WHERE j.state='queued' "
+        f"AND NOT EXISTS (SELECT 1 FROM {TABLE} r WHERE r.query_id=j.query_id AND r.state='running') "
         "ORDER BY COALESCE(q.received_at, '') > ? DESC, j.created_at", (today,)  # fmt: skip
     ).fetchall():
         if row["id"] in taken:  # a line of this server has it already, also while it waits for a review to end
@@ -393,6 +466,10 @@ def _loop() -> None:
             technical_query_files.check_stored(_stop.is_set)  # a paper from the library comes without the upload's safety check
         except Exception as exc:  # noqa: BLE001 - logged by its class; an unchecked paper stays closed, the preparations go on
             log.warning("technical query: stored files were not safety checked (%s)", type(exc).__name__)
+        try:
+            papers_read_later()
+        except Exception as exc:  # noqa: BLE001 - logged by its class; the preparations go on
+            log.warning("technical query: papers read later were not looked for (%s)", type(exc).__name__)
         with connect() as conn:
             nxt = next_ready(conn, busy)
         if nxt is None:
@@ -441,6 +518,11 @@ def recover_interrupted() -> int:
     """At server start: a job left `running` by a stopped server is marked failed (and said so); queued jobs are picked up again."""
     with connect() as conn:
         create_table(conn)
+        for row in conn.execute(f"SELECT id, caller_json FROM {TABLE} WHERE state='running'").fetchall():
+            caller = json.loads(row["caller_json"])
+            if caller.get("follow_up"):  # done once more, else an earlier preparation would hide that the new e-mail is not taken in
+                if not caller.get("follow_up_again"):
+                    conn.execute(f"UPDATE {TABLE} SET state='queued',label='queued',caller_json=? WHERE id=?", (json.dumps({**caller, "follow_up_again": True}), row["id"]))
         changed = conn.execute(
             f"UPDATE {TABLE} SET state='failed',error=?,label='stopped',updated_at=? WHERE state='running'",
             (INTERRUPTED_WORDS, technical_queries.now()),
@@ -450,6 +532,9 @@ def recover_interrupted() -> int:
     )
 
     technical_query_app_draft.recover()
+    from . import technical_query_redraft
+
+    technical_query_redraft.left_drafting()
     return int(changed or 0)
 
 

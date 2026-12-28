@@ -23,8 +23,13 @@ import zipfile
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
-from . import omml_text
-from .datasheet_inputs import _parse_bounded, check_zip_bounds, refuse_doctype
+from . import docx_signs, omml_text
+from .datasheet_inputs import (
+    _parse_bounded,
+    _run_text,
+    check_zip_bounds,
+    refuse_doctype,
+)
 from .docx_pages import (
     _MC,
     _W,
@@ -85,13 +90,14 @@ def parts(path: str | os.PathLike) -> list[Part]:
     ] = {}  # (note kind, its id) -> the words before its reference mark
 
     def before() -> str:
-        return " ".join("".join(here).split()) or last[0]
+        said = " ".join("".join(here).split())
+        return said if docx_signs.squash(said) else last[0]  # a paragraph of signs alone tells no place
 
     def add(kind: str, why: str, text: str = "", target: str = "") -> None:
         count[kind] = count.get(kind, 0) + 1
         out.append(Part(kind, count[kind], why, before(), text, target))
 
-    def walk(el: ET.Element) -> None:
+    def walk(el: ET.Element, run: ET.Element) -> None:
         for child in el:
             tag = child.tag
             if tag in _DELETED:
@@ -103,20 +109,20 @@ def parts(path: str | os.PathLike) -> list[Part]:
             elif tag == _MC + "AlternateContent":
                 first = _first_choice(child)
                 if first is not None:
-                    walk(first)
+                    walk(first, run)
             elif tag == _W + "p":
                 here.clear()
-                walk(child)
+                walk(child, child)
                 last[0] = before()
                 here.clear()
             else:
-                if tag == _W + "t":
-                    here.append(child.text or "")
-                elif tag in _NOTE_MARKS:
+                if tag in _NOTE_MARKS:
                     marks[(_NOTE_MARKS[tag], child.get(_W + "id", ""))] = before()
-                walk(child)
+                elif said := docx_signs.piece(run, child, "".join(here[-3:])):
+                    here.append(said)
+                walk(child, child if tag == _W + "r" else run)
 
-    walk(root)
+    walk(root, root)
     for note_id, note in notes:
         note.before = marks.get((note.kind, note_id), "")
     return out + [note for _id, note in notes]
@@ -136,7 +142,7 @@ def _figure(el: ET.Element, rels: dict) -> tuple[str, str, str]:
 
 def _words(el: ET.Element) -> str:
     """The words under an element, a paragraph a line."""
-    lines = (" ".join("".join(t.text or "" for t in p.iter(_W + "t")).split()) for p in el.iter(_W + "p"))  # fmt: skip
+    lines = (" ".join(_run_text(p).split()) for p in el.iter(_W + "p"))
     return "\n".join(x for x in lines if x)
 
 

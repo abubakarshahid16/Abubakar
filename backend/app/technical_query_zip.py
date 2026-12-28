@@ -153,8 +153,9 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
         except Refused as why:
             _close(attachment_id, NOT_OPENED, str(why))
             return False
+        failed: Exception | None = None
         for stored, (name, data) in zip(_rows(dict(row), files), files, strict=True):
-            if stored["document_id"] or stored["scan_status"] != "pending":
+            if stored["document_id"] or (stored["scan_status"] != "pending" and not gmail_worker._given_up(stored)):
                 continue
             if is_zip(name):
                 _close(stored["id"], NOT_OPENED, "a zip inside a zip is not opened")
@@ -167,7 +168,12 @@ def open_attachment(query_id: str, attachment_id: str, content: bytes, actor_use
                 gmail_worker.take_in(query_id, stored["id"], name, data, actor_user_id, admin_role)
             except UploadError as exc:  # this one file is no real PDF or Word file; the others go on
                 log.info("technical query: a file in a zip was not accepted (%s)", type(exc).__name__)
-                _close(stored["id"], attachment_safety.UNREADABLE)
+                _close(stored["id"], attachment_safety.UNREADABLE, exc.message)
+            except Exception as exc:  # noqa: BLE001 - it may go at the next try; the others go on
+                log.warning("technical query: a file in a zip was not stored (%s)", type(exc).__name__)
+                failed = failed or exc
+        if failed:
+            raise failed
         after()
         _close(attachment_id, OPENED)
         return True

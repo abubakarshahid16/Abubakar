@@ -189,3 +189,47 @@ def test_a_very_long_line_is_read_quickly():
     began = time.monotonic()
     lr.read("Subject:\nReference:\n" + "a " * 100_000)
     assert time.monotonic() - began < 2
+
+
+def test_all_letters_of_a_long_reference_block_are_answered():
+    listed = "\n".join(f"{n}. {MINE}000{n}, dated 4 October 2031" for n in range(20, 29))
+    found = lr.read(_in(yours="").replace("Your Ref. No.:     \n", f"Your Ref. No.:\n{listed}\n"), None)
+    assert len(found.answers) == 9
+
+
+@pytest.mark.parametrize("label", ["Ref:", "Ref.", "Ref. No.", "Reference"])
+def test_the_file_name_says_which_of_two_printed_numbers_is_the_own_one(label):
+    text = f"Date: 4 November 2031\n{label} {MINE}00014\nLetter No: {MINE}00020\nAttention: Invented\nSubject: PUMP\nDear Sir,\nText."
+    assert lr.read(text, f"{MINE}00020.pdf").number == 20
+
+
+def test_a_letter_number_below_a_bare_reference_is_the_reference():
+    found = lr.read(_in(yours="").replace("Your Ref. No.:     \n", f"Reference:\nLetter No. {MINE}00012\n"), f"{MINE}00015.pdf")
+    assert found.number == 15 and [x[-2:] for x in found.answers] == ["12"]
+
+
+@pytest.mark.parametrize("head", [
+    "Our Ref. No.: XYZ-AB-PKG9-L-0020-31\nYour Letter No.: {m}00015", "Ref: XYZ-AB-PKG9-L-0020-31\nYour letter No: {m}00015", "Letter No: XYZ-AB-PKG9-L-0020-31\nRef: {m}00015"])  # fmt: skip
+def test_a_file_named_after_the_letter_it_answers_keeps_its_own_number(head):
+    text = f"Date: 4 November 2031\n{head.format(m=MINE)}\nAttention: Invented\nSubject: PUMP\nDear Sir,\nText."
+    assert lr.read(text, f"Reply to {MINE}00015.pdf").number == 20
+
+
+@pytest.mark.parametrize("first", ["Reference: Letter No. ", "Reference:\nLetter No. "])
+def test_a_reference_list_of_letter_lines_is_read_whole(first):
+    listed = first + "\nLetter No. ".join(f"{MINE}000{n}" for n in (12, 13, 14)) + "\n"
+    assert len(lr.read(_in(yours="").replace("Your Ref. No.:     \n", listed), f"{MINE}00015.pdf").answers) == 3
+
+
+OWN = "XYZ-AB-PKG9-L-0020-31"
+
+
+@pytest.mark.parametrize("name", ["Reply to {m}00015.pdf", OWN + " reply to {m}00015.pdf", "scan.pdf"])
+@pytest.mark.parametrize("head", [
+    "Our Ref: {o}\nReference: Contract No. 1234\nLetter No. {m}00015 dated 1 May 2031", "Ref: {o}\nReference: Contract No. 1234\nLetter No. {m}00015 dated 1 May 2031",
+    "Letter No: {o}\nYour Ref: TQ-012\nLetter No: {m}00015", "Ref: {o}\nDear Sir,\nWe refer to your\nletter no. {m}00015 dated then.",
+    "Our Ref {o}\nLetter No: {m}00015", "Letter No: {o}\nLetter No: {m}00015",
+    "Your Ref: {m}00015\nA\nB\nC\nD\nE\nF\nG\nRef: {o}"])  # fmt: skip
+def test_the_own_number_is_never_the_one_of_the_letter_answered(head, name):
+    found = lr.read(f"Date: 4 November 2031\n{head.format(o=OWN, m=MINE)}\nSubject: PUMP\nText.", name.format(m=MINE))
+    assert found.number == 20 and [x[-2:] for x in (*found.answers, *found.mentions)] == ["15"]

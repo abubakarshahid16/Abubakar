@@ -244,13 +244,19 @@ describe("Technical Queries screen", () => {
   });
 
   it("creates a query by hand with its papers, with no mailbox", async () => {
-    api.createByHand.mockResolvedValue({ ok: true, data: { item: { ...query, id: "q2", subject: "By hand" }, uploaded: 1 } });
+    api.createByHand.mockResolvedValue({ ok: true, data: { item: { ...query, id: "q2", subject: "By hand", status: "drafting", drafts: [] }, uploaded: 1 } });
+    const editable = { ...query, status: "awaiting_review" };
+    api.get.mockResolvedValue({ ok: true, data: editable });
     render(<TechnicalQueriesView queryId="q1" />);
+    const box = await waitFor(() => { const found = document.querySelector("#technical-query-answer"); expect(found).not.toBeNull(); return found as HTMLTextAreaElement; });
+    fireEvent.change(box, { target: { value: "Typed for another query." } });
     fireEvent.click(await screen.findByText("New query")); // the toolbar (owner, 27 Nov 2026)
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "By hand" } });
     fireEvent.change(screen.getByLabelText("The question, as asked"), { target: { value: "Is it allowed?" } });
     fireEvent.click(screen.getByText("Create query"));
     await waitFor(() => expect(api.createByHand).toHaveBeenCalledTimes(1));
+    // words typed for the query that was open never stand in the new one's editor
+    await waitFor(() => expect((document.querySelector("#technical-query-answer") as HTMLTextAreaElement).value).toBe(""));
     const form = api.createByHand.mock.calls[0][0] as FormData;
     expect(form.get("subject")).toBe("By hand");
     expect(form.get("body")).toBe("Is it allowed?");
@@ -364,11 +370,18 @@ describe("Technical Queries screen", () => {
     expect(box.textContent).not.toContain("query.pdf");
     expect(attachmentsRead([{ attachments: [att("query.pdf", "application/pdf", true), { ...att("logo1.png", "image/png", false), inline_picture: 1 }, { ...att("logo2.gif", "image/gif", false), inline_picture: 1 }] }])?.line)
       .toBe("1 of 1 attachment read; 2 signature pictures, not attachments");
+    // a picture no other query's mail holds may be a sketch: it is named, not called a signature (28 Dec 2026)
+    const drawn = attachmentsRead([{ attachments: [att("query.pdf", "application/pdf", true), { ...att("image001.png", "image/png", false), inline_picture: 1, picture_not_read: true }, { ...att("logo2.gif", "image/gif", false), inline_picture: 1 }] }]);
+    expect(drawn?.line).toBe("1 of 1 attachment read; 1 picture in the e-mail itself, not read; 1 signature picture, not attachments");
+    expect(drawn?.notRead).toEqual([{ filename: "image001.png", why: "picture in the e-mail itself, not read" }]);
     expect(notReadWhy({ filename: "many.pdf", document_id: null, parse_status: "split", scan_status: "static_check_passed" })).toContain("each one now has its own entry");
     const opened = { filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_opened" };
     expect(notReadWhy(opened)).toBeNull();
     expect(attachmentsRead([{ attachments: [opened, { filename: "form.pdf", document_id: "d1", parse_status: "ready", scan_status: "static_check_clean" }] }])?.line).toBe("1 of 1 attachment read");
     expect(notReadWhy({ filename: "papers.zip", document_id: null, parse_status: "pending", scan_status: "zip_not_opened", scan_detail: "it is locked with a password" })).toBe("zip file, not opened: it is locked with a password");
+    // a file the app could not take in is named with its reason, never "not read yet" (28 Dec 2026)
+    expect(notReadWhy({ filename: "broken.pdf", document_id: null, parse_status: "pending", scan_status: "static_check_unreadable", scan_detail: "That file is not a PDF" })).toBe("not stored and not read: That file is not a PDF. Open the e-mail itself");
+    expect(notReadWhy({ filename: "checked.pdf", document_id: "d1", parse_status: "pending", scan_status: "static_check_unreadable", scan_detail: "[]" })).toBe("PDF, could not be checked");
     expect(notReadWhy({ filename: "old.doc", document_id: null, parse_status: "pending", scan_status: "pending" })).toBe("older Word format (.doc), not read: save it as .docx");
     expect(notReadWhy({ filename: "x.docx", document_id: null, parse_status: "pending", scan_status: "static_check_flagged" })).toBe("Word with active content, its text is not used");
     // a paper whose reading a person stopped is said so, never "not read yet" (owner order of 2 Dec 2026)

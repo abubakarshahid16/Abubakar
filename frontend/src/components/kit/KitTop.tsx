@@ -7,18 +7,21 @@ import type { ReactNode } from "react";
 
 import type { Figure } from "./KitStanding";
 import "./kitTop.css";
+import "./kitWaiting.css";
 
 const n = (value: number) => value.toLocaleString("en-US");
 
 /** The one matter that comes first, as the page's own headline. */
-export function TopLead({ id, tag, title, words, known, who, go, onGo, eyebrow, actions, by, note }: { /** Whose words it is, when they were made, and who checks them. */ by?: string; id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
+export function TopLead({ id, tag, title, words, known, advice, who, go, onGo, eyebrow, actions, by, note, waiting = false }: { /** It is still being read: the room of a whole matter is kept. */ waiting?: boolean; /** Whose words it is, when they were made, and who checks them. */ by?: string; id: string; tag?: string; title: string; words?: string; /** A fact to know before acting. */ known?: string; /** The next step. */ advice?: string; who?: string; go?: string; onGo?: () => void; eyebrow?: string; actions?: ReactNode; note?: string }) {
   return (
-    <div className="kit-top">
+    <div className={`kit-top${waiting ? " kit-top--waiting" : ""}`}>
       <div className="kit-top__text">
         {eyebrow ? <p className="kit-band__eyebrow">{eyebrow}</p> : null}
         <h1 id={id} className="kit-band__title">{tag ? <><span className="kit-top__tag">{tag}</span>{" "}</> : null}{title}</h1>
+        {waiting ? <TopWait /> : null}
         {words ? <p className="kit-top__words">{words}</p> : null}
         {known ? <p className="kit-top__words"><strong>Known already:</strong> {known}</p> : null}
+        {advice ? <p className="kit-top__words"><strong>What to do:</strong> {advice}</p> : null}
         {by ? <p className="kit-band__updated">{by}</p> : null}
         {go || who ? <p className="kit-top__act">{go ? <button type="button" className="kit-btn kit-btn--primary" onClick={onGo}>{go}</button> : null}{who ? <span>Who: {who}</span> : null}</p> : null}
         {note ? <p className="kit-band__updated">{note}</p> : null}
@@ -34,6 +37,9 @@ export function TopTiles({ children }: { children: ReactNode }) {
 export function TopTile({ title, tone, children }: { title: string; /** The middle tile is the widest. */ tone?: "wide"; children: ReactNode }) {
   return <section className={`kit-tile${tone ? ` kit-tile--${tone}` : ""}`} aria-label={title}><h2>{title}</h2>{children}</section>;
 }
+
+/** The room of a tile whose figures are still read. */
+export const TopWait = () => <div className="kit-top__wait" aria-hidden="true"><i /><i /><i /></div>;
 
 export interface TallyRow { key: "lose" | "save" | "delay"; value: number; words: string; /** What they are called. */ names: string[]; /** What stands beside them without a proof. */ more?: string; /** Said when there is none. */ none: string; onOpen: () => void }
 /** How many points are of each kind, one block a point; each row goes to its points. */

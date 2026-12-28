@@ -194,5 +194,8 @@ def test_the_film_is_silent_says_nothing_beside_its_pictures_and_comes_in_parts_
     assert b"Zorvo" not in got.content and got.content.endswith(b"0123456789")
     part = ask(nobody, path="/film", headers={"Range": "bytes=-4"})
     assert (part.status_code, part.content) == (206, b"6789")
+    kept = ask(nobody, path="/film", headers={"If-None-Match": f'"another", W/{got.headers["etag"]}'})
+    assert (kept.status_code, kept.content, kept.headers["etag"], kept.headers["cache-control"]) == (304, b"", got.headers["etag"], "no-cache")
+    assert ask(nobody, path="/film", headers={"If-None-Match": '"another"'}).status_code == 200
     monkeypatch.setattr(settings, "project_3d_view_enabled", False)
     assert ask(nobody, path="/film").status_code == 204

@@ -281,13 +281,13 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
     assert (
         ids == frozenset({"att1"}) and PAGE in text
     )  # the long e-mail did not push the attachment out
-    assert "more characters of the e-mails were not given" in text
+    assert "more characters of e-mail 1 were not given" in text
     assert (
         "(1 attachment(s) of this query are not given: they are blocked.)" in text
         and "att-marked" not in text
     )
     assert (
-        "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
+        "(2 attachment(s) of this query have not been read and are not given.)"  # the fixture's e-mail brings one too
         in text
     )
 
@@ -301,7 +301,7 @@ def test_an_email_only_query_gives_the_email_and_declares_no_document(monkeypatc
         )
     assert (
         text.startswith(technical_query_material.HEAD)
-        and "E-mail 1:" in text
+        and "E-mail 1 (" in text
         and ids == frozenset()
     )
 
@@ -555,7 +555,7 @@ def test_once_a_reply_is_on_record_no_attachment_is_given_and_the_mail_stays(mon
     with db.connect() as conn:
         given, carried = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}), answered=True)
         before, all_of_it = technical_query_material.material(conn, item["id"], frozenset({"d1", "a1"}))
-    assert "E-mail 1:" in given and PAGE not in given and "they may hold that answer" in given and carried == frozenset()
+    assert "E-mail 1 (" in given and PAGE not in given and "they may hold that answer" in given and carried == frozenset()
     assert PAGE in before and all_of_it == frozenset({"a1"})  # a query that waits: nothing changes
 
 

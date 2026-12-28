@@ -3,7 +3,7 @@
  * basis, then the actions, each always on the page under its own name; what holds the approval is never inside a closed part.
  * Invented values only.
  */
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
@@ -84,6 +84,49 @@ describe("the opened query in the owner's order", () => {
     await open({ status: "drafting", drafts: [] });
     for (const name of ["Open form", "Download Word", "Engineering approval", "Prepare email"]) expect(screen.getByRole("button", { name })).toBeDisabled();
     expect(api.returnedDocument).not.toHaveBeenCalled();
+  });
+
+  describe("a file nobody has read", () => {
+    const UNREAD = "Not read, so this reply does not know what stands in it: list.xlsx. Open it yourself.";
+    const ready = { ...base.ready, approval_hold: null, marks: [UNREAD, "Another invented point."] };
+
+    it("stands in plain sight above an approved reply that is not sent, and the approval stays", async () => {
+      await open({ status: "approved", ready });
+      const line = screen.getByText(UNREAD);
+      expect(line.closest("details")).toBeNull();
+      expect(screen.getAllByText(UNREAD, { exact: false })).toHaveLength(1); // not a second time in the team notes
+      expect(inOrder([screen.getByTestId("before-sending"), screen.getByTestId("what-now"), screen.getByRole("heading", { name: /^Proposed COMPANY response/ })])).toBe(true);
+      expect(screen.getByTestId("before-sending")).not.toHaveTextContent("Another invented point");
+      expect(within(screen.getByTestId("engineering-approval")).getByRole("button", { name: /Take back the approval/ })).toBeInTheDocument();
+    });
+
+    it("is named once, also when the file hangs on the query itself", async () => {
+      const attachments = [{ id: "a1", filename: "list.xlsx", media_type: null, size_bytes: 9, document_id: null, parse_status: "pending", scan_status: "pending" }];
+      const messages = [{ id: "m1", from_address: "a@vendor.example", to_addresses: [], cc_addresses: [], subject: "s", body: "b", received_at: "2026-12-01T00:00:00Z", is_inbound: 1, attachments }];
+      await open({ status: "approved", ready, messages });
+      expect(screen.getByTestId("before-sending")).toHaveTextContent("list.xlsx");
+      expect(screen.queryByTestId("now-unread")).toBeNull();
+      cleanup();
+      await open({ status: "approved", ready: { ...ready, marks: [] }, messages });
+      expect(screen.getByTestId("now-unread")).toHaveTextContent("list.xlsx");
+    });
+
+    it.each(["A paper of this query was read only after this reply was written.", "A later e-mail (1 Dec) brought invented papers."])("so does a later paper: %s", async (line) => {
+      await open({ status: "approved", ready: { ...ready, marks: [line] } });
+      expect(screen.getByTestId("before-sending")).toHaveTextContent(line);
+    });
+
+    it("stands among the points of a reply that waits, not in a second place", async () => {
+      await open({ ready });
+      expect(screen.queryByTestId("before-sending")).toBeNull();
+      expect(screen.getByTestId("decision-marks")).toHaveTextContent(UNREAD);
+    });
+
+    it.each(["sent", "resolved"])("is kept in the team notes once a sending is recorded (%s)", async (status) => {
+      await open({ status, ready });
+      expect(screen.queryByTestId("before-sending")).toBeNull();
+      expect(screen.getByTestId("team-notes")).toHaveTextContent(UNREAD);
+    });
   });
 
   it("the form switched off: the reply letter is the Word download, approval and email stay named", async () => {

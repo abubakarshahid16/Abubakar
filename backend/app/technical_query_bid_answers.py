@@ -56,10 +56,17 @@ def record_pages(pages: list[tuple[int, str]], title: str) -> set[int]:
             and (is_record(title, text) or any(no + d in labelled for d in range(-NEAR, NEAR + 1) if d))}  # fmt: skip
 
 
-def entries(conn, contracts: list[str]) -> list[dict]:
-    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once."""
+def page_texts(conn, document_id: str, first: int = 1, last: int = 99_999) -> list[tuple[int, str]]:
+    """The pages of a paper in order; a scanned page (its own text is thin) with the words recognised on its picture."""
+    rows = conn.execute("SELECT p.page_no AS n, COALESCE(p.text, '') AS t, COALESCE(o.text, '') AS seen FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id "
+                        "AND o.page_no = p.page_no AND o.error IS NULL WHERE p.document_id = ? AND p.page_no BETWEEN ? AND ? ORDER BY p.page_no", (document_id, first, last))  # fmt: skip
+    return [(n, t if len(t.strip()) >= len(seen.strip()) // 2 else seen) for n, t, seen in rows]
+
+
+def records_of(conn, contracts: list[str]) -> dict[str, tuple[tuple, set[int]]]:
+    """{document: (its stamp, its pages that belong to a record of clarifications)} of the contracts that hold one."""
     if not contracts:
-        return []
+        return {}
     marks = ",".join("?" for _ in contracts)
     titles = {r[0]: " ".join(str(x or "") for x in r[1:]) for r in conn.execute(
         f"SELECT d.id, d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
@@ -72,27 +79,33 @@ def entries(conn, contracts: list[str]) -> list[dict]:
         now = (stamps.get(doc), titles.get(doc, ""))
         known_as, found = _SEEN.get((base, doc), (None, set()))
         if known_as != now:
-            pages = [(r[0], r[1] or "") for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id=?", (doc,))]
-            found = record_pages(pages, titles.get(doc, ""))
+            found = record_pages(page_texts(conn, doc), titles.get(doc, ""))
             _SEEN[base, doc] = (now, found)
         if found:
-            records[doc] = found
+            records[doc] = (now, found)
+    return records
+
+
+def entries(conn, contracts: list[str]) -> list[dict]:
+    """The passages standing on a page of a record of clarifications, in the documents' own order; the same one held twice, once."""
+    records = records_of(conn, contracts)
     if not records:
         return []
+    marks = ",".join("?" for _ in records)  # their passages only: all contracts hold half a million (timed 28 Dec 2026: 7.7 s, now 0.4 s)
     known: dict[str, dict] = {}
     for r in conn.execute(
         f"SELECT document_id, page_start, page_end, text FROM chunks WHERE retrievable IN (1, 2) AND document_id IN ({marks}) ORDER BY document_id, ordinal",
-        contracts,
+        list(records),
     ):
         text = str(r[3] or "").strip()
         same = re.sub(r"\W+", "", text).casefold()
-        if not same or r[1] not in records.get(r[0], ()):
+        if not same or r[1] not in records[r[0]][1]:
             continue
         known.setdefault(same, {"document_id": r[0], "page_start": r[1], "page_end": r[2], "text": text})
     return list(known.values())
 
 
-class _Record:
+class Record:
     """The entries of one query's contract, with the two ways to rank them: by words and by the reranker."""
 
     def __init__(self, found: list[dict]) -> None:
@@ -128,6 +141,11 @@ class _Record:
         known.update({int(at): score for at, score in reranker.rerank(asked, [(str(at), self.found[at]["text"][:READ_CHARS]) for at in new])})
         return sorted((at for at in pool if at in known), key=lambda at: (-known[at], at))
 
+    def found_for(self, questions: list[str], each: int, most: int) -> list[dict]:
+        """The `each` nearest entries of each question by its words, in turn, each once and at most `most`."""
+        ranked = [self.by_words(q)[:each] for q in questions if q.strip()]
+        return [self.found[at] for at in list(dict.fromkeys(r[n] for n in range(each) for r in ranked if n < len(r)))[:most]]
+
     def rare(self, text: str) -> str:
         """The request's few rarest words the record knows, as they were written: its subject without its sentence."""
         from .technical_query_match import WORD, stem
@@ -160,7 +178,7 @@ def nearest(conn, contracts: list[str], title: str, lead: str, requests: list[st
     found = entries(conn, contracts)
     if not found:
         return []
-    record = _Record(found)
+    record = Record(found)
     asked = [r for r in requests[:MOST_REQUESTS] if r.strip()]
     subject = " ".join((title or record.rare(" ".join(asked))).split())
     wordings = [dict.fromkeys((" ".join(f"{title} {lead} {r}".split()), subject)) for r in asked] or [[subject]]

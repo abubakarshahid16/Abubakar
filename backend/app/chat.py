@@ -35,11 +35,12 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 
+from . import access
 from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick
+from . import chat_agentic, chat_analyst, chat_comparison, chat_continuation, chat_documents_compare, chat_library_counts, chat_queries, chat_query_reader, chat_quick, first_matter
 from . import chat_project_facts
 from . import family_search
 from . import chat_model
@@ -529,7 +530,7 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     for r in rows:
         message = _row_to_message(r)
         shut = message["role"] == "assistant" and (
-            not analysis_open(message["payload"]) if analysis_open is not None and (message["payload"] or {}).get("analysis")
+            not analysis_open(message["payload"]) if analysis_open is not None and ((message["payload"] or {}).get("analysis") or ((message["payload"] or {}).get("quick") or {}).get("everything"))
             else bool(referenced_document_ids(message["payload"]) - allowed_document_ids))
         if shut:
             message = _withhold(message)
@@ -1270,7 +1271,7 @@ def ask(
     # what a manager asks every day and code knows whole (is it searchable, what to do today, what is new) comes at once, before any model
     quick = chat_quick.answer(typed, allowed=allowed_document_ids, attachments=query_attachment_ids, user_id=conversation.get("owner_user_id"),
                               is_admin=include_unowned_records, web=web,
-                              alone=query_id is None and user_message["ordinal"] <= 1) if asks_the_app and facts is None and of_open_query is None and not routed.get("command") else None  # fmt: skip
+                              alone=query_id is None and user_message["ordinal"] <= 1) if asks_the_app and facts is None and (of_open_query is None or first_matter.asked(typed)) and not routed.get("command") else None  # fmt: skip
     counted = quick or of_open_query or (from_the_records() if asks_the_app and not open_query and not deciding else None)
     kept = None
     if counted is not None and counted.get("part_unread") and analyst and app_turn is not None and chat_analyst.enabled():
@@ -1338,8 +1339,9 @@ def ask(
         # the dates people typed in ("when does phase 2 start") go with the question as they go with the ways below
         dates_from = facts_turn.document_ids() if facts_text and facts is None else frozenset()
         typed_in = facts_text if facts is None and chat_analyst.hand_over(dates_from) == dates_from else ""
+        order = first_matter.for_the_reader(access.AccessScope(user_id=conversation.get("owner_user_id"), allowed_document_ids=allowed_document_ids, unrestricted=include_unowned_records, query_attachment_ids=query_attachment_ids)) if facts is None and analyst else ("", frozenset())
         counted = chat_analyst.answer(
-            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable,
+            typed, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records, allowed=allowed_document_ids & app_turn.readable, order=order,
             attachments=query_attachment_ids, beside=query_id, facts=facts, papers=of_papers and not analyst, typed_in=(typed_in, dates_from), conversation_id=conversation_id, before=app_turn.transcript or "", before_papers=frozenset(app_turn.ids or ()),
             stop=live.cancel if live is not None else None,
             first=(lambda words: live.emit("first", {"text": words})) if live is not None else None,

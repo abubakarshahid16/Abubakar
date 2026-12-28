@@ -1,7 +1,10 @@
 /** The Dashboard's first screen (owner, 24 Dec 2026): what is late or waiting comes first and in that order, each figure is the server's,
  *  and a figure that did not come is named, never shown as 0. Invented queries, papers and numbers only. */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { setToken } from "../../api/client";
+import { forgetLast } from "./lastFigures";
 
 import type { BriefQuery, DashboardBrief as Brief } from "../../api/dashboardBrief";
 import { DashboardBrief } from "./DashboardBrief";
@@ -142,7 +145,7 @@ describe("the page", () => {
       return json({ groups: [], total: 0 });
     });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { forgetLast(); vi.restoreAllMocks(); });
 
   it("opens on the most urgent thing, shows another when chosen, and leads to its list", async () => {
     answer = brief({ late: [q("1", -3)], waiting: [q("2", 2, READY)] });
@@ -173,6 +176,40 @@ describe("the page", () => {
     expect(screen.getByTestId("weeks")).toHaveTextContent("5 questions came in and 1 reply was approved");
   });
 
+  it("comes back with the last figures at once, and never with those of another sign-in", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    first.unmount();
+    const again = show();
+    expect(screen.getByRole("list", { name: "Open questions by deadline" })).toBeInTheDocument(); // in the very first picture
+    again.unmount();
+    act(() => setToken("another"));
+    const other = show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+    // an answer asked for by the one who has gone is not kept for who comes next
+    act(() => setToken(null));
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    other.unmount();
+    show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+  });
+
+  it("shows nothing from memory once it can no longer be read", async () => {
+    answer = brief({ late: [q("1", -3)] });
+    const show = () => render(<DashboardBrief delivery={undefined} isAdmin={false} onRetry={() => undefined} onOpen={() => undefined} />);
+    const first = show();
+    await screen.findByRole("list", { name: "Open questions by deadline" });
+    first.unmount();
+    answer = null;
+    const refused = show();
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull());
+    refused.unmount();
+    show();
+    expect(screen.queryByRole("list", { name: "Open questions by deadline" })).toBeNull();
+  });
+
   it("open questions without a deadline are never 'nothing', an approved reply is not called missing, and an older server draws no weeks", async () => {
     const b = brief();
     answer = { ...b, queries: { ...b.queries!, open: 12, dated: 0, undated: 12, due: [{ day: "2026-03-10", queries: [] }], weeks: undefined } };
@@ -185,6 +222,25 @@ describe("the page", () => {
     answer = brief({ late: [q("1", -3, "Approved")] });
     show();
     expect(await screen.findByRole("button", { name: /3 days late, reply approved, no sending recorded/ })).toBeInTheDocument();
+  });
+
+  it("the page is headed by the matter the server puts first, not by the first risk it finds itself", async () => {
+    const b = brief({ late: [q("1", -3)] }), others = vi.mocked(globalThis.fetch).getMockImplementation()!; let broken = false;
+    answer = { ...b, work: { kinds: [{ id: "TQ", label: "Technical queries", one: "technical query", many: "technical queries", sign: "other", total: 1, stages: { app: 1, engineer: 0, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [] }], weeks: [] } } as unknown as Brief;
+    const card = (title: string) => ({ title, text: `${title} matters.`, tone: "risk", proven: true, side: "delay", questions: [], papers: [] });
+    const day = { allowed: true, state: "ready", made_at: b.as_of, headline: "H", against: null, decide: null, limits: null, dropped: 0, note: null, cards: [card("Yard"), card("Road")] };
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
+      const path = String(input), json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+      return path.includes("/assistant/today") ? json(day) : path.includes("/assistant/first") && !broken ? json({ of: "day", index: 1, title: "Road" }) : others(input, init);
+    });
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Which matter comes first could not be read/)).toBeNull();
+    cleanup(); forgetLast(); broken = true;
+    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+    broken = await screen.findByText(/Which matter comes first could not be read just now/) === null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
   });
 
   it("shows every kind of contractor work, leads to each kind's own list, and names the papers only marked for review (owner, 24 Dec 2026)", async () => {
@@ -200,10 +256,16 @@ describe("the page", () => {
       ],
       weeks: [{ from: "2026-03-01", counts: { submittal: 1 } }, { from: "2026-03-08", counts: { TQ: 1 } }],
     } } as unknown as Brief;
-    const open = vi.fn();
+    const open = vi.fn(), titles = new Set<string>(), watch = new MutationObserver(() => document.querySelectorAll("h1").forEach((h) => titles.add(h.textContent!)));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={open} />);
     const doors = await screen.findByRole("region", { name: "All contractor work and papers" });
+    watch.disconnect();
+    expect([...titles]).toEqual(["Reading today\u2019s figures", screen.getByRole("heading", { level: 1 }).textContent]); // one headline, never a first one and then another
     const list = within(doors).getAllByRole("list")[0]!;
+    // the counts first, the drawn figures of the same work under them, in one part; the row of links leads there
+    expect(within(doors).getByRole("heading", { name: "What changed yesterday and today" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["What matters today", "Contractor work"]);
     fireEvent.click(within(list).getByRole("button", { name: /Technical queries/ }));
     expect(open).toHaveBeenLastCalledWith({ view: "technicalQueries", search: "?kind=TQ" });
     fireEvent.click(within(list).getByRole("button", { name: /Submittals/ }));
@@ -226,19 +288,44 @@ describe("the page", () => {
     expect(screen.queryByText(/System details/)).toBeNull();
   });
 
-  it("says it is still reading while only the reviews are here: they are not the whole day", async () => {
-    const paths: string[] = [];
-    vi.mocked(globalThis.fetch).mockImplementation((input) => {
-      paths.push(String(input));
-      if (String(input).includes("/dashboard/brief")) return new Promise(() => undefined);
-      const body = String(input).includes("/reviews/dashboard") ? { submittals_total: 30, reviews_awaiting_decision: 20, reviews_running: 0, recent: [] } : String(input).includes("/standards/missing") ? [] : {};
-      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+  describe("the first opening: each part when its own answer is here", () => {
+    const now = new Date().toISOString();
+    const reading = { allowed: true, state: "ready", made_at: now, headline: "H", against: null, decide: null, limits: null, dropped: 0, note: null, cards: [{ title: "Road", text: "Road matters.", tone: "risk", proven: true, side: "delay", questions: [], papers: [] }] };
+    const counted = () => { const b = brief({ late: [q("1", -3)] }); return { ...b, work: { kinds: [{ id: "TQ", label: "Technical queries", one: "technical query", many: "technical queries", sign: "other", total: 1, stages: { app: 1, engineer: 0, send: 0, done: 0 }, late: 0, late_to_send: 0, dated: 0, stopped: 0, soon: null, since: null, not_timed: 0, page: "technicalQueries", search: null, items: [] }], weeks: [] } }; };
+    /** A server whose answers to the named paths never come until `let_go` is called. */
+    function server(held: string) {
+      const paths: string[] = [], others = vi.mocked(globalThis.fetch).getMockImplementation()!;
+      let go: () => void = () => undefined;
+      const later = new Promise<void>((r) => { go = r; });
+      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+        const path = String(input), json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+        paths.push(path);
+        if (path.includes(held)) await later;
+        return path.includes("/dashboard/brief") ? json(counted()) : path.includes("/assistant/today") ? json(reading) : path.includes("/assistant/first") ? json({ of: "day", index: 0, title: "Road" }) : others(input, init);
+      });
+      render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+      return { paths, go };
+    }
+
+    it("shows the first matter while the counts are still read, and asks for the lower parts only after them", async () => {
+      const { paths, go } = server("/dashboard/brief");
+      expect(await screen.findByRole("heading", { level: 1, name: /Decide first Road/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Contractor questions and letters" })).toBeInTheDocument();
+      expect(screen.queryByText(/still open/)).toBeNull(); // no count before it is read, and no zero in its place
+      expect(paths.filter((p) => /reviews\/dashboard|standards\/missing|dashboard\/insight|\/news/.test(p))).toEqual([]);
+      expect(paths.filter((p) => p.endsWith("/money"))).toHaveLength(1); // two parts ask, one answer
+      go();
+      expect(await screen.findByRole("heading", { name: /1 contractor question or letter is still open/ })).toBeInTheDocument();
+      await waitFor(() => expect(paths.some((p) => p.includes("/reviews/dashboard"))).toBe(true));
     });
-    render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
-    await waitFor(() => expect(paths.some((p) => p.includes("/reviews/dashboard"))).toBe(true));
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Reading today\u2019s figures");
-    expect(screen.queryByRole("group", { name: "What needs a person, most urgent first" })).toBeNull();
+
+    it("shows the counts while the AI's reading is still on its way, and draws no headline that would change", async () => {
+      const { go } = server("/assistant/today");
+      expect(await screen.findByRole("heading", { name: /1 contractor question or letter is still open/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Reading today\u2019s figures$/);
+      go();
+      await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).not.toHaveTextContent("Reading today"));
+    });
   });
 
   it("says the figures could not be read, with no zero in their place", async () => {
@@ -254,4 +341,33 @@ it("a warning that is only a fact needs nobody, and one finding said of many pap
   const w = (code: string, severity: string) => ({ code, severity, message: "" }) as unknown as Parameters<typeof systemFindings>[0] extends readonly (infer W)[] | null | undefined ? W : never;
   expect(systemFindings([w("no_text", "warn"), w("no_text", "warn"), w("low_memory", "info")]).size).toBe(1);
   expect(systemFindings(null).size).toBe(0);
+});
+
+it("the project's film stands over everything, before the figures are read and after", async () => {
+  let done: (r: Response) => void = () => undefined;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.includes("/dashboard/brief")) return new Promise<Response>((r) => { done = r; });
+    return Promise.resolve(path.endsWith("/project-view") ? json({ open: true, may_set: false, people: [] }) : path.endsWith("/name") ? json({ name: "Zorvo Field" }) : json({}));
+  }));
+  render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+  const film = await screen.findByTestId("project-3d"), over = () => film.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(over()).toBeTruthy();
+  await act(async () => { done(json(brief())); await new Promise((r) => setTimeout(r, 20)); });
+  expect(screen.getByTestId("project-3d")).toBe(film); // the same one: the film does not begin again
+  expect(over()).toBeTruthy();
+  vi.unstubAllGlobals();
+});
+
+it("keeps the film's place from the first moment where it stood the last time, and gives it back when the reader may no longer see it", async () => {
+  localStorage.setItem("sanad-project-film", "1");
+  let done: (r: Response) => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => (String(input).endsWith("/project-view") ? new Promise<Response>((r) => { done = r; }) : Promise.resolve(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })))));
+  const { container } = render(<DashboardBrief delivery={undefined} isAdmin onRetry={() => undefined} onOpen={() => undefined} />);
+  expect(container.querySelector(".kit-scene")).not.toBeNull();
+  await act(async () => { done(new Response(JSON.stringify({ open: false, may_set: false, people: [] }), { status: 200, headers: { "Content-Type": "application/json" } })); await new Promise((r) => setTimeout(r, 20)); });
+  expect(container.querySelector(".kit-scene")).toBeNull();
+  expect(localStorage.getItem("sanad-project-film")).toBeNull();
+  vi.unstubAllGlobals();
 });

@@ -777,7 +777,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         if reason in out:
             rest = pattern.sub(" ", rest)
     # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
-    if _TO_BE_CHECKED.search(rest):
+    from .technical_query_letter import open_marks
+
+    if _TO_BE_CHECKED.search(rest) or open_marks(rest):  # and whatever else the letter takes out as open: never gone without a hold
         out.append(MARKED_REASON)
     if _CLAUSE_LABEL_LOOSE.search(answer):
         out.append(CLAUSE_REASON)
@@ -1388,10 +1390,10 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         cited = set()
     found_marks = marks(item, cited if latest else None)
-    from . import technical_query_run_notes
+    from . import technical_query_follow_up, technical_query_run_notes
 
-    # the exact finds first: a number on no page (audit of 28 Dec 2026: stored, and shown on no screen)
-    found_marks = [*technical_query_run_notes.points(latest), *found_marks]
+    # the exact finds first: a newer e-mail, a number on no page (audit of 28 Dec 2026: stored, and shown on no screen)
+    found_marks = [*technical_query_follow_up.points(item, latest), *technical_query_run_notes.points(latest), *[item[k] for k in ("mail_cut", "files_missing") if item.get(k)], *found_marks]
     # each reason a draft is held for its labels, in the same words as the approval refusal (a false quote: FALSE_QUOTE_MARK)
     found_marks += approval_reasons(latest, item)
     if RC.stored_first_person(
@@ -1668,7 +1670,9 @@ def stale_system_drafts(conn) -> list[str]:
             and row["pv"] != SYSTEM_DRAFT
         )
         if row["status"] == "awaiting_review":
-            if model_draft and (old_system_draft or older_search):
+            # tried without a new reply: `technical_query_redraft.left_drafting` has just put it back here, and it stays (live, 28 Dec 2026:
+            # three replies went back to "drafting" and were searched again at every start)
+            if model_draft and (older_search or (old_system_draft and not row["tried"])):
                 out.append(row["id"])
         elif row["status"] in PREPARABLE and (
             (older_search and (not row["drafts"] or model_draft))

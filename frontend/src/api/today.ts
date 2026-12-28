@@ -20,5 +20,10 @@ export interface Today {
 const STATES = ["none", "running", "ready", "failed"];
 export const isToday: ShapeCheck = (b) => { const t = b as Today | null; return !!t && typeof t === "object" && typeof t.allowed === "boolean" && (!t.allowed || (STATES.includes(t.state) && (t.state !== "ready" || (Array.isArray(t.cards) && t.cards.every((c) => !!c && typeof c.title === "string" && Array.isArray(c.questions) && c.questions.every((q) => !!q && !!q.id && !!q.ref)))))); };
 
+/** WHICH matter comes first: the server's one rule (`first_matter`), the same for this page and the assistant. Null names: nothing is proven. */
+export interface First { of: "day" | "money" | null; index: number | null; title: string | null }
+const isFirst: ShapeCheck = (b) => { const f = b as First | null; return !!f && typeof f === "object" && "of" in f && "title" in f; };
+export const readFirst = () => request<First>("/assistant/first", undefined, isFirst);
+
 export const readToday = () => request<Today>("/assistant/today", undefined, isToday);
 export const startToday = () => request<Today>("/assistant/today", { method: "POST" }, isToday);

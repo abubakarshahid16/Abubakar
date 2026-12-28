@@ -168,6 +168,30 @@ describe("the inbox on the page", () => {
     expect(api.notTaken).toHaveBeenLastCalledWith("mb", "m2", false);
   });
 
+  it("names the e-mails to look at in one folded line, so the list of questions stays in sight", async () => {
+    const box = { id: "mb", email: "a@invented.test", connection_state: "active", import_job: null, given_up: ["2026-03-09T21:15:00Z"], not_taken: [{ id: "m1", subject: "An invented paper", received_at: null }, { id: "m2", subject: null, received_at: null }] };
+    api.mailboxes.mockResolvedValue({ ok: true, data: { items: [box] } });
+    render(<TechnicalQueriesView />);
+    expect(await screen.findByText("3 e-mails are not in this list: a new question may be among them")).toBeInTheDocument();
+    expect(screen.getByText("1 could not be read in, 2 not taken in: look at them")).toBeInTheDocument();
+    expect(screen.getByTestId("mails-to-look-at")).not.toHaveAttribute("open");
+    expect(within(screen.getByTestId("mails-to-look-at")).getAllByText(/^[12] e-mails? /)).toHaveLength(2);
+  });
+
+  it("finds a question by its number, however it is written, and by words of its subject", async () => {
+    render(<TechnicalQueriesView />);
+    await waitFor(() => expect(rowsShown()).toHaveLength(5));
+    const find = (words: string) => fireEvent.change(screen.getByLabelText("Find a question"), { target: { value: words } });
+    for (const typed of ["CFC-7", "cfc 7", "cfc7", "yday", "INVENTED yday", "invnted yday"]) { find(typed); expect(names()).toEqual(["yday"]); }
+    find("");
+    expect(rowsShown()).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "TQ 2" }));
+    find("cfc 7");
+    expect(rowsShown()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Show the 1 found among all questions" }));
+    expect(names()).toEqual(["yday"]);
+  });
+
   it("TQ or CFC goes together with a chip, and the numbers follow it", async () => {
     render(<TechnicalQueriesView />);
     await waitFor(() => expect(rowsShown()).toHaveLength(5));

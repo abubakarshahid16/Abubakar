@@ -311,3 +311,20 @@ def test_the_number_of_papers_says_which_files_it_leaves_out(monkeypatch):
     with db.connect() as c:
         reader = access.AccessScope(user_id="u", allowed_document_ids=frozenset({"p1"}), query_attachment_ids=frozenset({"came1"}))
         assert c and L.left_out_words(reader) == "Not in this number: 1 file that came with a question and is not filed in the library."
+
+
+def test_the_warm_up_reads_the_brief_and_starts_no_reading_of_a_new_form(monkeypatch):
+    from app import warmup
+
+    _mail(
+        "m1",
+        "2026-03-01T08:00:00Z",
+        number="CFC-00901",
+        files={"a1.pdf": _form("No date", "CFC-00901")},
+    )
+    asked = []
+    monkeypatch.setattr(I, "_read_later", asked.append)
+    warmup._dashboard()
+    assert asked == []
+    dashboard_brief.brief(access.unrestricted_scope())
+    assert len(asked) == 1  # a reader's own opening still does

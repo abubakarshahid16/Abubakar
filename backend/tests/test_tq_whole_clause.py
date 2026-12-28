@@ -1,197 +1,297 @@
-"""A clause that runs over a page is given whole (23 Dec 2026: only the first half of the contract's order of precedence was ever read, and which paper
-controls stood in the second). Invented words only; no model, no network."""
+"""The whole clause, the bid answers that name a drawing, and what the second writing added (`technical_query_whole_clause`, 27 Dec 2026).
+Invented papers only; no model.
 
+  W1 a clause is cut from its heading to the next one that is no part of it, over a page's end, and the quoted words always stay in;
+  W2 without a heading the lines around the words are given; words that are not there give nothing;
+  W3 a bid answer that names a drawing the letter uses is found by the number, also broken over a line; a number many answers name is left out;
+  W4 a value the second letter adds is named when its page does not have it, figure and unit or thing;
+  W5 the second readers and the second writing get both, only from papers the person may open; no further session runs;
+  W7 a design note is cut out with the beginning of its own pages and found by its rare words;
+  W6 with the way-back switch off nothing changes."""
+
+# ruff: noqa: F811 - `library` is the shared fixture
 from __future__ import annotations
+
+import json
 
 import pytest
 
-from app import technical_query_cited as TC
+from app import db
+from app import technical_query_second_reader as R
+from app import technical_query_whole_clause as W
+from app.config import settings
+from tests.test_tq_direct import PLAN, TESTED, draft
+from tests.test_tq_g_feature_off import storage  # noqa: F401
+from tests.test_tq_second_reader import choice, full, held, notes_of, on, point, sessions  # noqa: F401
+from tests.test_wp009_tq_agent import library  # noqa: F401
 
-FIRST = """INVENTED AGREEMENT
-11 PAPERS
-11.1 Order of Papers
-The invented papers are read together. If they differ, and subject to Sub-
-Article 2.2 of this BOOK, the order of the invented papers is
-Page 28 of 40"""
-SECOND = """INVENTED AGREEMENT
-29
-as follows:
-11.1.1 This BOOK
-11.1.2 Drawing list
-11.1.3 Pump papers of the shed
-If they differ within one invented paper, the stricter one controls.
-11.2 Notices
-Invented notices are sent by post."""
-PAGES = [(27, "10.4 Invented Tools\nTools are kept dry."), (28, FIRST), (29, SECOND), (30, "12 END\nNothing more.")]
+BOOK = [(4, "INVENTED PUMP RULE\n7.1 General\nEvery pump has a tag.\n7.2 Seals\nThe seal shall be of type K at 40 bar.\na) for hot service of type M;"),
+        (5, "b) for a room without a fan none is needed.\nException: a dry pump needs no seal.\n7.2.1 Fluid\nThe fluid shall be clean.\n7.3 Paint\nTwo coats shall be given.\n8 Records\nKeep them.")]  # fmt: skip
 
 
-def test_the_whole_clause_with_its_list_and_its_last_sentence():
-    assert "stricter one controls" not in TC.find_clause(PAGES, "11.1")["text"]
-    got = TC.whole_clause(PAGES, "11.1")
-    assert got["text"].startswith("11.1 Order of Papers") and got["text"].endswith("the stricter one controls.")
-    assert "Article 2.2 of this BOOK" in got["text"] and "11.1.2 Drawing list" in got["text"] and "Notices" not in got["text"]
-    assert (got["page"], got["page_end"], got["shortened"]) == (28, 29, False)
-    assert " ".join(got["text"].split()) in " ".join(f"{FIRST} {SECOND}".split())  # word for word as the pages print it
+def test_w1_a_clause_runs_from_its_heading_to_the_next_over_the_page():
+    found = W.cut(BOOK, "seal shall be of type K at 40 bar")
+    assert found["clause"] == "7.2" and (found["page"], found["page_end"]) == (4, 5)
+    assert found["text"].startswith("7.2 Seals") and "Exception: a dry pump" in found["text"] and "7.2.1 Fluid" in found["text"]
+    assert "Every pump" not in found["text"] and "Two coats" not in found["text"]
+    assert W.cut(BOOK, "Two coats shall be given")["text"] == "7.3 Paint\nTwo coats shall be given."
 
 
-def test_a_neighbour_goes_on_over_the_page_but_without_its_sub_clauses_and_a_long_one_says_it_is_cut():
-    near = TC.whole_clause(PAGES, "11.1", inside=False)
-    assert near["text"].endswith("as follows:") and near["page_end"] == 29
-    cut = TC.whole_clause(PAGES, "11.1", 150)
-    assert cut["shortened"] and len(cut["text"]) <= 151
-    assert TC.whole_clause(PAGES, "11.2")["text"] == "11.2 Notices\nInvented notices are sent by post." and TC.whole_clause(PAGES, "17.3") is None
+def test_w1_a_long_clause_is_cut_with_a_mark_and_keeps_the_quoted_words():
+    long = [(1, "3.1 Rooms\n" + "\n".join(f"Line {n} of the invented rule says nothing new." for n in range(300)) + "\nThe door stands 9 m away.\n3.2 End\nx")]
+    found = W.cut(long, "The door stands 9 m away")
+    assert "The door stands 9 m away" in found["text"] and len(found["text"]) < W.CLAUSE_CHARS + 100
+
+
+def test_w2_without_a_heading_the_lines_around_and_for_missing_words_nothing():
+    plain = [(1, "\n".join(f"Loose line number {n} here" for n in range(60)))]
+    found = W.cut(plain, "Loose line number 30 here")
+    assert found["clause"] == "" and "number 25 here" in found["text"] and "number 50 here" not in found["text"]
+    assert W.cut(BOOK, "The seal is of type Z at 90 bar") is None and W.cut(BOOK, "seal") is None and W.cut([], "The seal shall be") is None
+
+
+def test_w3_the_answers_that_name_a_paper():
+    letter = "As sheet INV-01-FIRE-DWG-0007 shows, and INV-01-PIPE-LST-\n0002; the standard INV-A-100 stays."
+    numbers = W.numbers_of(letter)
+    assert numbers == ["INV-01-FIRE-DWG-0007", "INV-01-PIPE-LST-0002"]
+    answer = {"document_id": "j", "page_start": 3, "page_end": 3, "text": "41 Bidder: see INV-01-FIRE-\nDWG-0007. COMPANY: three of each type."}
+    many = [{"document_id": "j", "page_start": n, "page_end": n, "text": f"{n} INV-01-PIPE-LST-0002"} for n in range(W.COMMON + 1)]
+    assert W.answers_naming([answer, *many], numbers) == [answer]
+    assert "three of each type" in W.laid([], [answer]) and W.laid([], []) == ""
+
+
+def test_w3_what_was_given_before_is_not_given_twice_and_what_does_not_fit_is_said():
+    clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
+    assert W.laid([clause], [], W.laid([clause], [])) == ""
+    assert "NOT GIVEN HERE" in W.laid([{**clause, "text": "x" * (W.ALL_CHARS + 1)}], [])
+    assert "Two coats" in W.laid([{**clause, "text": "x" * (W.ALL_CHARS + 1)}, clause], [])
+
+
+PAGE = "4.4 Cooler. The outlet is 55 \u00b0C in clean condition of the cooler. Two pumps stand by. The wall is 200 mm thick. The door is 9 m away where gas is stored."
+
+
+@pytest.mark.parametrize("sentence, note", [
+    ("The outlet is 55 \u00b0C or lower [S1].", None), ("The outlet is 45 \u00b0C [S1].", W.NOT_THERE),
+    ("Two pumps stand by [S1].", None), ("Three pumps stand by [S1].", W.NOT_THERE), ("The wall is 200 mm thick [S1].", None), ("The wall is 200 mm thick.", W.NOT_THERE),
+    ("The door is 9 m away [S1].", None), ("Two detectors stand by [S1].", W.NOT_THERE), ("The new value is 5 mm [S1].", W.NOT_THERE), ("Clause 7.9 on page 12 applies [S1].", None), ("The query says 77 bar.", None), ("The room is 30 m long [S9].", W.NOT_THERE)])  # fmt: skip
+def test_w4_a_value_the_second_letter_adds(sentence, note):
+    found = W.added(["The wall stands. The old value is 5 bar and 2 psig [S1]."], ["The old value is 5 bar [S1].", sentence], "Is 77 bar right?", lambda n: PAGE if n == 1 else "")
+    assert len(found) == (note is not None) and all("did not find on the page" in f for f in found)
+
+
+def test_w4_a_value_on_another_source_page_rounded_or_a_count_of_papers_is_no_alarm():
+    pages = {1: "The rule asks for a check.", 2: "The level is 595.7271 mm."}
+    look = lambda n: pages.get(n, "")  # noqa: E731
+    assert W.added([""], ["The level is 595.73 mm [S1]."], "", look, [1, 2]) == [] and len(W.added([""], ["The level is 595.73 mm [S1]."], "", look)) == 1
+    assert len(W.added([""], ["The level is 595.74 mm [S1]."], "", look, [1, 2])) == 1 and W.added([""], ["Two papers differ [S1]."], "", look) == []
+
+
+def test_w4_a_unit_written_another_way_is_the_same_value():
+    page = "The step is 750 mm high at 500 kPag."
+    assert W.added([""], ["The step is 0.75 m high at 5 barg [S1]."], "", lambda n: page) == []
+    assert len(W.added([""], ["The step is 0.85 m high [S1]."], "", lambda n: page)) == 1
+
+
+RECORD = [(7, "Bidder query COMPANY response\n981 First question?\nCOMPANY response: yes.\n982 May layout INV-01-FIRE-DWG-0007 keep"),
+          (8, "Bidder query COMPANY response\none detector of each type?\nCOMPANY response: no.\n3 detectors of each type.\n983 Next?\nCOMPANY response: 12\nyes.\n985 Last?\nCOMPANY response: no.")]  # fmt: skip
+
+
+def test_w3_an_entry_keeps_its_answer_over_the_page():
+    parts = W.split_entries(RECORD)
+    assert [p["text"].split()[0] for p in parts] == ["981", "982", "983", "985"]
+    assert (parts[1]["page_start"], parts[1]["page_end"]) == (7, 8) and "3 detectors of each type." in parts[1]["text"] and "Next?" not in parts[1]["text"]
+    assert len(W.split_entries([(1, "no number here"), (2, "nor here")])) == 2
+
+
+def test_w3_the_record_is_read_from_its_pages(library, monkeypatch):
+    monkeypatch.setattr("app.technical_query_bid_answers.records_of", lambda conn, contracts: {"spec": (("x",), {1})})
+    with db.connect() as conn:
+        found = W.bid_answers(conn, ["spec"])
+    assert found and all(e["document_id"] == "spec" and e["page_start"] == 1 for e in found)
+
+
+def test_w1_a_date_or_a_page_frame_is_no_heading():
+    pages = [(1, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\n4.2 Doors\nA door is of steel."), (2, "Invented rule\n30.10.24 Rev 2\n5.1 Frame\nIt opens to the outside.\n4.3 Walls\nNone.")]
+    found = W.cut(pages, "It opens to the outside")
+    assert found["clause"] == "4.2" and found["text"].startswith("4.2 Doors") and "None." not in found["text"]
+
+
+def test_w1_a_clause_like_a_date_stays_a_heading_and_a_value_is_none():
+    pages = [(1, "7.1.21 Gates\nOne gate.\n7.1.22 Fences\nA fence is of steel.\n50.0 \u00b0C at most\n7.1.23 Roads\nNone.")]
+    assert W.cut(pages, "A fence is of steel")["text"] == "7.1.22 Fences\nA fence is of steel.\n50.0 \u00b0C at most"
+
+
+def test_w1_two_places_of_one_long_clause_are_both_shown(library, monkeypatch):
+    text = "3.1 Rooms\nThe floor is of steel.\n" + "\n".join(f"Line {n} of the invented rule says nothing new." for n in range(300)) + "\nThe door stands 9 m away."
+    monkeypatch.setattr(W, "_pages", lambda *a: [(1, text)])
+    found, _ = W.whole_clauses(None, [{"document_id": "a", "page": 1, "quote": q} for q in ("The floor is of steel", "The door stands 9 m away")], frozenset({"a"}))
+    assert len(found) == 2 and "9 m away" in found[1]["text"]
+
+
+def test_w5_the_places_of_the_points_come_first():
+    a, b, c = ({"document_id": d, "page": p} for d, p in (("a", 1), ("b", 5), ("b", 9)))
+    o = {"document_id": "b", "page": 8}
+    assert W.first_those_of([o], [a, b, c]) == [o, c, a, b]
 
 
 @pytest.fixture
-def paged(monkeypatch):
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: PAGES)
+def whole(on, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_whole_clauses_enabled", True)
 
 
-def _found(text, page=28, **kw):
-    return {"document_id": "d", "page_start": page, "page_end": page, "text": text, **kw}
+def test_w5_the_readers_and_the_second_writing_get_the_whole_clause(library, whole):
+    with db.connect() as conn:
+        text = conn.execute("SELECT text FROM pages WHERE document_id='spec'").fetchone()[0]
+    run = sessions(full(choice()), json.dumps([point()]), full(choice()))
+    made = draft(*library, run)
+    assert len(run.seen) == 3 and held(made)
+    clause = W.cut([(1, text)], PLAN["quote"])["text"]
+    for seen in run.seen[1:]:
+        assert "THE CLAUSES THE LETTER CITES" in seen["task"] and clause in seen["task"]
+    assert "THE CLAUSES THE LETTER CITES" not in run.seen[0]["task"]
 
 
-def test_a_found_passage_that_stops_inside_a_sentence_at_the_foot_of_its_page_gets_its_rest(paged):
-    half = "If they differ, and subject to Sub- Article 2.2 of this BOOK, the order of the invented papers is"
-    got = TC.run_on(None, _found(half))
-    assert got["page_end"] == 29 and got["text"].startswith(half) and got["text"].endswith("the stricter one controls.")
-    assert got["text"] in " ".join(f"{FIRST} {SECOND}".split())
+def test_w5_only_the_reader_that_compares_clauses_gets_them(library, whole, monkeypatch):
+    monkeypatch.setattr(settings, "technical_query_two_second_readers_enabled", True)
+    run = sessions(full(choice()), "[]", "[]")
+    draft(*library, run)
+    readers = {s["system"].startswith(R.CLAUSES): "THE CLAUSES THE LETTER CITES" in s["task"] for s in run.seen[1:3]}
+    assert readers == {True: True, False: False}
 
 
-@pytest.mark.parametrize("passage", [
-    _found("The invented papers are read together."),  # a whole sentence
-    _found("INVENTED"),  # it stops at the top of the page: the next passage is there to be found
-    _found("12 END", page=30),  # the last page
-    _found("words that are not there"),
-    _found("| cell | order of the invented papers is"),
-    _found("the order of the invented papers is", cited="11.1"),
-])  # fmt: skip
-def test_any_other_passage_stays_as_it_was_found(paged, passage):
-    assert TC.run_on(None, passage) == passage
+def test_w5_a_paper_the_person_may_not_open_is_never_laid_out(library, whole):
+    secret = {"n": 3, "document_id": "secret", "page": 1, "clause": "", "quote": "Barrier fluid grade 46 is required."}
+    run = sessions(full(choice()).replace(json.dumps([PLAN, TESTED]), json.dumps([PLAN, secret])), json.dumps([point(document_id="secret", quote=secret["quote"])]), full(choice()))
+    draft(*library, run)
+    assert len(run.seen) > 1 and not any("grade 46 is required.\n" in s["task"].split("THE CLAUSES THE LETTER CITES")[-1].split("THE REPLY TO CHECK")[0] for s in run.seen[1:])
 
 
-@pytest.mark.parametrize("after", [
-    "4.2 Rules for Zone 2\nOTHER", "4.2 Valves of Class 150\nOTHER", "6.1 Steel\nOTHER", "APPENDIX A PUMPS\n1.1 Scope\nOTHER", "1.1 Scope of Forms\nOTHER",
-    "Attachment 2\nOTHER", "5 NOTICES\nOTHER words are here."])  # fmt: skip
-@pytest.mark.parametrize("over", ["\n", None])
-def test_nothing_of_another_clause_or_part_is_ever_taken(monkeypatch, after, over):
-    body = "4.1 Paint of Sheds\nSheds are painted, and the paint is kept by his"
-    pages = [(1, body + "\n" + after)] if over else [(1, body), (2, after)]
-    got = TC.whole_clause(pages, "4.1")
-    assert over and after.startswith("Attachment") or "OTHER" not in got["text"] and got["page_end"] == 1  # a bare title on its own page may be a list's
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
-    assert over or "OTHER" not in TC.run_on(None, _found("the paint is kept by his", page=1))["text"]
+def test_w5_the_bid_answers_that_name_a_drawing_reach_the_sessions(library, whole, monkeypatch):
+    entry = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "41 Bidder: INV-01-FIRE-DWG-0007? COMPANY: three detectors of each type."}
+    other = {**entry, "document_id": "secret", "text": "42 INV-01-FIRE-DWG-0007 hidden answer"}
+    monkeypatch.setattr("app.technical_query_whole_clause.bid_answers", lambda conn, contracts: [entry, other])
+    run = sessions(full(choice(), evaluation="Plan 53B is required [S1]. Drawing INV-01-FIRE-DWG-0007 shows it [S1]."), "[]")
+    draft(*library, run)
+    task = run.seen[1]["task"]
+    assert "three detectors of each type" in task.split("THE REPLY TO CHECK")[0]
+    assert "hidden answer" not in task
 
 
-def test_a_running_part_title_and_a_page_number_do_not_end_a_clause():
-    pages = [(1, "SCHEDULE A\n4.1 Paint of Sheds\nThe paint is kept by the\n12"), (2, "SCHEDULE A\n13\nInvented Works\nowner in the shed.\n4.2 Tools\nOTHER")]
-    got = TC.whole_clause(pages, "4.1")
-    assert got["text"].endswith("owner in the shed.") and got["page_end"] == 2
+def test_w5_a_value_added_without_its_page_holds_with_a_note(library, whole):
+    run = sessions(full(choice()), json.dumps([point()]), full(choice(), evaluation="Plan 53B is required for hazardous service [S1]. The barrier tank holds 90 litres [S1]."))
+    made = draft(*library, run)
+    assert held(made) and any("90" in x and "added a value" in x for x in notes_of(made))
 
 
-def test_the_rest_is_kept_only_where_nothing_found_is_lost(monkeypatch):
-    from app import technical_queries as tq
-
-    found = {"document_id": "d", "page_start": 1, "page_end": 2, "text": "first half second half"}
-    monkeypatch.setattr(tq, "_titled", lambda _c, _p, where: where)
-    monkeypatch.setattr(tq, "_matched_clause", lambda *_a: "4.1")
-    monkeypatch.setattr(tq, "_begin_write", lambda _c: None)
-    monkeypatch.setattr(tq, "_store_row", lambda _c, _q, passage, quote, *_a: (passage["page_end"], quote))
-    for name in ("technical_query_tables.joined", "technical_query_entries.widened"):
-        monkeypatch.setattr(f"app.{name}", lambda _c, p: p)
-    monkeypatch.setattr(TC, "run_on", lambda _c, p: {**p, "text": p["text"] + " and its rest", "page_end": 3})
-    for whole, kept in (("second half and its rest", (2, "first half")), ("first half second half and its rest", (3, "first half second half and its rest"))):
-        monkeypatch.setattr(tq, "_verbatim_quote", lambda _c, _d, _s, end, _t, whole=whole: whole if end == 3 else "first half")
-        assert tq.store_found(None, "q", found, terms=[], found_for=None) == kept
+def test_w5_a_fault_costs_nothing(library, whole, monkeypatch):
+    monkeypatch.setattr(W, "whole_clauses", lambda *a: 1 / 0)
+    monkeypatch.setattr(W, "added", lambda *a: 1 / 0)
+    made = draft(*library, sessions(full(choice()), json.dumps([point()]), full(choice())))
+    assert "Plan 53B" in made["result"]["answer"]
 
 
-LISTS = [
-    "11.1 Order of Papers\nThese papers apply in descending order:\nSchedule A\nSchedule B\nThe stricter one controls.",
-    "11.1 Order of Papers\nPaint is given by the colours of\nATTACHMENT 5 and it is used unless COMPANY agrees.",
-    '11.1 Order of Papers\nPaint is given by Sub-Article 10.7 of this\nSCHEDULE "A" and it is used unless COMPANY agrees.',
-    "11.1 Order of Papers\nThe thickness is as below and\n1.5\nCarbon Steel Plate\n20\n2.0\nStainless Steel Plate\n30\nfor all sheds, only when approved.",
-    "11.1 Order of Papers\nValues:\n3.5\nMaximum Shed Pressure\nand they are kept.",
-]
+def test_w5_a_drawing_that_only_a_point_names_is_looked_for(library, whole, monkeypatch):
+    entry = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "41 Bidder: INV-01-FIRE-DWG-0007? COMPANY: three detectors of each type."}
+    monkeypatch.setattr("app.technical_query_whole_clause.bid_answers", lambda conn, contracts: [entry])
+    run = sessions(full(choice()), json.dumps([point(why="layout INV-01-FIRE-DWG-0007 shows the service is hazardous")]), full(choice()))
+    draft(*library, run)
+    assert "three detectors" not in run.seen[1]["task"] and "three detectors of each type" in run.seen[2]["task"]
 
 
-@pytest.mark.parametrize("body", LISTS)
-@pytest.mark.parametrize("cut", [None, 2, 3])
-def test_a_list_a_table_or_a_wrapped_sentence_inside_the_clause_does_not_end_it(body, cut):
-    lines = body.splitlines()
-    after = ["11.2 Notices of Works", "Invented notices."]
-    pages = [(1, "\n".join([*lines, *after]))] if cut is None else [(1, "\n".join(lines[:cut])), (2, "\n".join([*lines[cut:], *after]))]
-    assert TC.whole_clause(pages, "11.1")["text"] == body
+def test_w2_a_place_that_could_not_be_cut_is_said():
+    clause = W.cut(BOOK, "Two coats shall be given") | {"document_id": "b"}
+    assert "NOT GIVEN HERE" in W.laid([clause], [], "", [("c", 9)]) and "document_id c, page 9" in W.laid([clause], [], "", [("c", 9)])
 
 
-def test_numbers_and_titles_on_lines_of_their_own_are_its_list():
-    second = "11.1.1\nSchedule A\n11.1.2\nSchedule B\nThe stricter one controls.\n11.2\nNotices of Works\nOTHER"
-    got = TC.whole_clause([(1, "11.1 Order of Papers\nThey apply in this order:"), (2, second)], "11.1")
-    assert got["text"].endswith("The stricter one controls.")
+NOTES = [(1, "Table of notes\n" + "\n".join(f"DN-000{n} Invented note {n} about {w}.\nIt says a little more." for n, w in enumerate(("doors", "roads", "fans", "pumps", "gates", "lamps"), 1))),
+         (2, "Attachments to Design Note Number\nDN-0003"), (3, "Frame line\nThe foam extinguishing unit of the hall is deleted."), (4, "Frame line\nMore text."), (5, "Frame line\nThe end."),
+         (6, "Attachments to Design Note Number\nDN-0005"), (7, "The gate opens to the outside.")]  # fmt: skip
 
 
-@pytest.mark.parametrize("nxt", [
-    ["APPENDIX B\nOTHER one.", "APPENDIX B\nOTHER two."], ["Appendix B - Pump List\nOTHER"], ["6 NOTICES\nOTHER"], ["1 GENERAL\nOTHER"], ["5. Notices\nOTHER"],
-    ["1. INTRODUCTION\nOTHER"], ["TABLE OF CONTENTS\nOTHER"], ["GENERAL NOTES\nOTHER is fine."], ["7 PAINTING\nOTHER"], ["APPENDIX-A\nOTHER"]])  # fmt: skip
-def test_a_finished_clause_takes_nothing_from_a_page_that_is_not_shown_to_be_its_own(nxt):
-    pages = [(1, "4.1 Paint of Sheds\nSheds are painted in the invented colour."), *enumerate(nxt, 2)]
-    got = TC.whole_clause(pages, "4.1")
-    assert "OTHER" not in got["text"] and got["page_end"] == 1
+def test_w7_a_design_note_is_kept_with_its_own_pages_and_found_by_its_subject():
+    notes = W.split_notes(NOTES)
+    assert len(notes) == 6 and notes[2]["row"].startswith("DN-0003") and "deleted" in notes[2]["own"] and "Frame line" not in notes[2]["own"]
+    assert "gate opens" in notes[4]["own"] and notes[0]["own"] == "" and "DN-0002" not in notes[0]["row"]
+    first = W.nearest([{"document_id": "b", **n} for n in notes], [], ["Order a new calculation for the foam extinguishing unit"])[0]
+    assert "is deleted" in first["text"] and "behind page 2" in first["text"]
+    assert W.split_notes(BOOK) == [] and W.nearest([], [], ["foam"]) == []
+    text = W.laid([], [], near=[first])
+    assert "DESIGN NOTES AND BID ANSWERS" in text and W.laid([], [], text, near=[first]) == ""
 
 
-def test_a_finished_paragraph_goes_on_where_the_next_number_shows_that_the_page_is_the_same_clauses():
-    pages = [(1, "4.1 Paint of Sheds\nSheds are painted."), (2, "They are painted twice, and\n4.2 Tools of the shed\nOTHER")]
-    assert TC.whole_clause(pages, "4.1")["text"].endswith("painted twice, and")
+def test_w7_a_list_without_own_pages_is_cut_too_and_each_note_is_kept_once(library, monkeypatch):
+    assert len(W.split_notes(NOTES[:1])) == 6 and W.split_notes(NOTES[:1])[2]["own"] == ""
+    with db.connect() as conn:
+        W._NOTES.clear()
+        docs = [r[0] for r in conn.execute("SELECT DISTINCT document_id FROM pages ORDER BY document_id")][:2]
+        given = iter([W.split_notes(NOTES[:1]), W.split_notes(NOTES)])
+        monkeypatch.setattr(W, "split_notes", lambda pages: next(given))
+        found = W.design_notes(conn, docs)
+    W._NOTES.clear()
+    assert len(docs) == 2 and len(found) == 6 and "is deleted" in next(n for n in found if n["name"] == "DN-0003")["own"]
 
 
-def test_a_clause_is_never_shorter_than_it_was_found():
-    for body in LISTS:
-        page = [(1, body + "\n11.2 Notices of Works\nInvented notices.")]
-        assert TC.whole_clause(page, "11.1")["text"].startswith(TC.find_clause(page, "11.1")["text"])
+def test_w7_the_sessions_get_the_note_only_from_a_paper_the_person_may_open(library, whole, monkeypatch):
+    rows = [{**n, "document_id": d} for d, n in zip(("spec", "secret"), W.split_notes(NOTES)[2:4], strict=True)]
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: rows)
+    run = sessions(full(choice()), json.dumps([point(better="the foam extinguishing unit and the pumps are deleted")]), full(choice()))
+    draft(*library, run)
+    assert "extinguishing unit of the hall is deleted" in run.seen[2]["task"] and "about pumps" not in run.seen[2]["task"]
 
 
-STEEL = "The invented steel shall be kept dry and painted in the shed of the works"
+def test_w6_the_way_back(library, on):
+    run = sessions(full(choice()), json.dumps([point()]), full(choice()))
+    draft(*library, run)
+    assert not any("THE CLAUSES THE LETTER CITES" in s["task"] for s in run.seen) and run.seen[1]["system"] == R.BRIEF
 
 
-@pytest.mark.parametrize("body,number,text", [
-    (f"SCHEDULE A\n5.1 Tools\nTools are dry.\n5.2 {STEEL}.\n5.3 {STEEL}.", "5.2", f"5.2 {STEEL}."),
-    (f"5.1 {STEEL} of Grade A\n5.2 {STEEL}.\n5.3 {STEEL}.", "5.2", f"5.2 {STEEL}."),
-    ("5.1 Steel of Sheds\nThe steel shall be Grade A\n5.2 Paint of Sheds\nOTHER", "5.1", "5.1 Steel of Sheds\nThe steel shall be Grade A"),
-    ("5.1 Papers of Sheds\n- Schedule C\n- Schedule A\n5.2 Tools of Sheds\nOTHER", "5.1", "5.1 Papers of Sheds\n- Schedule C\n- Schedule A"),
-    ("5.1 Papers of Sheds\nThe shed is dry; and\n5.2 Painting\nOTHER", "5.1", "5.1 Papers of Sheds\nThe shed is dry; and"),
-    ("5.9 Papers of Sheds\nThe shed is dry; and\n6.1 Painting of Sheds\nOTHER", "5.9", "5.9 Papers of Sheds\nThe shed is dry; and"),
-    ("5.1 Papers of Sheds\nBolts are in accordance with GI\n2.710 (Invented Bolts) and are dry.\n5.2 Tools of Sheds", "5.1",
-     "5.1 Papers of Sheds\nBolts are in accordance with GI\n2.710 (Invented Bolts) and are dry."),
-])  # fmt: skip
-def test_a_capital_a_a_paper_number_and_a_short_title(body, number, text):
-    assert TC.whole_clause([(1, body)], number)["text"] == text
+def test_w8_a_paper_that_numbers_each_page_anew_costs_little_time():
+    import time
+
+    begun = time.monotonic()
+    assert W.split_entries([(p, "\n".join(f"{n} an invented line" for n in range(1, 9))) for p in range(1, 2001)])
+    assert time.monotonic() - begun < 20
 
 
-def test_a_passage_that_stops_at_a_colon_gets_its_list_also_when_the_last_line_is_short_or_the_page_has_a_long_foot(monkeypatch):
-    foot = "\n".join(f"Frame line {n}" for n in range(9))
-    pages = [(28, f"11.1 Order of Papers\nThey apply in the following order of\nthe list:\n{foot}"), (29, SECOND)]
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
-    got = TC.run_on(None, _found("They apply in the following order of the list:"))
-    assert got["page_end"] == 29 and got["text"].endswith("the stricter one controls.")
-    assert got["text"] in " ".join(" ".join(t for _n, t in pages).split())
+def test_w8_dashes_that_stand_alone_are_found_in_no_time(library):
+    import time
+
+    from app.library_reader import Reader
+
+    exact = Reader._spelled("Sight glass - - - - - - Yes")[1]
+    begun = time.monotonic()
+    assert not exact.search("Sight glass   " + ("-" + " " * 24) * 6 + "No") and exact.search("Sight glass - -  \u2013 - -\n- Yes")
+    assert Reader._spelled("fail-safe")[1].search("fail-\nsafe") and time.monotonic() - begun < 1
 
 
-def test_a_book_that_numbers_its_clauses_above_99_is_read_like_any_other(monkeypatch):
-    pages = [(1, "302.3 Invented Limits\nThe limits of the shed are as follows:\n302.3.5 Limits of Bolts\nBolts are dry.\n302.3.6 Limits of Lids\nLids are dry.\n302.4 Tools of Sheds\nOTHER")]
-    assert TC.whole_clause(pages, "302.3.5")["text"] == "302.3.5 Limits of Bolts\nBolts are dry."
-    assert TC.whole_clause(pages, "302.3")["text"].endswith("Lids are dry.")
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: pages)
-    assert TC.run_on(None, _found("The limits of the shed are as follows:", page=1))["text"].endswith("Lids are dry.")
-    for above in ("", "3 DESIGN RULES\n"):  # no clause, or only a chapter, stands above the passage on its page
-        later = [(2, f"{above}The loads are limited as follows:\n(a) one,\n(b) two.\n302.3.6 Limits of Lids\nOTHER\n303 TOOLS\nOTHER")]
-        monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc, later=later: later)
-        assert TC.run_on(None, _found("The loads are limited as follows:", page=2))["text"].endswith("(b) two.")
+ROWS_OUT = [(1, "Table of notes\n" + "\n".join(f"DN-000{n} {t}" for n, t in enumerate(("Deletion of the foam extinguishing unit in the invented hall", "New doors for the hall", "Fans of the kitchen", "Pumps of the yard", "Gates to the road", "Lamps in the hall"), 1)))]
 
 
-@pytest.mark.parametrize("first,second", [("250.102", "250.104"), ("4.101", "4.102"), ("6.101.1", "6.101.2"), ("6.99", "6.100"), ("22.101", "22.102"), ("302.3.5", "302.3.6")])
-@pytest.mark.parametrize("own_words", ["Bolts of Sheds\nBolts are dry.", "Bolts of the shed are kept dry and are painted in\nthe invented colour of the works."])
-def test_clause_numbers_above_99_end_a_clause_like_any_other(monkeypatch, first, second, own_words):
-    pages = [(1, f"{first} {own_words}\n{second} Lids of Sheds\nOTHER")]
-    assert TC.whole_clause(pages, first)["text"] == f"{first} {own_words}"
-    colon = [(1, f"{first} Bolts of Sheds\nBolts are as follows:\n(a) one.\n{second} Lids of Sheds\nOTHER")]
-    monkeypatch.setattr(TC, "_part_pages", lambda _conn, _doc: colon)
-    assert TC.run_on(None, _found("Bolts are as follows:", page=1))["text"].endswith("(a) one.")
+@pytest.mark.parametrize("order, seen", [("Install the foam extinguishing unit in the hall.", 1), ("Install the lamps in the hall.", 0), ("The foam extinguishing unit in the hall is deleted.", 0), ("Order new doors for the hall.", 0)])
+def test_w9_an_order_for_a_deleted_item_is_named(order, seen):
+    notes = W.split_notes(ROWS_OUT)
+    assert len(W.deleted_items(notes, ["Hand in the drawings.", order], order)) == seen
+    assert W.deleted_items(notes, [order], order + " See DN-0001.") == []
+
+
+def test_w9_the_engineer_is_warned_and_a_paper_he_may_not_open_says_nothing(library, on, monkeypatch):
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: [{**n, "document_id": d} for n in W.split_notes(ROWS_OUT)])
+    for d, warned in (("spec", True), ("secret", False)):
+        run = sessions(full(choice()).replace("CONTRACTOR shall supply Plan 53B", "Install the foam extinguishing unit in the hall"), "[]")
+        assert any("DN-0001" in x for x in notes_of(draft(*library, run))) is warned
+
+
+def test_w9_the_frame_of_the_table_and_a_long_row_hide_no_deletion():
+    row = "DN-0001 Deletion of the foam extinguishing unit\nCommercial proposal\nBidder optimisation\nAttachment 7 Page 12 of 90 Rev 3 INV-77-X"
+    long = "DN-0002 " + "The doors get new paint and other handles and locks in the whole yard. " * 20 + "The ladder behind the tower is deleted. The fans stay."
+    notes = [{"name": r[:7], "row": r} for r in (row, long, "DN-0003 Fans of the kitchen", "DN-0004 Pumps of the yard", "DN-0005 Gates to the road", "DN-0006 Lamps")]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Install the foam extinguishing unit."], "x")] == ["DN-0001"]
+    assert [n["name"] for n, _o in W.deleted_items(notes, ["Paint the ladder behind the tower."], "x")] == ["DN-0002"]
+    assert W.deleted_items(notes, ["Paint the doors in the yard and set new locks.", "Hand in the commercial proposal of the bidder."], "x") == []
+
+
+def test_w9_the_writer_hears_of_a_deleted_item_before_it_follows_a_reader(library, on, monkeypatch):
+    monkeypatch.setattr(W, "design_notes", lambda conn, contracts: [{**n, "document_id": "spec"} for n in W.split_notes(ROWS_OUT)])
+    run = sessions(full(choice()), json.dumps([point(better="Order the foam extinguishing unit for the hall")]), full(choice()))
+    draft(*library, run)
+    assert "BEFORE YOU FOLLOW THE OTHER POINTS" in run.seen[2]["task"] and "DN-0001" in run.seen[2]["task"]

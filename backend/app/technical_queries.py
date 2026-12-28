@@ -13,10 +13,13 @@ import re
 import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from email.utils import parseaddr
 from typing import Any, Sequence
 
 from . import document_copies
 from . import technical_query_direction as _direction
+from . import technical_query_follow_up
+from . import technical_query_unread
 from .db import connect
 from .number_pictures import without
 
@@ -732,6 +735,12 @@ class NotJoined(ValueError):
     """The message was not added: the query it belongs to is not free to take it (`import_message(join_if=...)`)."""
 
 
+def _sender(written: str) -> str:
+    """The address in a "From" line; the whole line where none is written in it."""
+    address = parseaddr(written)[1]
+    return (address if "@" in address else written).strip().casefold()
+
+
 def import_message(
     data: dict[str, Any],
     actor_user_id: str | None,
@@ -777,12 +786,13 @@ def import_message(
                 "SELECT query_id,from_address FROM query_messages WHERE provider=? AND mailbox_id IS ? AND provider_thread_id=? ORDER BY received_at LIMIT 1",
                 (data["provider"], mailbox_id, thread),
             ).fetchone()
-            if (
-                threaded
-                and threaded["from_address"].strip().casefold()
-                != data["from_address"].strip().casefold()
-            ):
+            # the address decides, not the name written beside it (E10, 28 Dec 2026: a correction became a query of its own, unsaid on the first)
+            if threaded and _sender(threaded["from_address"]) != _sender(data["from_address"]):
                 threaded = None
+            if threaded and ref and ref["prefixed"]:  # sent as an answer in another query's thread: its own full number says it is another query
+                known = conn.execute("SELECT ref_key FROM technical_queries WHERE id=?", (threaded["query_id"],)).fetchone()[0]
+                if known and known != ref["reference"]:
+                    threaded = None
         if threaded:
             visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted) if join_if else {}
             if visible is None:
@@ -828,11 +838,13 @@ def import_message(
             _insert_attachments(conn, mid, data.get("attachments", []))
             from . import technical_query_approval
 
+            # a thank-you or a reminder leaves a reply that is being made, waits for its engineer or is approved as it is; one that went out is looked at
+            idle = data["provider"] != "library" and technical_query_follow_up.adds_nothing(conn, mid)
             was_approved = technical_query_approval.approved_in_store(conn, threaded["query_id"])
             reopened = conn.execute(
                 "UPDATE technical_queries SET status='triage',resolved_at=NULL,resolution_reason=NULL,updated_at=? "
-                "WHERE id=? AND status NOT IN ('received','triage','cancelled')",
-                (now(), threaded["query_id"]),
+                "WHERE id=? AND status NOT IN ('received','triage','cancelled') AND NOT (? AND status IN ('drafting','awaiting_review','changes_requested','approved'))",
+                (now(), threaded["query_id"], int(idle)),
             ).rowcount
             if reopened and was_approved:  # a follow-up mail reopened an approved reply: the approval stops counting, said in the audit
                 technical_query_approval.withdrawn(conn, threaded["query_id"], actor_user_id, "follow_up_received")
@@ -841,7 +853,7 @@ def import_message(
                 threaded["query_id"],
                 "follow_up_received",
                 actor_user_id,
-                "provider thread matched",
+                "provider thread matched" if not idle else "it only thanks or asks for the answer: nothing was started again",
             )
             return get(
                 threaded["query_id"], actor_user_id, is_admin, unrestricted
@@ -1285,6 +1297,14 @@ def get(
                 "SELECT * FROM query_events WHERE query_id=? ORDER BY id", (query_id,)
             )
         ]
+        result["attachment_reading"] += [{"filename": "", "pages_read": 0, "page_count": None, "line": line} for line in technical_query_unread.lines(conn, result)]
+        result["question_changed"] = bool(result["drafts"] and result["drafts"][-1].get("for_earlier_wording"))
+        result["package_mail"] = technical_query_follow_up.package_mail(conn, query_id)
+        result["mail_cut"] = technical_query_unread.mail_cut(conn, query_id)
+        result["files_missing"] = technical_query_unread.files_missing(conn, query_id)
+        in_mail = set(technical_query_unread.sketches(conn, query_id))
+        for attachment in (a for m in result["messages"] for a in m["attachments"]):
+            attachment["picture_not_read"] = bool(attachment.get("inline_picture")) and attachment["filename"] in in_mail
         from . import technical_query_refs
 
         # another query the request NAMES (a CFC / TQ number), looked up with the caller's own visibility (technical_query_refs)
@@ -1295,6 +1315,14 @@ def get(
     return result
 
 
+def earlier_wording(draft: dict[str, Any], question: str) -> bool | None:
+    """The reply was written for a different wording than the one the system works from now; None when either is not known."""
+    wrote_for = (draft.get("question") or "").strip()
+    # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
+    loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
+    return (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
+
+
 def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
     """READ-ONLY fields on each draft (computed now, nothing stored): only the newest draft is the current reply. `is_current` is true for
     the newest one alone; `replaced_by_newer` for every older one; `for_earlier_wording` when the draft was written for a different wording
@@ -1302,10 +1330,7 @@ def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
     for index, draft in enumerate(drafts):
         draft["is_current"] = index == len(drafts) - 1
         draft["replaced_by_newer"] = index < len(drafts) - 1
-        wrote_for = (draft.get("question") or "").strip()
-        # a corrected Word reply was checked against the contractor's form itself, not against the question the app read out of it
-        loaded = str(draft.get("prompt_version") or "").startswith("word-import-")
-        draft["for_earlier_wording"] = (wrote_for != question.strip() and not loaded) if (wrote_for and question.strip()) else None
+        draft["for_earlier_wording"] = earlier_wording(draft, question)
 
 
 def item_source_counts(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -1769,9 +1794,11 @@ def prepare_evidence(
     *,
     progress=None,
     keep_question: bool = False,
+    on_question=None,
 ) -> dict[str, Any] | None:
     """Extract a conservative question and prepare evidence without generating an answer. `keep_question`: only the search is done again, for
-    the question as it stands: no AI reads the form again. `progress(done, total, label)` is told how far
+    the question as it stands: no AI reads the form again. `on_question()` is
+    called once the question is stored and before the search, so a reply that opens the papers itself need not wait for it. `progress(done, total, label)` is told how far
     each of the two long steps has got (the technical-query job shows it)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
@@ -1780,6 +1807,7 @@ def prepare_evidence(
         raise ValueError("evidence cannot be prepared in the current query state")
     with connect() as conn:
         invalidate_attachment_evidence(conn, query_id)
+        technical_query_unread.read_by_code(conn, query_id)  # the words of text boxes and notes: before the reply, not after it
     from .technical_query_mail import shown_question
 
     # the attachments of EVERY mail the contractor sent, oldest first, each paper once (lead-4, 26 Nov 2026: a paper sent with a later
@@ -1811,7 +1839,7 @@ def prepare_evidence(
             if not any(seen.get("document_id") and seen.get("document_id") == attachment.get("document_id") for seen in attachments_in):
                 attachments_in.append(attachment)
     # the email's question by the CURRENT rules: never its headers, people lists, signatures, notices or an older stored copy
-    email_question = shown_question(current)["extracted_question_main"]
+    email_question = shown_question({**current, "messages": [m for m in current.get("messages") or [] if str(m.get("id")) not in held_messages]})["extracted_question_main"]
     attachment_ids = {
         attachment["document_id"]
         for message_row in current.get("messages", [])
@@ -1832,16 +1860,19 @@ def prepare_evidence(
                 or attachment.get("scan_status") == "static_check_flagged"
             ):
                 continue
+            page_rows = _source_pages(conn, document_id, 1, ATTACHMENT_PAGES_READ)
             total = conn.execute("SELECT page_count FROM documents WHERE id=?", (document_id,)).fetchone()
             total_pages = int((total["page_count"] if total else 0) or 0)
             read_to = min(ATTACHMENT_PAGES_READ, total_pages or ATTACHMENT_PAGES_READ)
+            blank = [int(page["page_no"]) for page in page_rows if not _page_text(page).strip()]
             reading.append(
                 {
                     "filename": attachment["filename"],
-                    "pages_read": read_to,
+                    "pages_read": read_to - len(blank),
                     "page_count": total_pages or None,
                     "line": f"{attachment['filename']}: pages 1 to {read_to}"
-                    + (f" of {total_pages} read" if total_pages else " read")
+                    + (f" of {total_pages}" if total_pages else "")
+                    + (f", but no word could be read on {technical_query_unread.pages(blank)}: empty, or a scan not read" if blank else " read")
                     + (
                         f"; pages {read_to + 1} to {total_pages} were not read: " + NOT_READ_WHY.format(n=ATTACHMENT_PAGES_READ)
                         if total_pages > read_to
@@ -1850,7 +1881,7 @@ def prepare_evidence(
                     + ".",
                 }
             )
-            for page in _source_pages(conn, document_id, 1, ATTACHMENT_PAGES_READ):
+            for page in page_rows:
                 text = _page_text(page).strip()
                 if text:
                     context.append(
@@ -1909,6 +1940,9 @@ def prepare_evidence(
     # the question; nothing is searched for (lead-4, 26 Nov 2026: the mail's introduction is never searched for instead)
     if not question and not attachments_in:
         raise ValueError("the query contains no extractable question")
+    if on_question and question:
+        _store_question(query_id, email_question, context, proposal, proposals, proposal_note, reading)
+        on_question()
     # The query's own attachments are context, never an authority, so they are never searched: every CONTRACT the caller may read is
     # searched on its own (dense + rerank), and the coverage is stored beside the passages.
     from . import correspondence_store, technical_query_contracts, technical_query_match
@@ -1966,18 +2000,13 @@ def prepare_evidence(
                                                    unrestricted=unrestricted,
                                                    visible=rulings_visible(user_id, is_admin, unrestricted),
                                                    attachment_documents=attachment_documents)  # fmt: skip
+    if not (on_question and question):  # stored already; the wording may have been renewed since
+        _store_question(query_id, email_question, context, proposal, proposals, proposal_note, reading)
     with connect() as conn:
         conn.execute(
-            "UPDATE technical_queries SET extracted_question=?,attachment_context=?,"
-            "proposed_question=?,proposed_questions=?,proposal_note=?,evidence_coverage=?,attachment_reading=?,evidence_question=?,evidence_search_version=?,evidence_library=?,status=CASE WHEN status IN ('received','triage','drafting','changes_requested') THEN 'drafting' ELSE status END,updated_at=? WHERE id=?",
+            "UPDATE technical_queries SET evidence_coverage=?,evidence_question=?,evidence_search_version=?,evidence_library=?,updated_at=? WHERE id=?",
             (
-                email_question or None,
-                json.dumps(context),
-                proposal,
-                json.dumps(proposals),
-                proposal_note or None,
                 json.dumps(coverage),
-                json.dumps(reading),
                 question or None,
                 str(technical_query_items.SEARCH_VERSION),
                 library,
@@ -2024,6 +2053,16 @@ def prepare_evidence(
             f"passages={len(hits)}; {coverage['line']}",
         )
     return get(query_id, user_id, is_admin, unrestricted)
+
+
+def _store_question(query_id: str, email_question: str, context: list, proposal: str, proposals: list, proposal_note: str, reading: list) -> None:
+    """What the contractor asks, as read from the mail and its papers."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET extracted_question=?,attachment_context=?,proposed_question=?,proposed_questions=?,proposal_note=?,attachment_reading=?,"
+            "status=CASE WHEN status IN ('received','triage','drafting','changes_requested') THEN 'drafting' ELSE status END,updated_at=? WHERE id=?",
+            (email_question or None, json.dumps(context), proposal, json.dumps(proposals), proposal_note or None, json.dumps(reading), now(), query_id),
+        )
 
 
 def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str], found_for: str | None,
@@ -2149,6 +2188,10 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
     return {"evidence_id": evidence_id, "score": sc, "quote": quote}
 
 
+#: Said to an engineer who saves words typed beside a reply that is no longer the newest.
+NEWER_REPLY = "A newer reply was saved while you were typing. Your words are still in the box and nothing is lost: read the newer reply first, then save again."
+
+
 def add_draft(
     query_id: str,
     answer: str,
@@ -2167,11 +2210,13 @@ def add_draft(
     direction: dict[str, Any] | None = None,
     checked_from: str | None = None,
     from_word=None,
+    based_on: str | None = None,
 ) -> dict[str, Any] | None:
     """`from_word`: called as (conn, draft id) in the same write, by `technical_query_word_import` only: the reply is a corrected Word file, which may
     replace a reply that awaits approval. `checked_from`: the reply this version is, with one sentence checked by an engineer (`technical_query_checked`): written only while
     that reply is still the latest and awaits approval. `earlier_rulings`: what the draft rests on besides its sources, ids only (`technical_query_rulings.refs_of`): the earlier query
     records and the documents their replies cite; a viewer who may not see each is not shown the draft (`api._safe_item`).
+    `based_on`: the reply an engineer had before them while typing; a newer one saved meanwhile is never covered unseen.
     `direction`: who asks whom, the frame the draft was written in (`technical_query_direction`; fixed words only)."""
     current = get(query_id, user_id, is_admin, unrestricted)
     if current is None:
@@ -2207,6 +2252,11 @@ def add_draft(
                                 "ORDER BY d.version DESC LIMIT 1", (query_id,)).fetchone()  # fmt: skip
             if last is None or last["id"] != checked_from or last["status"] != "awaiting_review":
                 raise ValueError("this reply changed or was decided a moment ago; open it again")
+        if based_on is not None:
+            conn.execute("UPDATE technical_queries SET updated_at=updated_at WHERE id=?", (query_id,))
+            last = conn.execute("SELECT id FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+            if (last["id"] if last else "") != based_on:
+                raise ValueError(NEWER_REPLY)
         version = conn.execute(
             "SELECT COALESCE(MAX(version),0)+1 AS v FROM query_drafts WHERE query_id=?",
             (query_id,),

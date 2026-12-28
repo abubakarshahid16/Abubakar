@@ -5,7 +5,9 @@ export interface LetterPiece { t: string; n: number | null; flag: boolean;
   /** An item's heading sentence ("Free height – clarified."), on a line of its own (`technical_query_letter.item_heading`). */
   head?: boolean;
   /** Numbers in this sentence that stand on no page the AI read as text (`technical_query_run_notes`): said beside it while the checks are shown. */
-  numbers?: string[] }
+  numbers?: string[];
+  /** What it says was read from a picture of a page, so no words prove it: said beside it while the checks are shown. */
+  picture?: boolean }
 /** The evidence of one sentence of the letter (team only): rule 4's class, its sources with quotes and its check labels. */
 export interface LetterEvidence { n: number; sentence: string; class: string; class_words: string; flag: boolean; in_letter: boolean; after?: number | null; why?: string | null; checks: string[]; quotes?: string[]; sources: Array<{ label?: string | null; document_id?: string | null; document?: string | null; source_kind?: string | null; page?: string | number | null; quote?: string | null; locator?: string | null; authority_words?: string | null }> }
 /** A reply in two layers (`technical_query_letter.split`): the letter a senior engineer signs and, beside it, its evidence. */
@@ -93,7 +95,7 @@ export interface TechnicalQuery {
   extracted_question_main?: string | null;
   extracted_question_folded?: string | null;
   email_question_note?: string | null;
-  messages?: Array<{ id: string; is_inbound?: number | boolean; internal_review?: boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
+  messages?: Array<{ id: string; is_inbound?: number | boolean; internal_review?: boolean; body_main?: string; body_folded?: string; from_address: string; to_addresses: string[]; cc_addresses: string[]; sent_at: string | null; received_at: string; subject: string; body: string; raw_message_hash: string | null; attachments: Array<{ id: string; filename: string; media_type?: string | null; inline_picture?: number | boolean; picture_not_read?: boolean; size_bytes: number; document_id: string | null; filed_at?: string | null; scan_status: string; scan_detail?: string | null; parse_status: string }> }>;
   /** What a Claude draft may use, by the draft route's own rule (kept, current revision, not an attached file, readable): the contracts
    *  the engineer may tick, the held standards that go with them, and kept documents still waiting for their revision to be confirmed. */
   claude_documents?: { contracts: Array<{ document_id: string; name: string }>; standards: Array<{ document_id: string; name: string }>; waiting_revision: number } | null;
@@ -333,6 +335,11 @@ export function returnedFileHref(id: string, attachmentId: string | null | undef
   return attachmentId ? `${base}?attachment_id=${encodeURIComponent(attachmentId)}` : base;
 }
 
+/** One place the letter rests on (`technical_query_deciding`): its page and the neighbours in full. `used`: the letter quotes it; `near`: the clause as the app finds it. */
+export interface LetterClause { document_id: string; document: string; page: number; quotes: string[]; sentences: string[]; more_sentences: number; /** Empty when its words are not in the text (a drawing): its page is opened instead. */ pages: { page: number; pieces: { t: string; used: boolean; near: boolean }[] }[] }
+export interface LetterClauses { draft_id: string | null; clauses: LetterClause[]; /** How many are shown at once. */ first: number; /** Sources in papers this person may not open. */ closed: number }
+export const letterClauses = (id: string): Promise<Result<LetterClauses>> => request(`/technical-queries/${encodeURIComponent(id)}/letter-clauses`, undefined, hasArrayField("clauses"));
+
 export const technicalQueriesApi = {
   list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null; /** The Saudi day the list was read on. */ today?: string | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
@@ -435,7 +442,7 @@ export const technicalQueriesApi = {
   checkSentence: (id: string, draftId: string, point: { n: number; sentence: string }): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts/${encodeURIComponent(draftId)}/checked`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(point) }),
   lookedAtRecord: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/on-record-looked`, { method: "POST" }),
   holdEmail: (id: string, why: string | null): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/email-hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ why }) }),
-  createDraft: (id: string, answer: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) }),
+  createDraft: (id: string, answer: string, basedOn: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer, based_on: basedOn }) }),
   decide: (id: string, decision: string, draftId?: string, comment?: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(comment ? { decision, draft_id: draftId, comment } : { decision, draft_id: draftId }) }),
   /** A corrected Word form: the server finds its query by the number printed in it and stores it as the newest reply. */
   loadWordReply: (file: File): Promise<Result<WordReplyResult>> => { const body = new FormData(); body.append("file", file); return request("/technical-query-word-replies", { method: "POST", body }); },
@@ -447,7 +454,7 @@ export const technicalQueriesApi = {
   confirmResolution: (id: string): Promise<Result<TechnicalQuery>> => request(`/technical-queries/${encodeURIComponent(id)}/confirm-resolution`, { method: "POST" }),
 };
 
-type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; document_id: string | null; parse_status: string; scan_status: string; scan_detail?: string | null };
+type QueryAttachment = { filename: string; media_type?: string | null; inline_picture?: number | boolean; picture_not_read?: boolean; document_id: string | null; parse_status: string; scan_status: string; scan_detail?: string | null };
 
 /** A picture shown inside the mail body (a signature logo): counted apart, never an attachment to read. */
 export const isInlinePicture = (a: { inline_picture?: number | boolean }) => a.inline_picture === 1 || a.inline_picture === true;
@@ -465,13 +472,14 @@ export function notReadWhy(a: QueryAttachment): string | null {
   if (a.document_id && a.parse_status === "stopped") return "this attachment was stopped before it was fully read";
   if (/^(xlsm|xltm|docm|dotm|pptm|potm|ppsm|xlam|ppam)$/.test(ext) || /macroenabled/i.test(a.media_type ?? "")) return "macro file, not opened";
   if ((a.media_type ?? "").startsWith("image/") || /^(png|jpe?g|gif|bmp|tiff?|webp|heic)$/.test(ext)) return "picture, not read";
+  if (!a.document_id && a.scan_status === "static_check_unreadable" && /^[A-Z]/.test(a.scan_detail ?? "") && /^(docx|pdf|zip)$/.test(ext)) return `not stored and not read: ${(a.scan_detail ?? "").replace(/\.$/, "")}. Open the e-mail itself`;
   if (ext === "docx") {
     if (a.scan_status === "static_check_flagged") return "Word with active content, its text is not used";
     if (a.scan_status === "static_check_unreadable") return "Word, could not be checked";
     return a.parse_status === "failed" ? "Word, could not be read" : "Word, not read yet";
   }
   if (/^(doc|dotx|rtf|odt)$/.test(ext)) return `older Word format (.${ext}), not read: save it as .docx`;
-  if (ext === "pdf") return a.parse_status === "failed" ? "PDF, could not be read" : a.scan_status === "static_check_flagged" ? "PDF with active content, its text is not used" : "PDF, not read yet";
+  if (ext === "pdf") return a.parse_status === "failed" ? "PDF, could not be read" : a.scan_status === "static_check_flagged" ? "PDF with active content, its text is not used" : a.scan_status === "static_check_unreadable" ? "PDF, could not be checked" : "PDF, not read yet";
   return `${ext ? ext.toUpperCase() + " file" : "file"}, not read`;
 }
 
@@ -479,12 +487,16 @@ export function notReadWhy(a: QueryAttachment): string | null {
 export function attachmentsRead(messages: Array<{ attachments: QueryAttachment[] }> | undefined): { line: string; notRead: Array<{ filename: string; why: string }> } | null {
   const every = (messages ?? []).flatMap((m) => m.attachments);
   const all = every.filter((a) => !isInlinePicture(a) && a.scan_status !== "zip_opened"); // an opened zip is its files, counted one by one
-  const pictures = every.filter(isInlinePicture).length;
+  const sketches = every.filter((a) => isInlinePicture(a) && a.picture_not_read); // no other query's mail holds them: they may belong to the question
+  const pictures = every.filter(isInlinePicture).length - sketches.length;
   if (!every.length) return null;
   const notRead = all.flatMap((a) => { const why = notReadWhy(a); return why ? [{ filename: a.filename, why }] : []; });
-  const read = all.length ? `${all.length - notRead.length} of ${all.length} attachment${all.length === 1 ? "" : "s"} read` : "No attachments";
+  const unreadFiles = notRead.length;
+  notRead.push(...sketches.map((a) => ({ filename: a.filename, why: "picture in the e-mail itself, not read" })));
+  const read = all.length ? `${all.length - unreadFiles} of ${all.length} attachment${all.length === 1 ? "" : "s"} read` : "No attachments";
   const signs = pictures ? `; ${pictures} signature picture${pictures === 1 ? "" : "s"}, not attachments` : "";
-  return { line: `${read}${signs}`, notRead };
+  const drawn = sketches.length ? `; ${sketches.length} picture${sketches.length === 1 ? "" : "s"} in the e-mail itself, not read` : "";
+  return { line: `${read}${drawn}${signs}`, notRead };
 }
 
 /** More than this many people on a mail's To and Cc are folded to one line, "To/Cc: 43 people" (lead-4, 26 Nov 2026). */

@@ -174,21 +174,52 @@ def _cut(text: str, limit: int, what: str) -> str:
     )
 
 
-def _messages(
-    conn, query_id: str, held: frozenset[str] = frozenset()
-) -> tuple[list[str], int]:
-    """(the inbound e-mails given, how many a benchmark held out: `held_out_message_ids`; neither subject nor body of one goes)."""
+def _day(received_at) -> str:
+    return str(received_at or "")[:10] or "date not known"
+
+
+def _messages(conn, query_id: str, held: frozenset[str] = frozenset()) -> tuple[list[tuple[str, str]], int]:
+    """([(id, the e-mail with its number, day and subject)] of the inbound e-mails given, oldest first; how many a benchmark held out:
+    `held_out_message_ids`; neither subject nor body of one goes)."""
     rows = conn.execute(
-        "SELECT id, subject, body FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, rowid",
+        "SELECT id, subject, body, received_at FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, rowid",
         (query_id,),
     ).fetchall()
     from .technical_query_company_words import mail
 
     kept = [r for r in rows if str(r[0]) not in held]
     return [
-        f"E-mail {i}: {str(r[1] or '').strip()}\n{mail(r[2]).strip()}"
+        (str(r[0]), f"E-mail {i} ({_day(r[3])}): {str(r[1] or '').strip()}\n{mail(r[2]).strip()}")
         for i, r in enumerate(kept, start=1)
     ], len(rows) - len(kept)
+
+
+#: Kept for each older e-mail while the newer ones are given: its heading and its first words.
+_OLDER = 400
+
+
+#: Said when there are several e-mails: "Correction: the lid is 80 mm, not 50 mm" asks nothing, so it stands in no question (28 Dec 2026).
+NEWEST_COUNTS = "(The query has several e-mails: where two of them differ, the newest counts, also when it only corrects or withdraws something.)"
+
+
+def _newest_whole(texts: list[str], limit: int) -> list[str]:
+    """The e-mails, oldest first, in `limit` characters: the newest are whole as far as there is room, since a later one corrects an
+    earlier one (28 Dec 2026: the cut took the end, so the newest fell out). Each cut is said where it was made."""
+    if sum(map(len, texts)) + 2 * max(0, len(texts) - 1) <= limit:
+        return texts
+    out: list[str] = []
+    left = limit
+    for n in range(len(texts) - 1, -1, -1):
+        room = max(0, left - min(_OLDER, limit // (2 * len(texts))) * n)
+        out.append(_cut(texts[n], room, f"e-mail {n + 1}"))
+        left -= min(len(texts[n]), room) + 2
+    return out[::-1]
+
+
+def mail_left_out(conn, query_id: str, limit: int) -> int:
+    """How many characters of the query's e-mails do not fit into `limit`."""
+    texts = [t for _id, t in _messages(conn, query_id)[0]]
+    return max(0, sum(map(len, texts)) + 2 * max(0, len(texts) - 1) - limit)
 
 
 def _blocked(conn, doc: str) -> bool:
@@ -220,8 +251,8 @@ def _as_seen(conn, doc: str, numbers: list[int], texts: list[str]) -> list[str]:
     return [said if (said := read.get(n, ("", 0))[0]).strip() and (read[n][1] or not t.strip()) else t for n, t in zip(numbers, texts, strict=True)]
 
 
-def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None, own: str | None = None) -> str:
-    """One attachment as text. With its file `name` (and `own`, the query's number) COMPANY's own words in its boxes are left out (`technical_query_company_words`):
+def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None, own: str | None = None, came: str = "") -> str:
+    """One attachment as text, headed by its file name and the e-mail it `came` with. With its file `name` (and `own`, the query's number) COMPANY's own words in its boxes are left out (`technical_query_company_words`):
     the one who writes is never given them."""
     # WP008: a bundle already split into its documents is read through its parts
     pages = conn.execute(
@@ -261,8 +292,14 @@ def _attachment(conn, doc: str, n: int, media_type: str, name: str | None = None
         if status is not None and status[0] == "stopped"
         else ""
     )
+    from . import technical_query_unread
+
+    label = "".join(f", {x}" for x in (f'"{name}"' if name else "", came) if x)
+    missing = technical_query_unread.of_paper(conn, doc)
     return (
-        f"Attachment {n} ({kind}, document {doc}{stopped}):\n{body or '(no text was read from this attachment)'}"
+        f"Attachment {n} ({kind}{label}, document {doc}{stopped}):\n{body or '(no text was read from this attachment)'}"
+        + (f"\n[NOT READ in this attachment: {missing}. If the answer hangs on it, say so.]" if missing else "")
+        + ("\n[Some ticked boxes of this form are not shown as ticked here; a box that is shown as ticked is. If the answer hangs on another box, say so.]" if name and company.ticks_held_back(name, texts) else "")
         + (
             f"\nRead from its pictures, equations and notes:\n{readings}"
             if readings
@@ -314,9 +351,10 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
     given_mail, held_mail = _messages(
         conn, query_id, held_out_message_ids(conn, query_id)
     )
-    emails = _cut("\n\n".join(given_mail), for_mail, "the e-mails")
+    emails = "\n\n".join(_newest_whole([text for _id, text in given_mail], for_mail))
+    number = {message: n for n, (message, _text) in enumerate(given_mail, start=1)}
     rows = conn.execute(
-        "SELECT a.document_id, a.media_type, a.filename FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
+        "SELECT a.document_id, a.media_type, a.filename, a.message_id, m.received_at FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
         "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.split_at IS NULL AND a.scan_status <> 'zip_opened' ORDER BY a.created_at, a.id",
         (query_id,),
     ).fetchall()
@@ -326,6 +364,7 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
     given: list[str] = []
     carried: set[str] = set()
     seen: set[str] = set()
+    mails_given: set[str] = set()
     not_read = not_allowed = held = blocked = cut_out = maybe_reply = 0
     for row in rows:
         if row[0] is None:
@@ -353,8 +392,9 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
             cut_out += 1
             continue
         text = _cut(
-            _attachment(conn, doc, len(carried) + 1, row[1], str(row[2] or ""), own), left, "this attachment"
+            _attachment(conn, doc, len(carried) + 1, row[1], str(row[2] or ""), own, f"with e-mail {number.get(str(row[3]), '?')} of {_day(row[4])}"), left, "this attachment"
         )
+        mails_given.add(str(row[3]))
         left -= len(text) + 2
         given.append(text)
         carried.add(doc)
@@ -367,12 +407,20 @@ def material(conn, query_id: str, allowed_document_ids, *, answered: bool = Fals
                 "are not given: the benchmark holds them out (the tested query's own answer or a held-out number)",
             ),
             (blocked, "are not given: they are blocked"),
-            (not_read, "have not been read yet and are not given"),
+            (not_read, "have not been read and are not given"),
             (cut_out, "are not given: the size limit was reached"),
             (maybe_reply, "are not given: COMPANY has answered this query before, and they may hold that answer"),
         )
         if k
     ]
+    from . import technical_query_unread
+
+    if len(mails_given) > 1:
+        notes.insert(0, "(These attachments came with different e-mails: where two of them differ, the one of the later e-mail is the newer.)")
+    if len(given_mail) > 1:
+        notes.insert(0, NEWEST_COUNTS)
+    if not held_mail and (n := len(technical_query_unread.sketches(conn, query_id))):
+        notes.append(f"({n} picture(s) in the text of the e-mails were not read; they may be sketches.)")
     if held_mail:  # counted apart, never as "you may not read them"
         notes.insert(
             0,

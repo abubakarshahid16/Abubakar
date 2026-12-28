@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS letter_mail (
 );
 """
 #: Raised when the reader changes what it reads: every file is then read again.
-READER = 5
+READER = 6
 #: What a file's name must hold to be looked at; the reader then decides.
 _NAMED = " OR ".join(f"n LIKE '%-{word}-%'" for word in ("L", "LTR", "LET"))
 
@@ -122,6 +122,7 @@ def _facts(found: letter_reader.Letter) -> dict[str, Any]:
         "reference": found.reference,
         "subject": found.subject,
         "dated": found.dated.isoformat() if found.dated else None,
+        "dated_said": found.dated_said,
         "date_doubt": found.date_doubt,
         "answers": list(found.answers),
         "mentions": list(found.mentions),
@@ -367,9 +368,32 @@ def _named_only(line: dict) -> str | None:
     return None if line.get("replied_on") else "In your log without a date"
 
 
+#: A status of the log, read for one question: did the answer go out? Words that say a step is still to do before it goes win over all.
+#: "awaiting reply", "approved" or "for review" behind "sent" or "open" speak of what comes after, so they do not.
+_STILL = re.compile(r"\b(?:draft\w*|unsent|cancel\w*|intern\w*|wip|preparation|to send)\b|(?:\b(?:not|never|cannot|yet|to|will)|n[\x27\u2019]t)(?: (?:yet|to|be|been|\w+ly))*[ -](?:re-?)?(?:sent|issued|transmitted|delivered|signed)\b|\bon ?hold\b(?! lifted)|^\W*(?:hold|held)\b")
+_SENT = re.compile(r"\b(?:closed|open|issued|sent|transmitted|delivered)\b")
+_WAITS = re.compile(r"\b(?:review|pending|await\w*|approv\w*|to be|yet)\b")
+_SIGNED_AND_SENT = re.compile(r"\W*(?:under )?signed\W+(?:and\W+)?(?:sent|issued)(?:\W+(?:on\W+\d|to contractor\b|by (?:e-?mail|hand|courier)\b)(?!.*\b(?:for|approval|signature|hold)\b).*)?\W*")
+
+
+def sent_by(status: str | None) -> bool | None:
+    """True gone out, False a step still to do, None it does not say (second audit of 28 Dec 2026: "Draft" closed the contractor's letter). What a
+    reply may quote as sent has its own, stricter rule (`letter_reply_checks.shown_as_sent`)."""
+    said = (status or "").lower()
+    if _STILL.search(said):
+        return False
+    if _SIGNED_AND_SENT.fullmatch(said):  # only the plain words clear "sign": "sent for signature" and "signed, will be sent" still wait
+        return True
+    if "sign" in said:
+        return False
+    if _SENT.search(said):
+        return True
+    return False if _WAITS.search(said) else None
+
+
 def _step(status: str | None) -> str | None:
-    """A reply's own line in the log says it waits for a signature or is signed and not sent: it answers nothing yet."""
-    return WRITTEN if "sign" in (status or "").lower() else None
+    """A reply's own line in the log says it still waits: it answers nothing yet."""
+    return WRITTEN if sent_by(status) is False else None
 
 
 def first_order(rows: list[dict]) -> list[dict]:
@@ -417,25 +441,29 @@ def _whole_subject(subject: str | None) -> str:
 
 def _came_after(rows: list[dict], files: dict, log: dict, linked: dict[str, dict[str, str]], today: date) -> None:
     """`newer`: for a letter whose reply is written and not sent, the contractor's later letters on the matter that this reply does not answer:
-    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026)."""
+    they name the letter or its reply, or have the same subject. Such a reply can be out of date before it goes (live, 27 Dec 2026).
+    `later`: the same for every letter of the contractor, seen from its own date: the app's own text for it may not know them (`letter_reply`)."""
     names = {
         r["letter"]: {key(n) for n in (*(files.get(r["letter"]) or {}).get("answers", ()), *(files.get(r["letter"]) or {}).get("mentions", ()), *(log.get(r["letter"]) or {}).get("answers", ()))}
         for r in rows
     }  # fmt: skip
     for x in rows:
-        x["newer"] = []
-        if x["side"] == OUT or x["state"] != WRITTEN:
+        x["newer"], x["later"] = [], []
+        if x["side"] == OUT:
             continue
         waits = {r for r in linked.get(x["letter"], {}) if _step((log.get(r) or {}).get("status")) == WRITTEN}
         dates = [d for r in waits for f in (files.get(r) or {}, log.get(r) or {}) if (d := f.get("dated")) and not f.get("date_doubt") and (x["dated"] or "") <= d <= today.isoformat()]
         since, subject = min(dates, default=x["dated"]), _whole_subject(x["subject"])  # of two dates the earlier one: rather one letter too many
-        x["newer"] = [
-            {"letter": y["letter"], "reference": y["reference"]}
+        found = [
+            {"letter": y["letter"], "reference": y["reference"], "dated": y["dated"]}
             for y in rows
-            if since and y["side"] == IN and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and since < y["dated"] <= today.isoformat()
+            if y["side"] == x["side"] and y["letter"] != x["letter"] and y["dated"] and not y["date_doubt"] and (x["dated"] or since or "9999") < y["dated"] <= today.isoformat()
             and not (_parts(y["letter"])[0] == _parts(x["letter"])[0] and _parts(y["letter"]) < _parts(x["letter"]))  # a lower number of the series is no later letter
             and not waits & set(linked.get(y["letter"], {})) and (names[y["letter"]] & {x["letter"], *waits} or (subject and subject == _whole_subject(y["subject"])))
         ]  # fmt: skip
+        x["later"] = [{k: y[k] for k in ("letter", "reference")} for y in found]
+        if x["state"] == WRITTEN:
+            x["newer"] = [{k: y[k] for k in ("letter", "reference")} for y in found if since and since < y["dated"]]
 
 
 def _state(facts: dict, line: dict, replies: list[dict]) -> str:
@@ -648,7 +676,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "reference": shown.get(r, r)
                 if r in seen or r not in kept
                 else "A reply you may not open",
-                "link": state,
+                # the log alone links them, and neither line says that the answer went out: a person is asked
+                "link": PROPOSED if state == CONFIRMED and r in letters and (r, x) not in decided and sent_by(log.get(r, {}).get("status")) is None and not line.get("replied_on") else state,
                 "step": _step(log.get(r, {}).get("status"))
                 if r in letters
                 else _named_only(line),
@@ -694,6 +723,8 @@ def overview(scope: access.AccessScope, today: date) -> dict[str, Any]:
                 "unread": x in named and x not in files,
                 "dated": dated,
                 "date_doubt": bool(facts.get("date_doubt")),
+                # dates that stand in the letter and could not be read: shown, so that nobody takes the letter as having none
+                "unread_dates": [f"{head}: {said}" for head, said in (("Date", facts.get("dated_said")), ("Reply date", None if facts.get("reply_by") else facts.get("reply_by_said"))) if said and letter_reader.FIGURES.search(said)],
                 "kind": (choice["kind"] if choice else None) or read_kind,
                 "kind_by_person": bool(choice and choice["kind"]),
                 "signs": facts.get("signs", []),

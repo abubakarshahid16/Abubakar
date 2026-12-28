@@ -49,11 +49,12 @@ def _later(one: str, other: str) -> bool:
     return a is not None and b is not None and a > b
 
 
-def brief(scope: access.AccessScope) -> dict[str, Any]:
+def brief(scope: access.AccessScope, *, read: bool = True) -> dict[str, Any]:
+    """The page's one answer. `read=False` (the warm-up): a form nobody has read yet is left alone, so nothing at all is written."""
     from . import technical_query_about
 
     today = technical_query_inbox.today()
-    queries, query_rows = _queries(scope, today)
+    queries, query_rows = _queries(scope, today, read=read)
     rows = L.all_rows(scope)
     may_open = (
         None if scope.unrestricted else frozenset(scope.readable_with_attachments)
@@ -129,7 +130,7 @@ def _query_line(row: dict, line: dict, about: dict) -> dict:
 
 
 def _queries(
-    scope: access.AccessScope, today
+    scope: access.AccessScope, today, *, read: bool = True
 ) -> tuple[dict | None, list[tuple[dict, dict]]]:
     """The queries' part (None: technical queries are switched off) and every visible query with its inbox line."""
     if not technical_queries.enabled():
@@ -143,7 +144,7 @@ def _queries(
         None if scope.unrestricted else frozenset(scope.readable_with_attachments)
     )
     with connect() as conn:
-        inbox = technical_query_inbox.describe(conn, rows, may_open)
+        inbox = technical_query_inbox.describe(conn, rows, may_open, read=read)
     about = technical_query_about.lines(rows, may_open)
     every = [(row, inbox[row["id"]]) for row in rows]
     pairs = [p for p in every if not p[1]["test"]]  # nobody waits for a record made to try the app

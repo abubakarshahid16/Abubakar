@@ -19,12 +19,14 @@ levels, its list numbers and its table cells, and a citation can only say "page
   * TRACKED CHANGES: deleted text is NEVER part of the body (it is recorded
     beside it as a tracked change, with what was deleted); inserted text is
     the body's current text and the paragraph is marked as carrying a change.
+  * SIGNS of a symbol font, OLD TICK BOXES (ticked or not), CROSSED-OUT words
+    (kept, and said to be crossed out) and RAISED numbers ("10^6"): `docx_signs`.
   * COMMENTS, kept beside the body with the paragraph they are anchored to.
   * The table of contents is kept apart (it repeats the headings).
 
 WHAT IT DOES NOT READ, said out loud in `Structure.notes` (counts, never
 document text): pictures and text boxes, footnote and endnote bodies, embedded
-objects, and number formats it does not know. A limit that leaves content out
+objects, signs of a font it does not know, and number formats it does not know. A limit that leaves content out
 is reported; it never makes the document look complete.
 
 REAL PAGE NUMBERS: `docx_pages` (WORD_PAGE_MARKERS_ENABLED; off, nothing changes).
@@ -42,6 +44,7 @@ import zipfile
 from dataclasses import dataclass, field
 from xml.etree import ElementTree as ET
 
+from . import docx_signs
 from .datasheet_inputs import (
     DOCX_REQUIRED_ENTRY,
     MAX_DOCX_BLOCKS,
@@ -326,10 +329,15 @@ def _collect(el: ET.Element, para: _Para, parts: list[str], dels: list[str], in_
             parts.extend(inner)
             para.inserted_text += "".join(inner)
         elif tag == _W + "r":
+            outer, parts = parts, []
             for node in child:
                 t = node.tag
                 if t == _W + "t" and not in_del:
-                    parts.append(node.text or "")
+                    parts.append(docx_signs.letters(child, node.text or ""))
+                elif t == _W + "sym" and not in_del:
+                    parts.append(docx_signs.sign(node))
+                elif t == _W + "fldChar" and not in_del:
+                    parts.append(docx_signs.tick_box(node))
                 elif t == _W + "delText" and in_del:
                     dels.append(node.text or "")
                 elif t == _W + "tab" and not in_del:
@@ -350,9 +358,18 @@ def _collect(el: ET.Element, para: _Para, parts: list[str], dels: list[str], in_
                 elif t in (_W + "drawing", _W + "pict", _W + "object"):
                     para.figures += 1
                     para.text_boxes += sum(1 for _ in node.iter(_W + "txbxContent"))
+            said, parts = "".join(parts), outer
+            if said and docx_signs.struck(child):
+                parts.append(docx_signs.crossed_out(said))
+            elif said:
+                parts.append(docx_signs.raised(child, said, "".join(parts[-3:])))
         elif tag in (_W + "hyperlink", _W + "smartTag", _W + "fldSimple", _W + "customXml",
                      _W + "sdt", _W + "sdtContent", _W + "bdo", _W + "dir"):
             _collect(child, para, parts, dels, in_del)
+
+
+#: Crossed-out words Word keeps in several runs are one note.
+_ONE_STRIKE = re.compile(r"\] +" + re.escape(docx_signs.STRUCK))
 
 
 def _read_para(p: ET.Element) -> _Para:
@@ -360,7 +377,7 @@ def _read_para(p: ET.Element) -> _Para:
     parts: list[str] = []
     dels: list[str] = []
     _collect(p, para, parts, dels, False)
-    para.text = " ".join("".join(parts).split())
+    para.text = " ".join(_ONE_STRIKE.sub(" ", "".join(parts)).split())
     para.deleted = " ".join("".join(dels).split())
     return para
 
@@ -422,11 +439,11 @@ def _table(
     deleted_rows: list[str] = []
     changed = False
     above: dict[int, str] = {}
-    for index, tr in enumerate(tbl.findall(_W + "tr")):
+    for index, tr in enumerate(docx_signs.rows(tbl)):
         trpr = tr.find(_W + "trPr")
         cells: list[str] = []
         col = 0
-        for tc in tr.findall(_W + "tc"):
+        for tc in docx_signs.cells(tr):
             span, vmerge = 1, None
             props = tc.find(_W + "tcPr")
             if props is not None:
@@ -716,6 +733,9 @@ def read_structure(
         notes.append(f"{figures} picture(s) or drawing(s) not read")
     if text_boxes:
         notes.append(f"{text_boxes} text box(es) not read")
+    unknown = sum(" ".join([b.text, *(c for r in b.rows for c in r)]).count(docx_signs.UNKNOWN) for b in blocks)
+    if unknown:
+        notes.append(f"{unknown} sign(s) of an unknown font not read")
     if has_notes:
         notes.append("footnote and endnote bodies not read")
     if skipped_empty_headings:

@@ -14,6 +14,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from . import first_matter
 from . import technical_query_inbox as inbox
 
 REASON = "counted from the app's own records, not from document text"
@@ -358,7 +359,8 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
         papers |= assistant_today.rests_on(scope, about)
     if not parts:
         return None
-    now = _today(Q._rows(user_id, is_admin, allowed | attachments))
+    matter = None if risks else first_matter.known(scope)
+    now = _today(Q._rows(user_id, is_admin, allowed | attachments), after=matter is not None)
     if risks:  # what can cost money or time; the day's work is another question
         parts.reverse()
         how.insert(0, "The cards the AI marked as a risk stand first in each part. Nobody ranked them by money or by chance.")
@@ -366,13 +368,17 @@ def _summary(question: str, *, allowed: frozenset[str], attachments: frozenset[s
         parts.insert(0, now)
     else:
         parts.append(now)
+    if matter:
+        parts.insert(0, _matter(matter))
+        how.append(_how_first(matter))
+        papers |= first_matter.rests_on(scope, matter)
     fixed = learned.in_use(user_id=user_id, is_admin=is_admin, readable=allowed | attachments, files=attachments)
     if fixed:  # the daily readings are for everybody and take no corrections
         parts.append({"head": f"{_n(fixed, 'correction', 'corrections')} by people {'is' if fixed == 1 else 'are'} in use and not in these readings.", "points": [{"text": "\u201cRead everything again now\u201d uses " + ("it." if fixed == 1 else "them."), "to": None}]})
     how.append(Q._boundary(is_admin))
     if not risks:
         how.append("The counts are the app's own.")
-    return _made(question, parts, {"label": "Read everything again now", "ask": DECIDE_ASK, "note": "The AI reads every contractor question again. This takes 2 to 3 minutes."}, how, papers)
+    return _made(question, parts, {"label": "Read everything again now", "ask": DECIDE_ASK, "note": "The AI reads every contractor question again. This takes 2 to 3 minutes."}, how, papers, True)
 
 
 def _of_these_days(iso: str) -> bool:
@@ -438,8 +444,19 @@ def beside(page: str | None, scope) -> dict | None:
     return {"title": title, "head": part["head"], "points": part["points"]}
 
 
-def _today(queries: list) -> dict:
-    """What waits for a person today, from the TQ and CFC page's own rows."""
+def _matter(matter: dict) -> dict:
+    """The matter that comes first, as on the Dashboard (`first_matter`)."""
+    to = f"/technicalQueries/{matter['query_id']}" if matter["query_id"] else "/dashboard"
+    points = [{"text": p, "to": at} for p, at in ((matter["words"], to), (f"Next step: {matter['do']}" if matter["do"] else None, to), (matter["known"], to)) if p]
+    return {"head": f"Decide first: {matter['title'].rstrip('.')}.", "points": points}
+
+
+def _how_first(matter: dict) -> str:
+    return f"The matter to decide first is the one on the Dashboard, read by the AI on {_when(matter['made_at'])}: {'the first risk that a paper proves' if matter['risk'] else 'no risk is proven by a paper, so the first point that is'}, money before the rest. An engineer or the contract person checks it before anyone acts."
+
+
+def _today(queries: list, after: bool = False) -> dict:
+    """What waits for a person today, from the TQ and CFC page's own rows. `after`: one matter stands before it, so nothing else is called the start."""
     from . import chat_queries as Q
 
     rows = [r for r in queries if not r.test]
@@ -461,9 +478,9 @@ def _today(queries: list) -> dict:
     if ready:
         points.append({"text": f"{_n(len(ready), 'approved reply has', 'approved replies have')} no sending recorded: {Q.CHECK_FIRST}.", "to": "/technicalQueries?show=approved"})
     if late:
-        head = f"Start today with the {_n(len(late), 'late contractor question', 'late contractor questions')}."
+        head = f"{'After that:' if after else 'Start today with'} the {_n(len(late), 'late contractor question', 'late contractor questions')}."
     elif due:
-        head = f"Start today with the {_n(len(due), 'contractor question', 'contractor questions')} due today."
+        head = f"{'After that:' if after else 'Start today with'} the {_n(len(due), 'contractor question', 'contractor questions')} due today."
     elif points:
         head = "Nothing is late by the dates I know."
     elif left := [r for r in rows if r.owed]:
@@ -511,6 +528,9 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     asked = read(question)
     reviews = asks_unsigned_reviews(question)
     letters_too = asked is None and not reviews and asks_letters(question)
+    the_first = asked is None and not web and first_matter.asked(question)
+    if the_first:
+        asked = {"library": [], "today": True, "news": False, "new": False}
     if asked is None and (reviews or letters_too):
         asked = {"library": [], "today": False, "news": False, "new": False}
     if asked is None:
@@ -526,13 +546,23 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
     readable = allowed | attachments
     scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(allowed), unrestricted=is_admin, query_attachment_ids=frozenset(attachments))
     today = inbox.today()
+    matter = first_matter.known(scope) if asked["today"] else None
+    if the_first and matter is None:
+        return None  # nothing is proven to come first: the lists answer as before
     queries = Q._rows(user_id, is_admin, readable) if on and (asked["today"] or asked["new"]) else []
-    parts, how, step, named = [], [], None, []
+    parts, how, step, named, everything = [], [], None, [], False
     if asked["library"]:
         parts.append(_library(asked["library"], scope))
         how.append("Files are counted over the library papers you may open. \"Can be searched\" means the app has read the file's words.")
     if asked["today"]:
-        parts.append(_today(queries))
+        if matter:
+            parts.append(_matter(matter))
+            how.append(_how_first(matter))
+            if not alone:  # it can be asked beside something else: what it covers is said
+                parts[-1]["points"].append({"text": "This is over all contractor questions and letters. For one kind, ask \u201cwhat is the most urgent CFC\u201d.", "to": None})
+            named += sorted(first_matter.rests_on(scope, matter))
+            everything = True
+        parts.append(_today(queries, after=matter is not None))
         how.append(Q._boundary(is_admin))
         undated = sum(1 for r in queries if not r.test and Q._has(Q.UNDATED, r))
         if undated:
@@ -550,22 +580,23 @@ def answer(question: str, *, allowed: frozenset[str], attachments: frozenset[str
         step = step or {"label": NEW_ASK, "ask": NEW_ASK, "note": None}
     if reviews:
         parts.append(_reviews(scope))
-        named = parts[-1].pop("named", [])
+        named += parts[-1].pop("named", [])
         how.append("One review is counted for each paper, its newest, as on the Dashboard. Papers you may not open are not counted.")
     if letters_too:
         money = _about_money(question)
         parts.append((_money_letters if money else _letters)(scope, today))
-        named = parts[-1].pop("named", [])
+        named += parts[-1].pop("named", [])
         if money:
             how.append("What a letter is about is read from its subject, or chosen by a person. A letter with another subject can still cost money.")
             step = {"label": "Read what they say and what they can cost", "ask": MONEY_ASK, "note": "The AI reads the letters. This takes 1 to 3 minutes."}
         how.append("Counted as on the Letters page, over the letters you may open. A reply that went out another way may not be known here.")
     if not asked["news"]:
-        how.append("Counted by the app itself. No AI wrote this.")
-    return _made(question, parts, step, how, named)
+        how.append("The counts are the app's own." if matter else "Counted by the app itself. No AI wrote this.")
+    return _made(question, parts, step, how, named, everything)
 
 
-def _made(question: str, parts: list[dict], step: dict | None, how: list[str], named) -> dict:
+def _made(question: str, parts: list[dict], step: dict | None, how: list[str], named, everything: bool = False) -> dict:
+    """`everything`: it repeats a reading over every question, so it reopens only for who may still see such a reading (`chat_analyst.still_open`)."""
     lines = []
     for p in parts:
         lines += [f"**{p['head']}**", *(f"- {x['text']}" for x in p["points"]), ""]
@@ -573,5 +604,5 @@ def _made(question: str, parts: list[dict], step: dict | None, how: list[str], n
         "question": question, "retrieval_mode": "metadata", "reranked": False, "timings": {}, "candidates_considered": 0, "answer_type": "metadata",
         "answer": "\n".join(lines).strip(), "reason": REASON, "input_kind": "records_question", "examples": [], "passages": [], "seconds": 0.0,
         "context_document_ids": sorted(named),  # papers named here: a grant taken away withholds the answer too
-        "quick": {"parts": parts, "next": step, "how": how},
+        "quick": {"parts": parts, "next": step, "how": how, "everything": everything},
     }  # fmt: skip

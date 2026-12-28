@@ -4,13 +4,21 @@
 /** The marks that say how the query was made (who wrote the question and the reply): folded under "How this was made". */
 const MADE = [/^The question was proposed by the system/, /^The question is an engineer's wording/, /^Written by the (?:AI on this computer|local model)/, /^Checked by an engineer: /,
   // `technical_query_run_notes.MADE`: true of most replies, so never among the points
-  /^Read from a picture: /, /^Named, but no authority: /, /^Clause number not seen on its page: /];
+  /^Read from a picture: /, /^Read from a table: /, /^Named, but no authority: /, /^Clause number not seen on its page: /, /^Papers not read for this reply: /];
 /** The server's revision line ("The revision of A, B is not confirmed yet (Documents, Details, Save metadata)."): shown as one plain
  *  sentence per document beside the sources instead, when the page can name those documents itself. */
 export const REVISION_MARK = /^The revision of .+ is not confirmed yet/;
 
 /** Points of the app's own run (`technical_query_run_notes`): shown since 28 Dec 2026, so an older approval was given without them. */
-export const RUN_POINT = /^(?:Number found on no page|Page not read whole|About this run): /;
+export const RUN_POINT = /^(?:Not read, so this reply |A file of the e-mail was added after |A new e-mail from the contractor came |A paper of this query was read only |A later e-mail \(|The e-mails are longer than the AI is given|(?:Number found on no page|Page not read whole|About this run): )/;
+
+/** What an approved reply does not know: it stands above the reply until it is sent, never only in a fold (28 Dec 2026: an unread file was
+ *  named by the server, and an approved reply showed it only in a closed fold). A reply on record outside the app is not this one: it stays. */
+const NOT_KNOWN = /^(?:Not read, so this reply does not know |A file of the e-mail was added after this reply |A new e-mail from the contractor came |A paper of this query was read only |A later e-mail \()/;
+
+export function beforeSending(status: string | undefined, marks: readonly string[]): string[] {
+  return status === "approved" || status === "send_pending" ? marks.filter((m) => NOT_KNOWN.test(m)) : [];
+}
 
 export function splitMarks(marks: string[], revisionShownBySource: boolean): { made: string[]; shown: string[] } {
   const made: string[] = [];

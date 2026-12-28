@@ -5,7 +5,7 @@ reply, the app had stored "this number stands on no page", and no screen showed 
   * EXACT points, to check before approval: a number found on no page, a page the AI may not have read whole. Counted on 80
     stored replies of 27 Dec 2026: 5 have such a number. A number that left the letter since is not said. A quotation that was not found
     is no line here: its sentence carries its own label and is listed as held (`technical_query_checked`).
-  * How the reply was made (a page read as a picture, papers that are no authority, a clause number not seen on its page): true of most
+  * How the reply was made (a page read as a picture, how many papers could not be read, papers that are no authority, a clause number not seen on its page): true of most
     replies, so it stands in the fold "How this was made" and never among the points.
 Nothing here holds an approval or changes a word of the reply.
 """
@@ -22,9 +22,11 @@ CUT = "Page not read whole: "
 RUN = "About this run: "
 #: The openings of the lines on how the reply was made (`technicalQueryReadable.ts` MADE folds them; the check mail leaves them out).
 PICTURE = "Read from a picture: "
+TABLE = "Read from a table: "
 CONTEXT = "Named, but no authority: "
 CLAUSE = "Clause number not seen on its page: "
-MADE = (PICTURE, CONTEXT, CLAUSE)
+UNREAD = "Papers not read for this reply: "
+MADE = (PICTURE, TABLE, CONTEXT, CLAUSE, UNREAD)
 #: The most characters of a sentence that a point repeats.
 _LONGEST = 300
 #: Between two papers of a stored line: each ends with its page (`technical_query_direct._name`), and a title may hold a semicolon.
@@ -104,7 +106,7 @@ def points(draft: dict[str, Any] | None) -> list[str]:
 
 def made(draft: dict[str, Any] | None) -> list[str]:
     """How the reply was made, in plain words, for the fold "How this was made"."""
-    from .technical_query_direct import CLAUSE_NOTE, CONTEXT_NOTE, PICTURE_NOTE
+    from .technical_query_direct import CLAUSE_NOTE, CONTEXT_NOTE, NOT_ALL_READ, PICTURE_NOTE, TABLE_NOTE
 
     stored = _stored(draft)
     answer = str((draft or {}).get("answer") or "")
@@ -116,16 +118,29 @@ def made(draft: dict[str, Any] | None) -> list[str]:
         more = len(found) - len(named)
         return "; ".join([*named, *([f"{more} paper{'s' if more > 1 else ''} that the reply does not name"] if more else [])])
 
-    return [f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note)]
+    # a count, never a name (audit of 28 Dec 2026: it was stored and stood nowhere on the page)
+    unread = [f"{UNREAD}{n}. If the subject could stand in one of them, look there." for n in _told(stored, NOT_ALL_READ) if n.isdigit()]
+    return [*unread, *(f"{head}{said(names)}." for head, note in ((PICTURE, PICTURE_NOTE), (TABLE, TABLE_NOTE), (CONTEXT, CONTEXT_NOTE), (CLAUSE, CLAUSE_NOTE)) for names in _told(stored, note))]
+
+
+def _letters(sentence: str) -> str:
+    return " ".join(re.findall(r"\w+", re.sub(r"\[S\d{1,3}[^\[\]\n]{0,900}\]", " ", sentence).casefold()))
 
 
 def beside_numbers(letter: dict[str, Any] | None, draft: dict[str, Any] | None) -> None:
-    """Each sentence of the letter's layout that holds such a number gets it by name (`numbers`), so the page says it right there."""
-    numbers = _numbers(_stored(draft))
-    if not letter or not numbers:
+    """Each sentence of the letter's layout that holds such a number gets it by name (`numbers`), and one that rests on
+    a picture `picture`, so the page says it right there."""
+    from .technical_query_direct import PICTURE_SENTENCE
+
+    stored = _stored(draft)
+    numbers = _numbers(stored)
+    seen = {_letters(x) for x in _told(stored, PICTURE_SENTENCE)} - {""}
+    if not letter or not (numbers or seen):
         return
     lines = letter.get("lines") or []
     for pieces in lines[: _basis_at(["".join(p["t"] for p in pieces) for pieces in lines])]:
         for piece in pieces:
             if held := [n for n in numbers if _place(n).search(piece["t"])]:
                 piece["numbers"] = held
+            if _letters(piece["t"]) in seen:
+                piece["picture"] = True

@@ -136,7 +136,7 @@ def test_r2_the_word_search_finds_what_it_found(library, monkeypatch, words, lim
         for r in library.execute("SELECT document_id, text FROM pages ORDER BY document_id")
         if " ".join(words.lower().split()) in " ".join(r["text"].lower().split())
     ]
-    assert said[0].startswith(f"{len(want)} page(s)") and [line.split(" | ")[0] for line in said[1:]] == want[:limit]
+    assert said[0].startswith(f"{len(want)} page(s)") and [line.split(" | ")[0] for line in said[1:]] == (want[:limit] or [library_reader.OTHER_WORDS])
 
 
 def test_r2_the_word_search_reads_a_scanned_page_but_never_a_failed_scan(library):

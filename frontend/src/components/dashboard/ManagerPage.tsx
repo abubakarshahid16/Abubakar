@@ -11,12 +11,12 @@ import type { Work, WorkKind } from "../../api/dashboardWork";
 import { formatSaudi, saudiDay } from "../../format/when";
 import { Fold, LinkButton, Small } from "../kit/Kit";
 import { Decisions, Doors, News, type Decision, type Door } from "../kit/KitManager";
-import { DaysLeft, Tally, TopLead, TopTile, TopTiles, Whole, type TallyRow } from "../kit/KitTop";
+import { DaysLeft, Tally, TopLead, TopTile, TopTiles, TopWait, Whole, type TallyRow } from "../kit/KitTop";
 import { WorkBoard, type WorkStage } from "../kit/KitWork";
 import { PaperSign } from "../kit/PaperSign";
 import { familyOf } from "../register/typeFamily";
 import { newsLines, sinceVisit } from "./lastVisit";
-import { plural, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
+import { plural, READING_FIGURES, shortTag, subjectOf, tagOf, type Target } from "./needsYou";
 import { loads } from "./insightWords";
 import { longDay, openItem, openKind } from "./workTargets";
 import { inWork, openAll, openLetters, otherWork, standing, standingTitle, wholeOf } from "./standingWords";
@@ -30,22 +30,25 @@ const n = (v: number) => v.toLocaleString("en-US");
 const NOBODY = "nobody named yet";
 
 /** What the band says beside the counts: the first matter to decide, how many points cost or save, and the contract's next day. */
-export interface Stand { first?: Decision; /** Whose words the first matter is, and who checks it. */ by?: string; tally?: TallyRow[]; next?: { left: number; of?: number; name: string; when: string; words?: string; onGo: () => void } }
+export interface Stand { first?: Decision; /** Whose words the first matter is, and who checks it. */ by?: string; tally?: TallyRow[]; next?: { left: number; of?: number; name: string; when: string; words?: string; onGo: () => void }; /** What is still being read: its room is kept. */ reading?: { first: boolean; days: boolean } }
 /** THE FIRST VIEW: what to decide first, or without a reading how the questions stand; then the drawn figures, each opening its own list. */
-export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, onOpen, children }: { work: Work; today: string; eyebrow: string; note?: string; actions?: ReactNode; stand?: Stand; onOpen: Open; children?: ReactNode }) {
-  const all = openAll(work), title = standingTitle(work), lead = otherWork(work, title === null && !stand.first), { first, by, tally, next } = stand, busy = inWork(work), letters = openLetters(work); // without open questions and without a matter of the AI's the headline is about the other work itself
-  const whole = wholeOf(work, today);
+export function ManagerBand({ work, today, eyebrow, note, actions, stand = {}, onOpen, children }: { /** Not here yet: undefined. */ work: Work | undefined; today: string; eyebrow: string; note?: string; actions?: ReactNode; stand?: Stand; onOpen: Open; children?: ReactNode }) {
+  const { first, by, tally, next, reading } = stand, title = work && !reading?.first ? standingTitle(work) ?? workHeadline(work) : READING_FIGURES;
+  const all = work ? openAll(work) : 0, busy = work ? inWork(work) : 0, letters = work ? openLetters(work) : 0;
+  const lead = work && !reading?.first ? otherWork(work, standingTitle(work) === null && !first) : null; // without open questions and without a matter of the AI's the headline is about the other work itself
+  const late = !work || reading?.first === true, days = !next && reading?.days === true;
+  const whole = work ? wholeOf(work, today) : [];
   return (
     <section className="kit-band" aria-labelledby="dashboard-title">
-      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} who={first.who} go={first.go} onGo={first.onGo} actions={actions} by={by} note={note} />
-        : <TopLead id="dashboard-title" eyebrow={eyebrow} title={title ?? workHeadline(work)} actions={actions} note={note} />}
-      {all > 0 || tally || next ? <TopTiles>
-        {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : null}
-        {all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open${whole[0]!.value > 0 ? `, ${n(whole[0]!.value)} ${whole[0]!.value === 1 ? "question" : "questions"} answered or closed` : ""}`}>
+      {first ? <TopLead id="dashboard-title" eyebrow={eyebrow} tag="Decide first" title={first.title} words={[first.stake, first.sum && `Sum: ${first.sum}.`].filter(Boolean).join(" ")} known={first.known} advice={first.advice} who={first.who} go={first.go} onGo={first.onGo} actions={actions} by={by} note={note} />
+        : <TopLead id="dashboard-title" eyebrow={eyebrow} title={title} waiting={late} actions={actions} note={note} />}
+      {all > 0 || tally || next || late || days ? <TopTiles>
+        {tally ? <TopTile title="What KJO can lose or save"><Tally rows={tally} /></TopTile> : late ? <TopTile title="What KJO can lose or save"><TopWait /></TopTile> : null}
+        {!work ? <TopTile tone="wide" title="Contractor questions and letters"><TopWait /></TopTile> : all > 0 ? <TopTile tone="wide" title={`${n(all)} contractor ${all === 1 ? "question or letter is" : "questions and letters are"} still open${whole[0]!.value > 0 ? `, ${n(whole[0]!.value)} ${whole[0]!.value === 1 ? "question" : "questions"} answered or closed` : ""}`}>
           <Whole label="Contractor questions and letters" parts={whole} rows={standing(work, today).map((f) => ({ key: f.key, tone: f.key, value: f.value, name: f.name, change: f.change, parts: f.parts.map((p) => ({ key: p.kind.id, words: p.words, onOpen: () => onOpen(openKind(p.kind, `${p.kind.search ?? "?"}${p.kind.search ? "&" : ""}show=${p.show}`)) })) }))} />
           <p>{busy > 0 ? `Still in work: ${n(busy)} ${plural(busy, "question", "questions")}. ` : ""}{letters > 0 ? `Open letters: ${n(letters)}. ` : ""}{busy + letters > 0 ? "The bar counts each open one once, by its date. " : ""}TQ: a technical question. CFC: a conflict the contractor found in the papers.</p>
         </TopTile> : null}
-        {next ? <TopTile title={"The contractor\u2019s next deadline"}><DaysLeft {...next} go="Open the contract page" /></TopTile> : null}
+        {next ? <TopTile title={"The contractor\u2019s next deadline"}><DaysLeft {...next} go="Open the contract page" /></TopTile> : days ? <TopTile title={"The contractor\u2019s next deadline"}><TopWait /></TopTile> : null}
       </TopTiles> : null}
       {lead ? <p className="kit-band__lead">{lead}</p> : null}
       {children}
@@ -92,7 +95,7 @@ export function DecisionPart({ work, today, people, actions, lead, onName, onOpe
 }
 
 /** One door to every list, and folded under it the board with every step of every kind. */
-export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; work: Work; onOpen: Open; children?: ReactNode }) {
+export function DoorsPart({ brief, work, onOpen, figures, children }: { brief: Brief; work: Work; onOpen: Open; /** The drawn figures of the same work, right under its counts. */ figures?: ReactNode; children?: ReactNode }) {
   const kinds = inOrder(work.kinds), rules = brief.documents.kinds.find((k) => k.id === "standard");
   const doors: Door[] = [
     ...trackOrder(work.kinds).map((k) => ({ key: k.id, name: k.label, value: k.total, sign: sign(k), words: doorWords(k), late: k.late > 0 || lettersPast(k) > 0, onOpen: k.total > 0 ? () => onOpen(openKind(k)) : undefined })),
@@ -101,6 +104,7 @@ export function DoorsPart({ brief, work, onOpen, children }: { brief: Brief; wor
   ];
   return (
     <Doors id="work-title" title={["TQ", "CFC", "letter"].every((id) => kinds.some((k) => k.id === id)) ? "Track TQs, CFCs, letters and every other paper" : "All contractor work and papers"} doors={doors}>
+      {figures}
       <Fold title="Show every step of every kind of work" testId="work-steps-fold">
         <div className="kit-board-card">
           <WorkBoard id="board-title" title="Every step of every kind of work" stages={STAGES} foot={[outsideNote(work), waitNote(work), brief.queries?.tests ? `${brief.queries.tests} test ${plural(brief.queries.tests, "record is", "records are")} left out.` : ""].filter(Boolean).join(" ") || undefined}

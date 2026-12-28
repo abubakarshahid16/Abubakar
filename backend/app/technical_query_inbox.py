@@ -129,7 +129,32 @@ def delivery_status(query_row: dict[str, Any], latest_draft: dict[str, Any] | No
     return AWAITING if status == "awaiting_review" and not old_reply(latest_draft) else DRAFT
 
 
-def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> str:
+#: The question was changed after the reply: no reply to finish or approve, a new one has to be written (audit of 28 Dec 2026).
+QUESTION_CHANGED = "The question changed after the reply: write the reply again"
+#: The same beside a reply a person wrote or corrected: the AI never writes over it (`technical_query_auto.keeps_its_reply`).
+OWN_REPLY_CHANGED = "The question changed after the reply: edit the response"
+NEW_REPLY_COMES = "Wait for the new reply"
+
+
+def _changed(row: dict[str, Any], newest: dict[str, Any]) -> bool:
+    """The newest reply answers an earlier wording. `row` is a line of the list, or the page's item, which was compared before the
+    wording or the replies were hidden from this person."""
+    from .technical_queries import earlier_wording
+    from .technical_query_auto import working
+
+    return bool(row["question_changed"] if "question_changed" in row else earlier_wording(newest, working(row)[0]))
+
+
+def _after_a_change(row: dict[str, Any], newest: dict[str, Any], under_way: bool) -> str:
+    """The next step beside a reply to an earlier wording."""
+    from .technical_query_app_draft import WAITING_NOTE
+
+    if under_way or row.get("draft_note") == WAITING_NOTE:
+        return NEW_REPLY_COMES
+    return OWN_REPLY_CHANGED if row.get("status") == "awaiting_review" and not newest.get("model") else QUESTION_CHANGED
+
+
+def next_action(query_row: dict[str, Any], status: str, deadline_state: str, question_changed: str | None = None) -> str:
     """The one thing to do next, in plain words."""
     stored = query_row.get("status")
     if status in DONE:
@@ -138,6 +163,8 @@ def next_action(query_row: dict[str, Any], status: str, deadline_state: str) -> 
         return "Open it and see why it stopped" if stored == "failed" else "Check why the email was not sent"
     if status == APPROVED:
         return "Wait: the email is being sent" if stored == "send_pending" else "Prepare the email and send it"
+    if question_changed and stored in ("awaiting_review", "changes_requested", "drafting"):
+        return question_changed
     if status == AWAITING:
         return "Read the reply and check it"
     if stored == "awaiting_review":
@@ -562,10 +589,11 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         else:
             files[a["query_id"]].append({"filename": a["filename"], "at": when(a["received_at"]), "numbers": [], "dates": [], "has_text": False})
     from .technical_query_approval import WORKING_NOTE
+    from .technical_query_jobs import under_way
 
     drafts = {
         d["query_id"]: dict(d)
-        for d in conn.execute(f"SELECT query_id, id, version, model, prompt_version, earlier_rulings_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
+        for d in conn.execute(f"SELECT query_id, id, version, question, model, prompt_version, earlier_rulings_json, citations_json, CASE WHEN instr(answer, ?) THEN answer END AS answer FROM query_drafts WHERE query_id IN {among} ORDER BY version", (WORKING_NOTE, ids))  # the newest stays
     }
     for s in conn.execute(f"SELECT query_id, draft_id, state, is_test, created_at FROM query_sends WHERE query_id IN {among}", (ids,)):
         sends[s["query_id"]].append(dict(s))
@@ -573,10 +601,17 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
     if read:
         _read_later(sorted(unread))
     now = today()
+    replaced = defaultdict(list)  # as the opened page works it out: a passage, or its paper, marked as replaced
+    approved = json.dumps([r["id"] for r in rows if r["status"] == "approved"])
+    for e in () if approved == "[]" else conn.execute(
+        "SELECT e.id, e.query_id FROM query_evidence e LEFT JOIN document_classification c ON c.document_id=e.document_id "
+        "WHERE e.query_id IN (SELECT value FROM json_each(?)) AND (e.supersession_state='superseded' OR c.superseded_by IS NOT NULL)", (approved,)):  # fmt: skip
+        replaced[e["query_id"]].append({"id": e["id"], "supersession_state": "superseded"})
     looked = defaultdict(list)
     for e in conn.execute(f"SELECT query_id, event, detail FROM query_events WHERE event IN (?,?,?) AND query_id IN {among} ORDER BY id", (technical_query_records.LOOKED_EVENT, technical_query_hold.HELD_EVENT, technical_query_hold.SETTLED_EVENT, ids)):
         looked[e["query_id"]].append(dict(e))
-    out = {}
+    out, changed = {}, [r["id"] for r in rows if _changed(r, drafts.get(r["id"]) or {})]
+    busy = under_way(conn, changed) if changed else set()
     for row in rows:
         key = row["id"]
         came = [m for m in mails[key] if m["provider"] != "library"] or mails[key]  # a paper of the library is not a mail, unless it is all there is
@@ -589,7 +624,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
         if known and known["state"] == technical_query_records.REPLIED:
             status = ON_RECORD
         # approved, but COMPANY's own text stands in the form and nobody has said yet which of the two goes out: not ready to send
-        beside = {**row, "drafts": [drafts.get(key) or {}], "events": looked[key]}
+        beside = {**row, "drafts": [drafts.get(key) or {}], "events": looked[key], "evidence": replaced[key]}
         recorded = status == APPROVED and technical_query_records.email_hold(beside) is not None
         compare = recorded and (technical_query_records.for_email(row) or {}).get("state") == technical_query_records.COMPANY_TEXT
         held = status == APPROVED and not compare and (recorded or technical_query_hold.why(beside) is not None)  # the same holds as the opened page's e-mail
@@ -607,7 +642,7 @@ def describe(conn, rows: list[dict[str, Any]], readable: frozenset[str] | None =
             "deadline_state": deadline["state"],
             "deadline_note": deadline["note"],
             "days_left": left,
-            "next_action": COMPARE_FIRST if compare else ON_HOLD if held else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"]),
+            "next_action": COMPARE_FIRST if compare else ON_HOLD if held else _RECORD_ACTION[known["state"]] if known and status != AWAITING else next_action(row, status, deadline["state"], _after_a_change(row, drafts.get(key) or {}, key in busy) if key in changed else None),
             "on_record": known,
             "compare_first": compare,
             "on_hold": held,

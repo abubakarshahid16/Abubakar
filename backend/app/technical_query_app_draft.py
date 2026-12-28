@@ -103,9 +103,28 @@ def after_preparation(query_id: str, caller: dict) -> bool:
     if caller.get("user_id") and _new(query_id):
         enqueue(query_id, caller)
         return True
+    if caller.get("follow_up") and caller.get("user_id"):
+        from . import technical_query_follow_up
+
+        if technical_query_follow_up.to_write(query_id) and technical_query_company_words.certain(query_id):  # a new e-mail: the app's own reply is written again
+            enqueue(query_id, caller)
+            return True
     # stored on a drafted query too: the start-up backlog then counts it as tried and never searches it again at every start
     _note(query_id, NOT_AUTOMATIC)
     return True
+
+
+def need_not_wait(query_id: str) -> bool:
+    """A new query's reply that opens the papers itself starts as soon as the question is known. One to another project's contractor is written from the
+    sources found, so where the number does not say who asks, it waits for the search."""
+    from . import technical_query_direct, technical_query_direction
+
+    if not (technical_query_direct.enabled() and _new(query_id)):
+        return False
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+    direction = technical_query_direction.by_code(dict(row)) if row else None
+    return direction is not None and not technical_query_direction.is_interface(direction)
 
 
 def caller_of(scope) -> dict:
@@ -127,7 +146,8 @@ def enqueue(query_id: str, caller: dict) -> None:
     )
 
     with _lock:
-        _pending[str(query_id)] = dict(caller)
+        if not (caller.get("follow_up") and str(query_id) in _pending):  # a person's waiting press reads the new e-mail too, with their own rights
+            _pending[str(query_id)] = dict(caller)
         _threads[:] = [t for t in _threads if t.is_alive()]
         if len(_threads) < min(AT_ONCE, len(_pending) + len(_writing)):
             _threads.append(threading.Thread(target=_loop, name=f"tq-app-draft-{len(_threads) + 1}", daemon=True))
@@ -145,6 +165,8 @@ def written(query_id: str) -> bool:
     """A reply was just saved for this query (by a press or by this line): it leaves the line and this module's notes are cleared.
     True when a note was cleared."""
     with _lock:
+        if (_pending.get(str(query_id)) or {}).get("follow_up"):  # that reply was begun without the new e-mail: its turn decides (`write`)
+            return False
         _pending.pop(str(query_id), None)
     with connect() as conn:
         changed = conn.execute(
@@ -188,6 +210,34 @@ def _drafts(query_id: str) -> int:
 _SEARCHES = threading.BoundedSemaphore(2)
 
 
+def _for_older_words(query_id: str) -> bool:
+    """The latest reply is the app's own, waits for a decision, and answers another wording than the one the query has now: a person corrected or confirmed the
+    question while it was being written (a reply begins before the search ends, so there is more time for that)."""
+    from .technical_query_auto import working
+    from .technical_query_word_import import is_import
+
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM technical_queries WHERE id=?", (query_id,)).fetchone()
+        last = conn.execute("SELECT * FROM query_drafts WHERE query_id=? ORDER BY version DESC LIMIT 1", (query_id,)).fetchone()
+    if row is None or last is None or not last["model"] or is_import(dict(last)) or row["status"] not in ("drafting", "awaiting_review"):
+        return False
+    now, wrote_for = working(dict(row))[0], (last["question"] or "").strip()
+    return bool(now and wrote_for and now != wrote_for)
+
+
+def again_for_new_words(query_id: str, caller: dict) -> bool:
+    """The reply is written once more when it answers an older wording; True when it is on the line."""
+    from . import technical_query_redraft
+
+    if not _for_older_words(query_id):  # pressed again on the same words: the finished reply waits for its engineer
+        technical_query_redraft.left_drafting(query_id)
+        return False
+    if not caller.get("user_id"):
+        return False
+    enqueue(query_id, {**{k: v for k, v in caller.items() if k != "follow_up"}, "reworded": True})
+    return True
+
+
 def _search_again(query_id: str, caller: dict) -> None:
     """The query's sources found again just before its reply is written, when they were found by an older search or in another library than today's
     (audit of 23 Dec 2026). The question stays as it is; when it fails, the reply is written from the sources found before."""
@@ -204,6 +254,9 @@ def _search_again(query_id: str, caller: dict) -> None:
 
     before = None
     try:
+        with connect() as conn:
+            if (technical_query_jobs.latest(conn, query_id) or {}).get("state") == "running":
+                return  # its own search is on the way (`need_not_wait`)
         if technical_query_agent.enabled():
             technical_query_wording.renew(query_id)  # the wording first: the search is for it
         with connect() as conn:
@@ -237,6 +290,17 @@ def write(query_id: str, caller: dict) -> str:
     from . import claude_host, technical_query_jobs
     from .api import technical_queries as api
 
+    if caller.get("reworded") and not _for_older_words(query_id):
+        _note(query_id, None)
+        return "skipped"
+    if caller.get("follow_up"):
+        from . import technical_query_follow_up
+
+        if technical_query_jobs.is_drafting(query_id):  # the reply being written may not know the new e-mail: seen when it is saved
+            return "wait"
+        if not technical_query_follow_up.to_write(query_id):
+            _note(query_id, None)
+            return "skipped"
     if technical_query_jobs.is_drafting(query_id):  # a person's own press is writing it now: theirs stands
         _note(query_id, None)
         return "skipped"
@@ -270,6 +334,7 @@ def write(query_id: str, caller: dict) -> str:
         _ON_LINE.reset(token)
     if _drafts(query_id) > before:
         _note(query_id, None)
+        again_for_new_words(query_id, caller)
         return "claude"
     _note(query_id, f"{NOT_WRITTEN}: no reply came back")
     return "not_written"

@@ -72,6 +72,7 @@ function Letter({ letter, active, onPick, checking }: { letter: ReplyLetter; act
                   {j ? " " : bullet !== null ? "• " : ""}
                   {checking && piece.flag ? <mark className={on}>{words}</mark> : <span className={on}>{words}</span>}
                   {checking && piece.numbers?.length ? <span data-testid="letter-number" className="text-xs font-semibold text-warn-500">{` (${piece.numbers.join(", ")}: found on no page, check)`}</span> : null}
+                  {checking && piece.picture ? <span data-testid="letter-picture" className="text-xs font-semibold text-warn-500">{" (read from a picture, compare it)"}</span> : null}
                   {checking && piece.n !== null && (
                     <button type="button" onClick={() => onPick(piece.n as number)} aria-label={`Evidence for sentence ${piece.n}`}
                       data-testid="evidence-number"
@@ -119,6 +120,16 @@ const wasBefore = (note: LetterPiece[]) => opening(note).startsWith(BEFORE.trim(
 /** A point COMPANY's engineer settles before anything else: in plain sight above the letter, never only in the closed notes (24 Dec 2026). */
 export const decideFirst = (note: LetterPiece[]) => /\bdecide\s+(this\s+)?first\b/i.test(note.map((p) => p.t).join(" ").replace(/[*_]/g, ""));
 
+/** The app's own line that a letter was written twice (`technical_query_second_reader.REWRITTEN`). Two of three replies have it, so among the points
+    to settle it hid the real ones (audit, 28 Dec 2026): it stands apart from them, once. It holds the approval as before, and alone it stays a point. */
+const TWICE = /letter was written a second time and nobody has read it again/i;
+export const WRITTEN_TWICE = "The AI wrote this letter a second time and nobody has read it since. Compare every decision, hazard and the cost and time with the query before you approve.";
+export function decideNotes(notes: LetterPiece[][]): { decide: LetterPiece[][]; twice: boolean } {
+  const all = notes.filter(decideFirst);
+  const real = all.filter((n) => !TWICE.test(n.map((p) => p.t).join(" ")));
+  return real.length ? { decide: real, twice: real.length < all.length } : { decide: all, twice: false };
+}
+
 function Notes({ notes }: { notes: LetterPiece[][] }) {
   return (
     <ul className="mt-2 max-w-prose list-disc space-y-1 pl-5">{notes.map((pieces, i) => (
@@ -131,6 +142,7 @@ function Notes({ notes }: { notes: LetterPiece[][] }) {
 export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
   const [active, setActive] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
+  const first = decideNotes(letter.notes ?? []);
   const pick = (n: number) => {
     setActive(n);
     document.getElementById(`letter-evidence-${n}`)?.scrollIntoView?.({ block: "nearest" });
@@ -146,7 +158,7 @@ export function LetterWithEvidence({ letter }: { letter: ReplyLetter }) {
       {/* THE ANSWER ALONE FIRST (owner, 22 Dec 2026: "I can't understand anything because it is too long and the text is not written
           cleanly"): the letter with no marks in it; how many sentences need a check always in plain sight (rule 4: never hidden from the
           person who approves), and the marks with their evidence one click away */}
-      {letter.notes?.some(decideFirst) && <div id={PLACES.decide} data-testid="decide-first" className="mt-3 scroll-mt-4"><Notice tone="warn" title="Decide this before you approve"><Notes notes={letter.notes.filter(decideFirst)} /></Notice></div>}
+      {first.decide.length > 0 && <div id={PLACES.decide} data-testid="decide-first" className="mt-3 scroll-mt-4"><Notice tone="warn" title="Decide this before you approve"><Notes notes={first.decide} /></Notice>{first.twice && <p data-testid="written-twice" className="mt-2 text-sm text-slateish-300">{WRITTEN_TWICE}</p>}</div>}
       <div className={`mt-4 grid gap-6${checking ? " lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
         <div className="min-w-0">
           <Letter letter={letter} active={active} onPick={pick} checking={checking} />

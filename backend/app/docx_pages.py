@@ -24,6 +24,7 @@ import zipfile
 from dataclasses import dataclass, field
 from xml.etree import ElementTree as ET
 
+from . import docx_signs
 from .config import settings
 from .datasheet_inputs import InputError, _blocks, _parse_bounded
 
@@ -271,7 +272,7 @@ def _plan_row(
     runs_over = False
     holds = False
     pictures: list[ET.Element] = []
-    for tc in tr.findall(_W + "tc"):
+    for tc in docx_signs.cells(tr):
         cell = _PageCount()
         seen_text = False
         for p in _cell_paragraphs(tc):
@@ -316,7 +317,7 @@ def word_pages_plan(body: ET.Element, word_pages: int | None) -> _PagePlan:
     for node in _blocks(body):
         if node.tag == _W + "tbl":
             count.row_ran_over = False
-            pages = [_plan_row(tr, count, node, plan) for tr in node.findall(_W + "tr")]
+            pages = [_plan_row(tr, count, node, plan) for tr in docx_signs.rows(node)]
             plan.rows[id(node)] = pages
             plan.starts[id(node)] = pages[0] if pages else count.page
         else:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
-from . import chat_queries, letters
+from . import chat_queries, first_matter, letters
 from . import technical_query_inbox as inbox
 from .chat_queries import CHECK_FIRST
 
@@ -158,11 +158,14 @@ def opening(rows: list, scope, page: str | None, since: str | None, figures: lis
     held, wanting = _waiting(scope, today)
     # on their own page the letters are its own words, said above
     order = steps(rows, *(([], []) if page == "letters" else (wanting, _past(held))))
+    if matter := first_matter.known(scope):  # one order for the Dashboard and the assistant: the counts come after it
+        why = " ".join(p for p in (matter["words"], f"Next step: {matter['do']}" if matter["do"] else "", matter["known"]) if p)
+        order.insert(0, {"text": matter["title"].rstrip("."), "ask": first_matter.ASK, "late": matter["risk"], "why": why or None})
     first, also = (order[0], order[1:3]) if order else (None, [])
     at = moment(since)
     used = {s["ask"] for s in (*([first] if first else []), *also)} | {f["ask"] for f in figures}
     return {
-        "first": f"{first['text']}." if first else None, "first_why": first and first["why"], "first_ask": first and first["ask"], "first_late": bool(first and first["late"]),
+        "first": f"{first['text']}." if first else None, "first_why": first and first["why"], "first_ask": first and first["ask"], "first_late": bool(first and first["late"]), "first_one": matter is not None,
         "also": [{k: s[k] for k in ("text", "ask", "late")} for s in also],
         "changes": changes(rows, held, scope, at, today) if at else None, "asks": questions(page, rows, wanting, used),
     }  # fmt: skip

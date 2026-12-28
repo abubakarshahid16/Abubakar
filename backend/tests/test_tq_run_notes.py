@@ -109,3 +109,53 @@ def test_the_check_mail_names_the_number_and_not_how_it_was_made(monkeypatch):
     decide, check = mail.open_points(_stored(monkeypatch, (WORK, PICTURE, NUMBERS)))
     assert sum(x.startswith(N.NUMBER) for x in check) == 1 and not any(x.startswith(N.NUMBER) for x in decide)
     assert not any(x.startswith(N.MADE) for x in [*decide, *check])
+
+
+def test_words_of_a_table_stand_in_the_fold():
+    draft = _draft("**Company evaluation**\nFine.\n\n**Basis**\n- Book, page 4", notes=(D.TABLE_NOTE.format(names="Book, page 4"),))
+    assert N.made(draft) == ["Read from a table: Book, page 4."] and N.points(draft) == []
+
+
+def test_a_sentence_read_from_a_picture_says_so_beside_it_and_is_no_point(monkeypatch):
+    seen = D.PICTURE_SENTENCE.format(sentence="The invented vessel is 12.5 m high.")
+    item = _stored(monkeypatch, (WORK, PICTURE, seen))
+    pieces = [p for line in item["drafts"][-1]["letter"]["lines"] for p in line]
+    assert [p["t"].strip() for p in pieces if p.get("picture")] == ["The invented vessel is 12.5 m high."]
+    assert not any("rests on the picture" in m for m in auto.ready(item)["marks"])
+
+
+def test_the_count_of_papers_not_read_reaches_the_page():  # audit of 28 Dec 2026: it was stored, and no part of the page's data had it
+    draft = _draft(notes=(WORK, D.NOT_ALL_READ.format(n=3)))
+    line = "Papers not read for this reply: 3. If the subject could stand in one of them, look there."
+    assert N.points(draft) == [] and N.made(draft) == [line]
+    item = {"id": "q", "status": "awaiting_review", "question": "Which clearance?", "question_items": [], "drafts": [draft], "body_text": "", "attachments": [], "events": []}
+    assert line in auto.ready(item)["marks"]
+
+
+OPEN = ["The set point is 12 bar, needs confirmation.", "The set point is 12 bar [S1], needs confirmation.", "The set point is 12 bar - needs confirmation", "The set point is 12 bar, unverified, needs confirmation; then test.",
+        "Order the flange (its rating needs confirmation by the vendor before ordering).", "The wall is 9 mm (this is not worked out by code B31.3).", "The gap is 75 mm (to be checked on site)."]  # fmt: skip
+
+
+@pytest.mark.parametrize("line", OPEN)
+def test_what_the_letter_takes_out_as_open_holds_the_approval(line):
+    from app.technical_query_letter import letter_words
+
+    draft = _draft(f"**Company evaluation**\nFine.\n{line}\n- The pump stays.")
+    assert letter_words(line)[0] != line and auto.MARKED_REASON in auto.approval_reasons(draft)
+    held = technical_query_checked.points(draft)
+    assert [(p["kinds"], p["can_check"]) for p in held] == [(["marked"], False)]
+
+
+@pytest.mark.parametrize("line", ["The flange rating needs confirmation by the vendor.", "CONTRACTOR shall confirm the rating.", "The gap is 5 mm (difference worked out by code).", "It is 5 mm (difference not checked by code: no unit).",
+                                  "The code was checked by CONTRACTOR (see the report)."])  # fmt: skip
+def test_what_stays_in_the_letter_or_says_nothing_open_holds_nothing(line):
+    draft = _draft(f"**Company evaluation**\n{line}")
+    assert auto.approval_reasons(draft) == [] and technical_query_checked.points(draft) == []
+
+
+def test_an_open_mark_in_the_notes_for_the_engineer_holds_nothing():
+    assert auto.approval_reasons(_draft("The clearance is accepted.\n\n**Notes for the engineer (not sent)**\n- It is 777 mm, needs confirmation.")) == []
+
+
+def test_a_label_with_its_own_reason_is_said_once():
+    assert auto.approval_reasons(_draft("**Company evaluation**\nIt is so by clause 5 (clause not checked).")) == [auto.CLAUSE_REASON]

@@ -3,6 +3,7 @@
  * waits for us, what to decide, and one door to every list. A page gives the words and figures; nothing here knows a kind of work by name.
  */
 import { Film } from "./Film";
+import { ProjectName } from "./ProjectName";
 import { useId, type CSSProperties, type ReactNode } from "react";
 
 import { Fold } from "./Kit";
@@ -86,6 +87,10 @@ function MoreDecisions({ decisions }: { decisions: Decision[] }) {
 }
 
 export interface Question { key: string; tone: "lose" | "save" | "delay" | "right"; ask: string; /** The most important first. */ points: Decision[]; /** Said when there is no point. */ none: string }
+/** A folded point: its name, for the first matter what else belongs to it, and when. */
+const foldTitle = (d: Decision) => `${foldName(d)}${d.first && d.also?.length ? `, with: ${d.also.map(foldName).join("; ")}` : ""}${d.when ? ` (${d.when.charAt(0).toLowerCase() + d.when.slice(1)})` : ""}`;
+/** The matter that leads the page is told whole at its top: where its question has another point, that one is told here and the first is folded. */
+const atTheTop = (points: Decision[]) => (points[0]?.first && points[1] && points[1].proven !== false ? [points[1], points[0], ...points.slice(2)] : points);
 /** One matter seen from the reader's own interest: a few questions, each with its most important point and the others folded under it. */
 export function Questions({ id, title, lead, aside, questions, children }: { id: string; title: string; lead?: string; aside?: ReactNode; questions: Question[]; children?: ReactNode }) {
   return (
@@ -93,11 +98,12 @@ export function Questions({ id, title, lead, aside, questions, children }: { id:
       <div className="kit-decide__head"><h2 id={id} className="kit-part-title">{title}</h2>{aside ? <div className="kit-decide__aside">{aside}</div> : null}</div>
       {lead ? <p className="kit-decide__lead">{lead}</p> : null}
       <div className="kit-asks">
-        {questions.map((q) => (
+        {questions.map(({ points, ...q }) => ({ ...q, points: atTheTop(points) })).map((q) => (
           <section key={q.key} className={`kit-asks__one kit-asks__one--${q.tone}`} aria-labelledby={`${id}-${q.key}`}>
             <h3 id={`${id}-${q.key}`} tabIndex={-1}>{q.ask}</h3>
-            {q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
-            {q.points.length > 1 ? <div className="kit-asks__more">{q.points.slice(1).map((p) => <Fold key={p.key} title={p.when ? `${foldName(p)} (${p.when.charAt(0).toLowerCase() + p.when.slice(1)})` : foldName(p)}><MoreDecisions decisions={[p]} /></Fold>)}</div> : null}
+            {q.points[0]?.first ? <><p className="kit-asks__none">The first matter of the day. It is told at the top of this page.</p>{q.points[0].known ? <p className="kit-asks__none"><strong>Known already:</strong> {q.points[0].known}</p> : null}</>
+              : q.points[0] ? <div className="kit-line"><DecisionLine d={q.points[0]} title="h4" /></div> : <p className="kit-asks__none">{q.none}</p>}
+            {q.points.length > (q.points[0]?.first ? 0 : 1) ? <div className="kit-asks__more">{q.points.slice(q.points[0]?.first ? 0 : 1).map((p) => <Fold key={p.key} title={foldTitle(p)}><MoreDecisions decisions={[p]} /></Fold>)}</div> : null}
           </section>
         ))}
       </div>
@@ -145,6 +151,13 @@ export function Doors({ id, title, doors, children }: { id: string; title: strin
   );
 }
 
+/** The way to each part of a long page, one press each. */
+export function JumpTo({ label, places }: { label: string; places: Array<{ /** Of the part's heading; the first one that is on the page. */ ids: string[]; name: string }> }) {
+  const calm = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const go = (ids: string[]) => { const at = ids.map((id) => document.getElementById(id)).find(Boolean); if (!at) return; at.tabIndex = -1; at.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "start" }); at.focus({ preventScroll: true }); };
+  return <nav className="kit-jump" aria-label={label}><span aria-hidden="true">{label}:</span>{places.map((p) => <button key={p.name} type="button" onClick={() => go(p.ids)}>{p.name}</button>)}</nav>;
+}
+
 /** What is new since this reader was last here, in one line. */
 export function News({ title, items, more }: { title: string; /** Said when more is listed further down. */ more?: string; items: Array<{ key: string; text: string; onOpen?: () => void }> }) {
   return (
@@ -172,11 +185,11 @@ export function PageSwitch({ label, choices }: { label: string; choices: Array<{
   );
 }
 /** What stands under a page's points: whose words they are, what speaks against them, and how to ask again. Close lines, clear steps between them. */
-export function About({ title, quiet, said, pair, children }: { title: string; /** Nothing in it must be seen at once: it stands behind its title. */ quiet: boolean; /** Said in view all the same. */ said?: ReactNode; /** The lines of each reading, beside each other where there is room. */ pair: ReactNode; children: ReactNode }) {
+export function About({ title, quiet, said, pair, children }: { title: string; /** Nothing in it must be seen at once: it stands behind its title. */ quiet: boolean; /** Said in view all the same. */ said?: ReactNode; /** The lines of each reading, one under the other. */ pair: ReactNode; children: ReactNode }) {
   const both = <div className="kit-about__pair">{pair}</div>;
   return <div className="kit-about">{said}{quiet ? <Fold title={title} testId="today-reading">{both}</Fold> : both}{children}</div>;
 }
-/** One reading's own lines there, beside those of another one. */
+/** One reading's own lines there. */
 export function AboutOne({ children }: { children: ReactNode }) {
   return <div className="kit-about__one">{children}</div>;
 }
@@ -185,15 +198,17 @@ export function AboutOne({ children }: { children: ReactNode }) {
 export function ClosedFrame({ title, page }: { title: string; page: string }) {
   return <iframe className="kit-closed-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={page} />;
 }
+/** The scene's place while nobody knows yet what stands in it. */
+export const SceneRoom = () => <div className="kit-scene" aria-hidden="true" />;
 /** A picture that is the card: the words stand on its calm left side (in a narrow page at its foot), and a press anywhere on it is a press on
  *  its one button. The box keeps its size while the picture loads, and without one it is a plain dark card. */
-export function Scene({ title, picture, film, action, testId }: { title: string; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
+export function Scene({ title, lettering, picture, film, action, testId }: { title: string; /** The title is the project's name: in its own letters. */ lettering?: boolean; picture: string | null; /** Runs over the picture. */ film?: string; action: ReactNode; testId?: string }) {
   const id = useId();
   return (
     <section className="kit-scene" aria-labelledby={id} data-testid={testId}>
       {picture ? <img className="kit-scene__picture" src={picture} alt="" /> : null}
       <div className="kit-scene__words">
-        <h2 id={id}>{title}</h2>
+        <h2 id={id} data-lettering={lettering || undefined}>{lettering ? <ProjectName name={title} /> : title}</h2>
         {action}
       </div>
       {film ? <Film src={film} className="kit-scene__picture" /> : null}

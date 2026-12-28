@@ -1,9 +1,10 @@
 /** The shared kit's parts: one title, two buttons, chips by word, card, table, fields, notices and tiles. Invented values only. */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { KIT_WORDS, toneOfWord } from "./chipWords";
 import { Button, ButtonLink, Card, LinkButton, Notice, PageHeader, SelectField, StatusChip, Table, TextField, Tile } from "./Kit";
+import { JumpTo, Questions } from "./KitManager";
 import { KitPreview } from "./KitPreview";
 
 describe("the shared kit", () => {
@@ -94,4 +95,24 @@ describe("the shared kit", () => {
     render(<PageHeader title="Standards" />);
     expect(screen.queryByTestId("page-updated")).toBeNull();
   });
+});
+
+it("a question tells its next point where the page already begins with its first one, and never puts an unproven one before it", () => {
+  const d = (title: string, over: object = {}) => ({ key: title, title, stake: `${title} matters.`, ...over });
+  const shown = (points: object[]) => { const { container, unmount } = render(<Questions id="q" title="Today" questions={[{ key: "lose", tone: "lose", ask: "What can we lose?", points: points as never, none: "None." }]} />); const t = [...container.querySelectorAll("h4")].map((h) => h.textContent), all = container.textContent; unmount(); return [t, all] as const; };
+  const [titles, all] = shown([d("Fence", { first: true }), d("Pump")]);
+  expect(titles).toEqual(["Pump"]);
+  expect(all).toContain("Fence matters."); // folded, whole
+  const [alone, words] = shown([d("Fence", { first: true }), d("Pump", { proven: false })]);
+  expect(alone).toEqual([]);
+  expect(words).toMatch(/It is told at the top of this page\..*Fence matters\..*Pump \(not proven\)/); // named, not told a second time in view
+  expect(shown([d("Fence"), d("Pump")])[0]).toEqual(["Fence"]);
+});
+
+it("the way to a part of the page moves the reader to its heading", () => {
+  const seen = vi.fn(); Element.prototype.scrollIntoView = seen;
+  render(<><JumpTo label="On this page" places={[{ ids: ["none", "money"], name: "Money and risk" }]} /><h2 id="money">Money</h2></>);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "On this page" })).getByRole("button", { name: "Money and risk" }));
+  expect(seen).toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Money" })).toHaveFocus();
 });

@@ -25,7 +25,7 @@ const subjects = () => within(list()).getAllByRole("button").map((b) => /Matter 
 const choose = (n: number) => fireEvent.click(within(list()).getByRole("button", { name: new RegExp(`Matter ${n}`) }));
 
 afterEach(() => { vi.useRealTimers(); });
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); api.draft.mockImplementation((of: string) => ok({ letter: of, kind: "reply", step: null, pages_read: null, failed: null, text: null, check_mails: [] })); });
+beforeEach(() => { window.history.replaceState(null, "", "/"); vi.useFakeTimers({ toFake: ["Date"], now: new Date("2032-01-05T08:00:00Z") }); Object.values(api).forEach((f) => f.mockReset()); api.list.mockImplementation(() => ok(DATA)); api.read.mockImplementation(() => ok(DATA)); api.draft.mockImplementation((of: string) => ok({ letter: of, kind: "reply", step: null, pages_read: null, failed: null, text: null, check_mails: [] })); });
 
 it("says what needs a reply first, keeps a written reply that is not sent apart, and every count equals its list", async () => {
   render(<LettersList />);
@@ -41,6 +41,50 @@ it("says what needs a reply first, keeps a written reply that is not sent apart,
   }
   expect(screen.getByText("2 more letters you may not open are not shown.")).toBeTruthy();
   expect(screen.getByTestId("letters-problems").textContent).toContain("(1)");
+});
+
+it("finds a letter with a typing mistake, and says when another list has it", async () => {
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  const find = (words: string) => fireEvent.change(screen.getByRole("textbox", { name: "Find" }), { target: { value: words } });
+  find("mater 16");
+  expect(subjects()).toEqual(["Matter 16"]);
+  find("matter 18"); // it is finished
+  expect(screen.getByTestId("letters-count").textContent).toBe("0 letters");
+  fireEvent.click(screen.getByRole("button", { name: "Show the 1 found in all letters" }));
+  expect(subjects()).toEqual(["Matter 18"]);
+});
+
+it("a forgiven slip never hides the letter that has the word as typed in another list", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { person: "Khaw" }), letter(18, { state: "Answered", person: "Khan" })] }));
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Find" }), { target: { value: "khan" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show the 1 found in all letters" }));
+  expect(subjects()).toEqual(["Matter 18"]);
+});
+
+it("a reload shows the letter that was open, not the one the address began with", async () => {
+  window.history.replaceState({ openRow: { list: "letters", open: letter(16).letter } }, "", "/");
+  render(<LettersList asked={letter(15).letter} />);
+  expect((await screen.findByRole("complementary", { name: "The chosen letter" })).textContent).toContain("Matter 16");
+});
+
+it("a letter that was closed stays closed after a reload", async () => {
+  window.history.replaceState({ openRow: { list: "letters", open: null } }, "", "/");
+  render(<LettersList asked={letter(15).letter} />);
+  await screen.findByRole("table", { name: "Letters" });
+  expect(screen.queryByRole("complementary", { name: "The chosen letter" })).toBeNull();
+});
+
+it("the browser's Back closes a letter and leaves the list as it was", async () => {
+  render(<LettersList />);
+  await screen.findByRole("table", { name: "Letters" });
+  choose(16);
+  expect(screen.getByRole("complementary", { name: "The chosen letter" })).toBeTruthy();
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "The chosen letter" })).toBeNull());
+  expect(subjects()).toEqual(["Matter 16", "Matter 15"]);
 });
 
 it("opens with the late ones when the Dashboard's late letters were pressed", async () => {
@@ -400,4 +444,12 @@ it("names the written replies that a newer letter of the contractor may have ove
   expect(within(card).getAllByRole("button")[0].textContent).toBe("L-21"); // what may be out of date is read first
   fireEvent.click(within(card).getByRole("button", { name: "L-21" }));
   expect(await screen.findByText("The written reply may be out of date")).toBeTruthy();
+});
+
+it("a date in the letter that could not be read is shown, and the list asks to check it", async () => {
+  api.list.mockImplementation(() => ok({ ...DATA, rows: [letter(15, { unread_dates: ["Reply date: 05/01/2032"] })] }));
+  render(<LettersList />);
+  expect(within(await screen.findByRole("table", { name: "Letters" })).getByText("Check the date")).toBeTruthy();
+  choose(15);
+  expect(screen.getByText(/Reply date: 05\/01\/2032\. Read it on the letter/)).toBeTruthy();
 });

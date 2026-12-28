@@ -42,6 +42,7 @@ export function LetterDetail({ letter: x, mayChange, onChange, onClose, wide = f
       {mayChange && x.document_id && !x.unread ? <LetterReplyPart letter={x} onMoved={() => void lettersApi.list().then(onChange)} /> : null}
       {wide ? asks : null}
       {x.due_doubt ? <Notice tone="warn" title="Check the dates">The reply is asked for before the letter&rsquo;s own date. One of the two is wrong, so it is not counted as late. If it is the log, correct it there and load the log again.</Notice> : null}
+      {x.unread_dates?.length ? <Notice tone="warn" title="A date could not be read">{x.unread_dates.join(". ")}. Read it on the letter: it is not counted here.</Notice> : null}
       <Facts rows={[
         ...(x.state && theirs ? [{ key: "state", name: "Status", value: <StatusChip word={x.state} /> }] : []),
         { key: "dated", name: "Dated", value: x.dated ? formatDay(x.dated) : "No date read", missing: !x.dated, from: x.date_doubt ? "check it on the letter" : undefined },

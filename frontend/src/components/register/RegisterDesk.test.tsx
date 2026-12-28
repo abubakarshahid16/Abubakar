@@ -1,7 +1,8 @@
 /** The Documents desk (owner, 24 Dec 2026): a tile's figure is the length of the list it opens, the list is kept in the address, the record
  *  never says which of several files governs, and the earlier list stands when the server has no register. Invented papers only. */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useEffect, useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { REGISTER_NEEDS, type RegisterRow } from "../../api/register";
 import { groups } from "./foldedRows";
@@ -177,6 +178,87 @@ it("a new visit to the page opens the list its address names", async () => {
   await waitFor(() => expect(listed()).toBe(1));
   rerender(<RegisterDesk {...props} initialSearch="" visit={2} />);
   await waitFor(() => expect(listed()).toBe(3));
+});
+
+describe("the browser's Back", () => {
+  /** The page as App draws it: every Back hands it the address and a new visit. */
+  function Page() {
+    const [at, setAt] = useState({ search: window.location.search, visit: 0 });
+    useEffect(() => {
+      const pop = () => setAt((x) => ({ search: window.location.search, visit: x.visit + 1 }));
+      window.addEventListener("popstate", pop);
+      return () => window.removeEventListener("popstate", pop);
+    }, []);
+    return <RegisterDesk initialSearch={at.search} visit={at.visit} isAdmin onAvailable={vi.fn()} onOpen={vi.fn()} onDetails={vi.fn()} onReview={vi.fn()} onRole={vi.fn()} refreshKey={0} adding={<p>adding</p>} onFile={vi.fn()} />;
+  }
+  const papers = () => within(screen.getByRole("table")).getAllByRole("button").filter((b) => b.className.includes("kit-record-open"));
+  const chosen = () => papers().findIndex((b) => b.getAttribute("aria-current") === "true");
+  const find = () => screen.getByLabelText("Find a paper") as HTMLInputElement;
+  beforeEach(async () => {
+    vi.stubEnv("MODE", "production");
+    window.history.pushState({ __epcRoute: true }, "", "/before");
+    window.history.pushState({ __epcRoute: true }, "", "/documents");
+    render(<Page />);
+    await waitFor(() => expect(papers()).toHaveLength(3));
+  });
+  afterEach(() => { vi.unstubAllEnvs(); window.history.replaceState(null, "", "/"); });
+  const back = async (to: string) => { window.history.back(); await waitFor(() => expect(window.location.pathname + window.location.search).toBe(to)); };
+
+  it("closes a paper and leaves the list as it stands, also what was typed since", async () => {
+    const entries = window.history.length;
+    fireEvent.click(papers()[1]!);
+    fireEvent.click(papers()[2]!); // the next paper: no entry of its own
+    await waitFor(() => expect(chosen()).toBe(2));
+    expect(window.location.search).toMatch(/^\?open=/);
+    expect(window.history.length).toBe(entries + 1);
+    await back("/documents");
+    await waitFor(() => expect(chosen()).not.toBe(2));
+    fireEvent.click(papers()[2]!);
+    fireEvent.change(find(), { target: { value: "a" } }); // closes the paper
+    await waitFor(() => expect(papers().length).toBeGreaterThan(1));
+    fireEvent.click(papers()[1]!);
+    await waitFor(() => expect(window.location.search).toMatch(/find=a&open=|open=.*find=a/));
+    await back("/documents?find=a");
+    expect(find().value).toBe("a");
+  });
+
+  it("leaves the page in one press when the paper was closed already, and when only the paper shown was pressed", async () => {
+    fireEvent.click(papers()[2]!);
+    fireEvent.change(find(), { target: { value: "a" } });
+    await waitFor(() => expect(window.location.search).toBe("?find=a"));
+    await back("/before");
+  });
+
+  it("returns to All columns from a paper opened there", async () => {
+    fireEvent.click(screen.getByRole("button", { name: "All columns" }));
+    await waitFor(() => expect(window.location.search).toBe("?view=columns"));
+    await waitFor(() => expect(papers()).toHaveLength(3));
+    fireEvent.click(papers()[1]!);
+    await waitFor(() => expect(window.location.search).toMatch(/^\?open=/));
+    cleanup(); // a reload
+    render(<Page />);
+    await waitFor(() => expect(chosen()).toBe(1));
+    await back("/documents?view=columns");
+    await waitFor(() => expect(screen.getByRole("button", { name: "All columns" })).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("saving the use of the paper that already stood beside the list leaves nothing to undo", async () => {
+    act(() => { window.history.pushState({ __epcRoute: true }, "", "/documents?needs=role"); window.dispatchEvent(new PopStateEvent("popstate")); });
+    fireEvent.change(await screen.findByLabelText("Use it as"), { target: { value: "SPECIFICATION" } });
+    const entries = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(window.location.search).toMatch(/open=/));
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("a link to one paper while the page is open makes no second entry", async () => {
+    const entries = window.history.length;
+    act(() => { window.history.pushState({ __epcRoute: true }, "", `/documents?open=${ROWS[2]!.document_id}`); window.dispatchEvent(new PopStateEvent("popstate")); });
+    await waitFor(() => expect(chosen()).toBe(2));
+    expect(window.history.length).toBe(entries + 1);
+    await back("/documents");
+    await waitFor(() => expect(chosen()).not.toBe(2));
+  });
 });
 
 it("a read that fails leaves the old list under its own name", async () => {

@@ -98,7 +98,7 @@ export function AssistantToday({ brief, onAsk, disabled, limits = false, now = n
           <span className="assistant-first__tag">Do this first</span>
           <span className="assistant-first__words">{first}</span>
           {brief.first_why && <span className="assistant-first__why">{brief.first_why}</span>}
-          <span className="assistant-first__go">Show them <span aria-hidden="true">→</span></span>
+          <span className="assistant-first__go">{brief.first_one ? "Show me why" : "Show them"} <span aria-hidden="true">→</span></span>
         </button>
       )}
       <Also brief={{ ...brief, also: brief.also?.filter((a) => !figures.has(a.ask)) }} onAsk={onAsk} disabled={disabled} />

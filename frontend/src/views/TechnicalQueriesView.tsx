@@ -14,7 +14,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { DeadlineLine } from "./TechnicalQueryDeadline";
 import { QUICK_VIEWS, inboxOf, quickMatch, recordWords, statusWords, type QuickView } from "./technicalQueryInbox";
-import { Button, ButtonLink, Fold, LinkButton, Notice, Row, StatusChip } from "../components/kit/Kit";
+import { Button, ButtonLink, Fold, LinkButton, Notice, Row, StatusChip, TextArea } from "../components/kit/Kit";
 import { OnItsWay } from "../components/kit/KitInsight";
 import { TechnicalQueryRemark } from "./TechnicalQueryRemark";
 import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
@@ -22,8 +22,9 @@ import { askAgain } from "../hooks/askAgain";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, PointsToCheck, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { HeldSentences } from "./TechnicalQueryHeldSentences";
+import { DecidingClauses } from "./TechnicalQueryClauses";
 import { WhatNow, mailOf, withAnswer, PLACES } from "./TechnicalQueryAtAGlance";
-import { LetterWithEvidence, decideFirst } from "./TechnicalQueryLetter";
+import { LetterWithEvidence, decideNotes } from "./TechnicalQueryLetter";
 import { TechnicalQueryCheckMail } from "./TechnicalQueryCheckMail";
 import { TechnicalQueryApprovalStatus } from "./TechnicalQueryApprovalStatus";
 import { TechnicalQueryBulkApproval } from "./TechnicalQueryBulkApproval";
@@ -32,7 +33,8 @@ import { RedraftLocalReplies } from "../components/RedraftLocalReplies";
 import { TechnicalQueryWordReplies } from "./TechnicalQueryWordReplies";
 import { TechnicalQueryReturnedDocument } from "./TechnicalQueryReturnedDocument";
 import { LINK, SourceRefs, SourceText, pageHref, pageNumber, type SourceRef } from "./TechnicalQuerySourceLinks";
-import { RUN_POINT, pointGroups, splitMarks } from "./technicalQueryReadable";
+import { NO_EDIT, editOf, isTyped, replyOf, takenIn, type ReplyEdit } from "./technicalQueryEdit";
+import { RUN_POINT, beforeSending, pointGroups, splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
 import { technicalQueriesApi, type GmailLabel, type RoutingRule, type RoutingRuleType, type Result, type TechnicalQuery, type TechnicalQueryAssignee, type TechnicalQueryMailbox } from "../api/client";
 
@@ -191,9 +193,19 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const [returnedKind, setReturnedKind] = useState<string | null>(null);
   const [emailHeld, setEmailHeld] = useState<string | null | undefined>(undefined);
   const [usingAnswer, setUsingAnswer] = useState<{ draftId: string; n: number } | null>(null);
-  const [editedAnswer, setEditedAnswer] = useState("");
+  const [edit, setEdit] = useState<ReplyEdit>(NO_EDIT);
   /** The editor of the reply is open under its title (owner, 23 Dec 2026: one visible "Edit the response"). */
   const [editingReply, setEditingReply] = useState(false);
+  /** The engineer's words; when a newer reply was saved meanwhile it is shown, the words stay in the box, and the next press saves over it. */
+  const saveReply = async (id: string) => {
+    const saved = await technicalQueriesApi.createDraft(id, replyOf(edit), edit.base);
+    if (saved.ok && openId.current === id) setEdit(editOf(saved.data.drafts?.at(-1)));
+    if (!saved.ok && !saved.disconnected && /^A newer reply/.test(saved.error.message)) {
+      const now = await technicalQueriesApi.get(id);
+      if (now.ok && openId.current === id) { setSelected(now.data); setEdit((typed) => ({ ...typed, base: now.data.drafts?.at(-1)?.id ?? "" })); }
+    }
+    return saved;
+  };
   const openEditor = () => { setEditingReply(true); window.setTimeout(() => { const box = document.getElementById("technical-query-answer"); box?.focus(); box?.scrollIntoView?.({ block: "center" }); }, 0); };
   const [questionDraft, setQuestionDraft] = useState("");
   const [contractorFilter, setContractorFilter] = useState("");
@@ -280,7 +292,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     setQuestionOpen(true);
   }, [selected?.id, selected?.confirmed_question, selected?.proposed_question, selected?.proposed_questions, selected?.extracted_question, selected?.extracted_question_main]);
 
-  useEffect(() => { setEditingReply(false); }, [selected?.id, selected?.drafts?.at(-1)?.id]); // another query, or a new reply saved
+  useEffect(() => { if (!isTyped(edit)) setEditingReply(false); }, [selected?.id, selected?.drafts?.at(-1)?.id]); // another query, or a new reply saved; never over words typed
 
   useEffect(() => {
     try {
@@ -310,7 +322,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       setBusy(false);
       if (!result.ok) { setError(result.error.message); return; }
       setItems((current) => [result.data.item, ...current]);
-      setSelected(result.data.item);
+      setSelected(result.data.item); setEdit(editOf(result.data.item.drafts?.at(-1))); // never the words typed for another query
       wanted.current = result.data.item.id;
       onShow?.(result.data.item.id);
       setHandOpen(false); setHandSubject(""); setHandContractor(""); setHandBody(""); setHandFiles([]);
@@ -447,7 +459,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (wanted.current !== id) return;
       setOpening(false);
       if (!detail.ok) { setError(detail.error.message); return; }
-      setSelected(detail.data); topOf.current = id; setEditedAnswer(detail.data.drafts?.at(-1)?.answer || "");
+      const again = openId.current === id; // the open query itself: words typed there stay
+      setSelected(detail.data); topOf.current = id; setEdit((now) => (again ? takenIn(now, detail.data.drafts?.at(-1)) : editOf(detail.data.drafts?.at(-1))));
     });
   };
   /** Corrected Word replies were loaded: the list again, and the open query when it is one of them. */
@@ -482,7 +495,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
       if (longRunning) setWaitingFor((now) => now.filter((one) => one !== id)); else setBusy(false);
       if (openId.current !== id) { if (result.ok && result.data) setItems((current) => current.map((item) => item.id === id ? result.data : item)); else if (!result.ok) setLateErrors((now) => ({ ...now, [id]: result.error?.message || "That did not work. Please try again." })); return; }
       if (!result.ok) { const message = result.error?.message || "That did not work. Please try again."; if (onRefused) onRefused(message); else setError(message); return; }
-      if (result.data) { setSelected(result.data); setEditedAnswer(result.data.drafts?.at(-1)?.answer || ""); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
+      if (result.data) { setSelected(result.data); setEdit((now) => takenIn(now, result.data.drafts?.at(-1))); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
     });
   };
 
@@ -518,7 +531,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         setLateErrors((now) => { const { [fresh.id]: _gone, ...rest } = now; return rest; }); // the reply came after all
         setSelected((now) => now && now.id === fresh.id ? fresh : now);
         setItems((current) => current.map((item) => item.id === fresh.id ? fresh : item));
-        if (openId.current === fresh.id) setEditedAnswer(fresh.drafts?.at(-1)?.answer || ""); // never over what is typed for another query
+        if (openId.current === fresh.id) setEdit((now) => takenIn(now, fresh.drafts?.at(-1)));
       });
     };
     return askAgain(() => Promise.all(writing.map(look)), 4000);
@@ -528,7 +541,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     if (!claudeWriting || selected?.id !== claudeWriting.id) return;
     const newer = (selected.drafts?.at(-1)?.version ?? 0) > claudeWriting.from;
     if (newer || notWritten(selected.ready)) setWriting((now) => now.filter((one) => one !== claudeWriting)); // written, or the app said why not
-    if (newer) setEditedAnswer(selected.drafts?.at(-1)?.answer || ""); // whichever look saw it first: never the old reply left to be saved over it
+    if (newer) setEdit((now) => takenIn(now, selected.drafts?.at(-1))); // whichever look saw it first: never the old reply left to be saved over it
   }, [selected, claudeWriting]);
 
   const preparingAll = (prepareAll?.plan.waiting_or_running ?? 0) > 0 && !prepareAll?.asking;
@@ -562,12 +575,10 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
     if (!selected || (jobState !== "queued" && jobState !== "running" && !refreshing)) return;
     const id = selected.id;
     const shown = selected.drafts?.at(-1)?.version ?? 0;
-    const before = selected.drafts?.at(-1)?.answer || "";
     return askAgain(() => technicalQueriesApi.get(id).then((detail) => {
         // a reply landing after the page gave up waiting fills the edit box too: the old one is never left there to be saved over it
         if (detail.ok && openId.current === id && (detail.data.drafts?.at(-1)?.version ?? 0) > shown) {
-          const fresh = detail.data.drafts?.at(-1)?.answer || "";
-          setEditedAnswer((now) => (now === before ? fresh : now)); // words the engineer is typing stay
+          setEdit((now) => takenIn(now, detail.data.drafts?.at(-1))); // words the engineer is typing stay
         }
         if (detail.ok) { setSelected((current) => (current?.id === id ? detail.data : current)); setItems((current) => current.map((item) => item.id === id ? { ...item, status: detail.data.status } : item)); }
       }), 3000);
@@ -697,8 +708,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   const decisionMarks = selected ? [...splitMarks(questionMarks, unconfirmedNames.length > 0).shown, ...(costSaid ? ["The reply states a cost or schedule position. Check it is COMPANY\u2019s before you approve."] : [])] : [];
   /** Approved: nothing is "to check before approval" any more (seen on an approved CFC, 24 Dec 2026); the points are kept in the team notes. */
   const decided = Boolean(selected && DECIDED.includes(selected.status));
+  const unknownToReply = beforeSending(selected?.status, decisionMarks);
   if (selected) {
-    if (decided) decisionMarks.forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">{RUN_POINT.test(mark) ? "Found by the app." : "Listed before approval."}</strong> {mark}</p> }));
+    if (decided) decisionMarks.filter((mark) => !unknownToReply.includes(mark)).forEach((mark) => teamNotes.push({ key: `was-${mark}`, node: <p data-testid="point-was"><strong className="font-semibold">{RUN_POINT.test(mark) ? "Found by the app." : "Listed before approval."}</strong> {mark}</p> }));
     const marks = splitMarks(questionMarks, unconfirmedNames.length > 0);
     problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).forEach((p) => teamNotes.push({ key: `problem-${p.words}`, node: <p data-testid="query-problem"><strong className="font-semibold">{p.words}.</strong> {p.why}</p> }));
     if (!selected.confirmed_question && !(selected.ready && questionDraft.trim())) teamNotes.push({ key: "unchecked", node: <p>{questionDraft.trim() ? "The question was suggested by the AI from the email and its files. Nobody has checked it yet." : "No question found. Type it in the box under the question."}</p> });
@@ -719,9 +731,15 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
   /** The reply a reviewer can decide on now: the one shown as the current one, waiting. */
   const toDecide = Boolean(selected && current && selected.can_review && selected.status === "awaiting_review" && !selected.ready?.draft_old && !replyBeingRewritten(selected.ready) && !current.for_earlier_wording);
   /** The reply is approved or sent, and this person may record that the contractor has it. */
+  /** The e-mails a person must look at, by what became of them. */
+  const lookAt = ([["given_up", "could not be read in"], ["not_taken", "not taken in"]] as const)
+    .map(([key, words]) => [mailboxes.reduce((n, mailbox) => n + (mailbox[key]?.length ?? 0), 0), words] as const).filter(([n]) => n > 0);
+  const lookAtAll = lookAt.reduce((n, [count]) => n + count, 0);
   const canClose = Boolean(selected?.can_review && ["approved", "sent", "awaiting_confirmation"].includes(selected.status));
   // a reply known from outside the app: a person marks the question as answered without approving another reply
   const recorded = selected?.inbox?.on_record ?? null;
+  /** Words for the remark, joined to what stands there, and the page goes to it. */
+  const intoRemark = (draftId: string, words: readonly string[]) => { setRemarks((now) => ({ ...now, [draftId]: withAnswer(now[draftId] ?? "", words) })); setUsingAnswer((now) => ({ draftId, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); };
   /** The AI may be asked to correct this reply with a remark (`TechnicalQueryRemark`). */
   const mayRemark = Boolean(selected && current?.letter && /claude/i.test(current.model ?? "") && ["awaiting_review", "drafting", "changes_requested"].includes(selected.status) && !selected.ready?.draft_old && !current.for_earlier_wording && !replyBeingRewritten(selected.ready) && claudeWriting?.id !== selected.id);
   /** The one next step stands on top (owner, 25 Dec 2026): for a reply to decide on, and for an approved one that is not marked as answered. */
@@ -782,6 +800,9 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
         </div>)}
             </>,
             messages: <>
+        {/* ONE BOX, folded: with ten e-mails named in full the list of questions began two screens down (walk of 28 Dec 2026) */}
+        {lookAtAll > 0 && <Notice tone="warn" title={`${lookAtAll} e-mail${lookAtAll === 1 ? " is" : "s are"} not in this list: a new question may be among them`}>
+          <Fold title={`${lookAt.map(([c, words]) => `${c} ${words}`).join(", ")}: look at them`} testId="mails-to-look-at"><div className="space-y-3">
         {mailboxes.filter((mailbox) => mailbox.given_up?.length).map((mailbox) => <Notice key={mailbox.id} tone="warn" title={`${mailbox.given_up!.length} e-mail${mailbox.given_up!.length === 1 ? "" : "s"} could not be read in`}>
           <p>The app tried three times and stopped: {mailbox.given_up!.slice(0, 5).map(formatWhen).join("; ")}{mailbox.given_up!.length > 5 ? "; and earlier ones" : ""}. It may be a new question that is not in this list. Try again, or look in the mailbox around that time.</p>
           <Row><Button size="sm" variant="primary" disabled={busy || importing} onClick={() => { setError(null); void technicalQueriesApi.importAgain(mailbox.id).then((result) => { if (!result.ok) { setError(result.error.message); return; } void technicalQueriesApi.mailboxes().then((listed) => { if (listed.ok) setMailboxes(listed.data.items); }); }); }}>Try to read it again</Button>
@@ -795,6 +816,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
               <Button size="sm" disabled={busy} onClick={() => sayWhatItIs(mailbox.id, mail.id, false)}>No question</Button></Row></li>)}</ul>
           {mailbox.not_taken!.length > 10 && <p className="mt-2">{mailbox.not_taken!.length - 10} more come up when these are done.</p>}
         </Notice>)}
+          </div></Fold>
+        </Notice>}
         {gmailReturn === "admin_must_allow" && <p role="alert" className="mt-4 text-sm text-warn-500">Your company's Google admin must allow this app.</p>}
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Google's permission is saved. Open your query again to go on. A new mailbox still needs its label, below.</p>}
@@ -892,11 +915,12 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {nowBox ? null : recordNote}
           <DeadlineLine key={selected.id} query={selected} onSaved={keepChanged} />
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
+          {unknownToReply.length > 0 && <div data-testid="before-sending" className="mt-3"><Notice tone="warn" title="Look at this before you send the approved reply">{unknownToReply.map((line) => <p key={line}>{line}</p>)}</Notice></div>}
           {nowBox && current ? <WhatNow approved={!toDecide} canClose={canClose} busy={busy} record={recordNote} onSend={sendCheck} onAllow={allowSending} onApprove={approveOnce}
-            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={(attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
-            onUseAnswer={mayRemark ? (words) => { setRemarks((now) => ({ ...now, [current.id]: withAnswer(now[current.id] ?? "", words) })); setUsingAnswer((now) => ({ draftId: current.id, n: (now?.n ?? 0) + 1 })); setTimeout(() => document.getElementById(PLACES.remark)?.scrollIntoView?.({ block: "center" }), 0); } : null}
+            onAnswered={() => act(() => technicalQueriesApi.confirmResolution(selected.id))} send={selected.check_send ?? null} claimWays={selected.claim_ways ?? []} unread={unknownToReply.some((m) => m.startsWith("Not read, ")) ? [] : (attachmentsRead(selected.messages)?.notRead ?? []).filter((f) => !/^(picture|holds several)/.test(f.why)).map((f) => f.filename)} mail={mailOf(selected.check_mails, !toDecide)} gone={(selected.check_mails ?? []).filter((m) => m.passed_on && m.state !== "failed")} version={current.version} replied={recorded?.state === "replied"} emailHeld={emailHeld} refused={approveRefused?.queryId === selected.id && approveRefused.draftId === current.id ? approveRefused.message : null}
+            onUseAnswer={mayRemark ? (words) => intoRemark(current.id, words) : null}
             onRewrite={writtenLocally(current) || replyChip(selected) ? () => writeWithClaude() : null}
-            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: (current.letter?.notes ?? []).filter(decideFirst).length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
+            open={{ hold: approvalHold(selected.ready), ask: citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json).ask.length, decide: decideNotes(current.letter?.notes ?? []).decide.length, held: heldPoints.length, revisions: unconfirmedNames.length, points: pointGroups(decisionMarks, heldPoints.map((p) => p.sentence)).total }} /> : null}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
             {querySteps(selected, questionDraft).map((step) => <li key={step.label} className={step.state === "done" ? "text-slateish-100" : step.state === "warn" ? "text-pill-review-fg" : "text-slateish-400"}><span aria-hidden="true" className="mr-1 font-semibold">{step.state === "done" ? "✓" : step.state === "working" ? "…" : step.state === "warn" ? "!" : "○"}</span>{step.label}{step.state === "working" ? " (working)" : step.state === "todo" ? " (not yet)" : step.state === "stale" ? " (for an earlier wording)" : ""}</li>)}
           </ol>
@@ -958,10 +982,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {/* THE ONE EDITOR, under the title it changes. Saving makes a new version that waits for approval, as before. */}
           {EDITABLE.includes(selected.status) && <div data-testid="response-editor" hidden={!editingReply} className="mb-6 mt-3 border-b border-ink-700 pb-6">
             <label htmlFor="technical-query-answer" className="block text-base font-semibold text-slateish-100">Write the reply yourself</label>
-            <textarea id="technical-query-answer" value={editedAnswer} onChange={(event) => setEditedAnswer(event.target.value)} rows={16} className="mt-2 w-full rounded border border-ink-500 bg-ink-900 p-3 text-base leading-7 text-slateish-100" />
+            <textarea id="technical-query-answer" value={edit.letter} onChange={(event) => { const letter = event.target.value; setEdit((now) => ({ ...now, letter })); }} rows={16} className="mt-2 w-full rounded border border-ink-500 bg-ink-900 p-3 text-base leading-7 text-slateish-100" />
+            {edit.heading ? <details className="mt-3" data-testid="edit-notes"><summary className="cursor-pointer text-sm text-slateish-200">Notes for the engineer (not part of the letter)</summary>
+              <TextArea id="technical-query-notes" label="One note on each line" value={edit.notes} onChange={(event) => { const notes = event.target.value; setEdit((now) => ({ ...now, notes })); }} rows={8} />
+            </details> : null}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button variant="primary" disabled={busy || !editedAnswer.trim()} onClick={() => act(() => technicalQueriesApi.createDraft(selected.id, editedAnswer.trim()))}>Save my reply for approval</Button>
-              <Button disabled={busy} onClick={() => { setEditedAnswer(selected.drafts?.at(-1)?.answer || ""); setEditingReply(false); }}>Cancel</Button>
+              <Button variant="primary" disabled={busy || !edit.letter.trim()} onClick={() => act(() => saveReply(selected.id))}>Save my reply for approval</Button>
+              <Button disabled={busy} onClick={() => { setEdit(editOf(selected.drafts?.at(-1))); setEditingReply(false); }}>Cancel</Button>
             </div>
             <p className="mt-1 text-xs text-slateish-400">Your words replace the reply and wait for a reviewer to approve them. Nothing is sent.</p>
           </div>}
@@ -988,11 +1015,14 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
             : replyBeingRewritten(selected.ready)
             ? <div data-testid="reply-being-rewritten" className="mt-2 border-l-2 border-dashed border-ink-500 pl-3"><p className="text-sm font-semibold text-slateish-200">Old reply. A new one is being written and will replace it.</p><p className="mt-1 whitespace-pre-wrap text-sm text-slateish-100">{plainMarkdown(current.answer)}</p></div>
             : current.for_earlier_wording
-            ? <p data-testid="reply-earlier-wording" className="mt-2 text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
+            ? <div className="mt-2"><p data-testid="reply-earlier-wording" className="text-sm text-slateish-300">No reply for the question as it reads now. The old reply is under &ldquo;Earlier replies&rdquo; below.</p>
+              {EDITABLE.includes(selected.status) && selected.ready?.draft !== "waiting_app" && selected.inbox?.next_action !== "Wait for the new reply" && <div className="mt-3" data-testid="reply-for-new-wording">{/* the AI never writes over a person's own reply that waits for approval (`keeps_its_reply`) */}
+                {selected.status === "awaiting_review" && !current.model ? <Button variant="secondary" disabled={busy} onClick={() => openEditor()}>Edit the response</Button>
+                  : <Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>Write the reply again</Button>}</div>}</div>
             : current.letter ? <LetterWithEvidence letter={current.letter} /> : <ReplyText answer={current.answer} />) : readyLine(selected.ready) ? null : <p className="mt-2 text-sm text-slateish-500" data-testid="no-reply-line">No reply has been written yet.</p>}
           {/* COMPANY's usual cost / schedule sentence, OFFERED (lead-4's final design): the engineer adds it to their own reply, never the code */}
           {selected.drafts?.length && !costSaid ? <TechnicalQueryPosition position={selected.ready?.position} canEdit={EDITABLE.includes(selected.status)}
-            onAdd={(line) => { setEditedAnswer((current) => withPositionLine(current || selected.drafts?.at(-1)?.answer || "", line)); openEditor(); }} /> : null}
+            onAdd={(line) => { setEdit((now) => ({ ...now, letter: withPositionLine(now.letter, line) })); openEditor(); }} /> : null}
           {!selected.drafts?.length && !searching && selected.ready?.draft !== "waiting_app" && <div className="mt-3" data-testid="first-reply"><Button variant="secondary" disabled={busy} onClick={() => writeWithClaude()}>{appAway(selected.draft_engines) ? "Retry: write the reply" : "Write the reply"}</Button><p className="mt-1 text-sm text-slateish-300">{appAway(selected.draft_engines) ? APP_AWAY : "The AI writes the reply, from the best sources found, at no extra cost."}</p></div>}
           {/* the Claude app's look-through, beside the reply it is writing (never only inside the closed Redo fold) */}
           {claudeWriting?.id === selected.id && <LookThrough key={selected.id} queryId={selected.id} />}
@@ -1006,6 +1036,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false, onShow }: { que
           {!decided && decisionMarks.length > 0 && <div id={PLACES.points} data-testid="decision-marks" className="mt-6 scroll-mt-4">
             <PointsToCheck marks={decisionMarks} listedAbove={heldPoints.map((p) => p.sentence)} />
           </div>}
+          {/* under every warning, never in place of one */}
+          {!decided && mayRemark && current && <DecidingClauses key={current.id} queryId={selected.id} draftId={current.id} busy={busy} onRemark={(words) => intoRemark(current.id, [words])} />}
           {replySources}
           {selected.evidence_job && (selected.evidence_job.state === "queued" || selected.evidence_job.state === "running") && <p role="status" className="mt-3 text-xs text-slateish-300" data-testid="evidence-progress">Finding the sources: {selected.evidence_job.label ?? "queued"}{selected.evidence_job.progress_total > 0 ? ` (${selected.evidence_job.progress_done} of ${selected.evidence_job.progress_total})` : ""}. You can leave this page; it carries on.</p>}
           {selected.evidence_job?.state === "failed" && <p role="alert" className="mt-3 text-xs text-warn-500">The sources could not be found: {selected.evidence_job.error}</p>}

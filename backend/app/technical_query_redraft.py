@@ -210,6 +210,32 @@ def _put_back(query_id: str, prev_status: str | None, previous_draft_id: str | N
         conn.execute("UPDATE technical_queries SET status=? WHERE id=? AND status='drafting'", (prev_status, query_id))
 
 
+def left_drafting(only: str | None = None) -> int:
+    """At server start, or for one query when its search ends beside a finished reply: a query a stop or a failed search left in "drafting" beside a finished reply waits for its engineer again (audit of
+    28 Dec 2026). Not where a preparation or a reply is still to come, a new e-mail came, or the question was changed since. Returns how many."""
+    from . import technical_query_auto, technical_query_follow_up, technical_query_jobs
+    from .technical_query_app_draft import WAITING_NOTE
+
+    changed = 0
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT q.*, d.id AS draft_id, d.question AS answered, d.created_at AS written, d.unresolved_json AS notes FROM technical_queries q JOIN query_drafts d "
+            "ON d.query_id=q.id AND d.version=(SELECT MAX(version) FROM query_drafts x WHERE x.query_id=q.id) WHERE q.status='drafting' "
+            f"AND COALESCE(q.draft_note,'')<>? AND NOT EXISTS (SELECT 1 FROM {technical_query_jobs.TABLE} j WHERE j.query_id=q.id AND j.state IN ('queued','running'))",
+            (WAITING_NOTE,)).fetchall()  # fmt: skip
+        for row in rows:
+            if (only is not None and row["id"] != only) or technical_query_jobs.is_drafting(row["id"]):  # a person's press writes the next reply just now
+                continue
+            if (row["answered"] or "") != technical_query_auto.working(dict(row))[0]:
+                continue
+            if technical_query_follow_up.KEPT in (row["notes"] or "") or technical_query_follow_up.came_after(conn, row["id"], row["written"]):
+                continue
+            last = conn.execute("SELECT decision FROM query_decisions WHERE query_id=? AND draft_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", (row["id"], row["draft_id"])).fetchone()
+            if last is None or last[0] == "request_changes":
+                changed += conn.execute("UPDATE technical_queries SET status=CASE WHEN ? THEN 'changes_requested' ELSE 'awaiting_review' END WHERE id=? AND status='drafting'", (last is not None, row["id"])).rowcount
+    return changed
+
+
 def _repair(conn_run_id: str | None = None) -> int:
     """Put back every query a server stop left half done (its item still "preparing" or "writing" while no run is going): its state as
     it was, the item queued again. Returns how many."""

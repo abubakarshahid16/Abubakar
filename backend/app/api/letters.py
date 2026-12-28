@@ -79,6 +79,8 @@ class LetterOut(BaseModel):
     subject: str | None = None
     dated: str | None = None
     date_doubt: bool
+    #: Dates written in the letter that the app could not read, each with its label.
+    unread_dates: list[str] = []
     #: A file with this number is held, but no letter could be read in it (yet).
     unread: bool
     kind: str
@@ -135,7 +137,7 @@ class LetterSourceOut(BaseModel):
     page: int
     clause: str
     quote: str
-    found: str  # yes / picture / no
+    found: str  # yes / table / picture / no
     clause_seen: bool
 
 
@@ -169,6 +171,7 @@ class LetterTextOut(BaseModel):
     faults: list[str]
     first_letter: str | None = None
     sent_back: list[str] = []
+    points_key: str | None = None
     #: Places COMPANY has to fill in: they hold approval.
     blanks: list[str]
     by_person: bool
@@ -237,6 +240,8 @@ class ApproveIn(BaseModel):
     version: int
     #: The person says that every point to decide or to check is settled.
     settled: bool = False
+    #: The points the page showed (`points_key` of the text): a tick stands for these only.
+    points_key: str | None = None
 
 
 class CheckSendIn(BaseModel):
@@ -532,7 +537,7 @@ def approve_draft(letter: str, body: ApproveIn, scope: access.AccessScope = Depe
     """A person approves the words. Nothing is sent: COMPANY's Representative signs the letter outside the app."""
     _administrator(scope)
     row = _one(_rows(scope), letter)
-    _said(letter_reply.approve, row, body.version, body.settled, scope.user_id)
+    _said(letter_reply.approve, row, body.version, body.settled, scope.user_id, body.points_key)
     return _shown(row, scope)
 
 

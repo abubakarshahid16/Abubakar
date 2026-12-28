@@ -32,6 +32,9 @@ SWITCH_HEADING = "## AI switches"
 NAMED_SWITCHES = frozenset(
     {
         "technical_query_two_second_readers_enabled",  # two second readings of a TQ / CFC reply side by side (27 Dec 2026)
+        "technical_query_changes_only_enabled",  # its second writing gives only its changes (28 Dec 2026)
+        "technical_query_four_second_readers_enabled",  # four of them (28 Dec 2026)
+        "technical_query_whole_clauses_enabled",  # whole clauses and the bid answers that name a drawing join the TQ / CFC sessions (27 Dec 2026)
         "aim_focused_review_enabled",  # writer, checking engineer, resolution (7 Dec 2026)
         "aim_derived_figures_enabled",  # the figures a paper derives: one added AI step
         "aim_listed_papers_enabled",  # the other listed papers given to the focused review's writer and checking engineer (7 Dec 2026)

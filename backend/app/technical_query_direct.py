@@ -29,13 +29,16 @@ from . import (
     company_way_of_deciding,
     library_reader,
     numparse,
+    technical_query_changes,
     technical_query_chooser,
     technical_query_clause_exists,
+    technical_query_cost,
     technical_query_records,
     technical_query_remark,
     technical_query_second_reader,
     technical_query_sheet,
     technical_query_steps,
+    technical_query_whole_clause,
 )
 from .config import settings
 from .db import connect
@@ -43,7 +46,7 @@ from .db import connect
 log = logging.getLogger(__name__)
 
 STEP = "tq-direct"
-PROMPT_VERSION = "tq-direct-v13"
+PROMPT_VERSION = "tq-direct-v14"
 #: The longest one reply may take (seconds). The test's replies took 2 to 7 minutes.
 SECONDS = 20 * 60.0
 
@@ -98,6 +101,8 @@ IN_FORCE = "Contract papers held in more than one revision; the ones in force ar
 #: COMPANY's answers to bidders beside the task, and how much of each.
 BID_ANSWERS = """COMPANY'S WRITTEN BID ANSWERS NEAREST THIS SUBJECT (chosen by code from the contract's record of clarifications, often in other words than the query's). Read each one to its answer. One that answers this question for this same item is COMPANY's decision, for the part it covers only, unless a later contract paper changes it or safety asks for more: open its page, name it in the letter with its number, and rest that part on it. One about another item, size, service or condition decides nothing here: leave it out, or give it one note where it points the other way. They are not all the answers: search the record again in other words when a point is still open, and never write that no bid answer was found before you have done both.
 {answers}"""
+#: Said beside the bid answers while the whole clauses are laid out (`technical_query_whole_clauses_enabled`): measured with them only.
+LATER_ANSWER = "Where two of COMPANY's answers on this same item give different values, the later one, by the dates on their pages, is COMPANY's decision and takes the earlier one's place, also when it asks less: name both in the letter. Only where the dates or the item leave it open does the stricter one stand."
 BID_CHARS = 1200
 #: Beside the second engineer's points: the record looked through again in HIS words. The query's words did not lead to the answer on a subject it never names
 #: (count of 27 Dec 2026: of the 42 questions of ten CFCs the new letters left nine out with a loss; one answer stood second for his question and nowhere for the query's words).
@@ -123,10 +128,13 @@ _CONTRADICT = re.compile(r"^- (?:\[S\d{1,3}\]|[^A-Za-z\n]|\b[a-z]\)|note\b){0,20
 _SETTLE = re.compile(r"^- (?:\[S\d{1,3}\]|[^A-Za-z\n]|\b[a-z]\)|note\b){0,20}decide\s+first\b[*_]{0,3}\s?[:.,-]?[*_]{0,3}\s*", re.IGNORECASE)
 #: The fewest words of a quote that can prove anything ("shall be" stands on every page).
 QUOTE_WORDS = 4
-_SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "})
+_SAME = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " ", "\u2032": "'", "\u2033": '"'})
 
 NOT_WRITTEN = "The Claude app did not finish this reply ({why}). Nothing was saved: ask for it again."
 PICTURE_NOTE = "Read from the picture of a page, to be compared by the engineer: {names}."
+#: One line for each sentence of the letter that rests on it: its own mark leaves the letter, so nothing beside the sentence said so (28 Dec 2026).
+PICTURE_SENTENCE = "This sentence rests on the picture of a page: {sentence}"
+TABLE_NOTE = "Read from a table of a page, whose cells stand in another order in the page's own text; to be compared by the engineer: {names}."
 NUMBERS_NOTE = "Numbers in the letter that stand on no page Claude opened as text (they may be worked out or read from a picture): {numbers}. Check them."
 LOOSE_NOTES = "The letter has a line \"Notes\" of its own: check that nothing under it was meant for COMPANY's engineer only."
 KEPT_BACK_NOTE = "{n} answer(s) of the library were too long and reached Claude only in part: a page it asked for may not have been read. Ask for the reply again."
@@ -288,11 +296,36 @@ def _page_text(conn, document_id: str, first: int, last: int) -> str:
     return " ".join(f"{r['t'] or ''} {r['seen'] or ''}" for r in rows)
 
 
+#: What must stand the same in a quote from a table: its words and numbers, and each sign that changes a value.
+_CELL_WORDS = re.compile(r"(?<!\d)[.,]\d+|\w+(?:[.,]\d+)*|[<>=+\"\'\u2032\u2033\u00b1\u2213\u2248~\u2260-\u226b\u2272\u2273\u2a7d\u2a7e%\u00b0]|-(?=\s*[\d.])|/(?=\s*-)")
+#: Words in quotation marks: the marks say nothing, also behind a figure ("Class 300"). A mark left alone counts only behind a figure, as an inch or a foot.
+_IN_MARKS = re.compile(r"(?<!\w)([\"'])([^\"']+)\1(?!\w)")
+_QUOTE_SIGN = re.compile(r"(?<!\d)[\"']|(?<=\d)[\"'](?=\w)")
+
+
+def _cells(value: Any) -> str:
+    """The words of stored tables in their order; an empty cell says nothing."""
+    return " ".join(_cells(v) for v in (value.values() if isinstance(value, dict) else value)) if isinstance(value, (list, dict)) else "" if value is None else str(value)
+
+
+def in_table(conn, quote: str, document_id: str, page: int) -> bool:
+    """The quote's words stand in this order in the tables the app read on the page, only the signs between the cells differ (a comparison, a plus or minus, a decimal point and the dash of a number count): the session was given
+    that text, and the page's own text may have the cells in another order."""
+    row = conn.execute("SELECT tables_json FROM pages WHERE document_id = ? AND page_no = ?", (document_id, page)).fetchone()
+    if row is None or not row[0] or len(quote.split()) < QUOTE_WORDS:
+        return False
+    with contextlib.suppress(ValueError):  # the cells' own words, without the signs of the stored form
+        table, wanted = (" ".join(_CELL_WORDS.findall(_QUOTE_SIGN.sub(" ", _IN_MARKS.sub(r" \2 ", x.translate(_SAME).replace("''", '"').casefold())))) for x in (_cells(json.loads(row[0])), quote))
+        # a sign just outside the quote belongs to its value: "-29" cut out of "< -29"
+        return len(wanted) >= 8 and bool(re.search(rf"(?:^|(?<=[\w%\u00b0] )){re.escape(wanted)}(?=$| [\w%\u00b0])", table))
+    return False
+
+
 def checked_source(conn, source: dict, reader) -> dict:
     """The source with what code found: `words` (the page's own words, None when the quote is not there), `seen` (only a picture shows it),
     `clause_seen`. A quote that stands on the page before or after is taken from there."""
     doc, page = source["document_id"], source["page"]
-    out = {**source, "words": None, "seen": False, "clause_seen": True}
+    out = {**source, "words": None, "seen": False, "table": False, "clause_seen": True}
     if doc not in reader.ids:
         return out
     for n in (page, page + 1, page - 1):
@@ -303,7 +336,8 @@ def checked_source(conn, source: dict, reader) -> dict:
         two = _page_text(conn, doc, page, page + 1)  # a sentence that runs over the page's end
         if words := on_page(source["quote"], two):
             out |= {"words": words, "page_end": page + 1}
-    out["seen"] = out["words"] is None and source["picture"] and (doc, page) in reader.pictured
+    out["table"] = out["words"] is None and in_table(conn, source["quote"], doc, page)
+    out["seen"] = out["table"] or (out["words"] is None and source["picture"] and (doc, page) in reader.pictured)
     if out["words"] and re.match(r"\d", source["clause"]):
         number = re.match(r"[\d.]+", source["clause"]).group(0).strip(".")
         near = _page_text(conn, doc, max(1, out["page"] - 1), out["page"] + 1)
@@ -312,12 +346,34 @@ def checked_source(conn, source: dict, reader) -> dict:
     return out
 
 
+_DOTTED = r"\d{1,3}(?:\.\d{1,3}){1,6}"
+_LISTED = rf"{_DOTTED}(?:(?:\s*(?:,|&|-|\u2013)\s*(?:(?:and|or)\s+)?|\s+(?:and|or|to)\s+){_DOTTED}){{0,20}}"
+#: Clause numbers one after another, behind "clauses" or before their page: "clauses 12.2 and 12.3", "the standard, 12.2 and 12.3, page 16". A single one is
+#: no list: what follows "clause 7.1, " can be a value.
+_CLAUSES = re.compile(rf"\b(?:clauses|sections|paragraphs|articles|tables)\s+({_LISTED})(?!\s*[^\W\d_]{{1,3}}\b(?<!and)(?<!or)(?<!to)(?<!of)(?<!are))|(?<=, )({_LISTED}), pages?\s+\d", re.IGNORECASE)
+
+
+def clause_numbers(letter: str) -> set[str]:
+    """The numbers the letter gives as clauses: where to look, not what is asked. One with a unit behind it is a value."""
+    letter = _MARK.sub("", letter)
+    values = {re.match(r"[\d.,]*", raw).group(0) for raw in technical_query_whole_clause.values_of(letter).values()}
+    lists = (re.findall(_DOTTED, m.group(1) or m.group(2)) for m in _CLAUSES.finditer(letter))
+    return {n for some in lists if len(some) > 1 for n in some} - values
+
+
 def lone_numbers(letter: str, texts: str) -> list[str]:
-    """The letter's numbers of two digits or more that stand on no opened page and not in the query itself."""
+    """The letter's numbers of two digits or more, and its values of one digit with their unit, that stand on no opened page and not in the query itself."""
     held = numparse.number_keys(texts)
     held |= {-k for k in held if isinstance(k, float)}
     said = {n.raw: n.key for n in numparse.find_numbers(_MARK.sub("", letter))}
-    return [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held]
+    values, figures = technical_query_whole_clause.values_of, technical_query_second_reader._figures  # one digit stands on every page: only with its unit does it say something
+    there, mine = values(texts), values(_MARK.sub("", letter))
+    same = {re.match(r"[\d.,]*", raw).group(0) for key, raw in mine.items() if key in there}  # 4.8 cm where the page has 48 mm
+    lone = [raw for raw, key in said.items() if len(re.sub(r"\D", "", raw)) > 1 and key not in held and raw not in same]
+    bare = set(figures(technical_query_second_reader._VALUE.sub(" ", texts)))  # a table keeps the unit in its heading
+    seen = {f for m in technical_query_second_reader._VALUE.finditer(texts) for f in figures(m.group(1))}  # as written: 48 mm on the page, 48 m in the letter
+    lone += [raw for (figure, unit), raw in mine.items() if len(re.sub(r"\D", "", raw)) > 1 and (figure, unit) not in there and not bare & (written := set(figures(re.match(r"[\d.,]*", raw).group(0)))) and seen & written]
+    return [*lone, *(raw for key, raw in mine.items() if len(re.sub(r"\D", "", raw)) == 1 and key not in there)]
 
 
 # ---------------------------------------------------------------- what the session may read
@@ -390,11 +446,62 @@ def writer_facts() -> tuple[str, ...]:
     return tuple(" ".join(x.split())[:500] for x in _local("writer_facts")[:12])
 
 
+#: The search in the record failed: neither the letter nor the engineer may take it for "none was found".
+BID_NOT_SEARCHED = "COMPANY'S WRITTEN BID ANSWERS COULD NOT BE SEARCHED FOR THIS QUERY by code. Look for them yourself with find_words, and never write that none exists."
+BID_NOT_SEARCHED_NOTE = "the app could not search COMPANY's written bid answers for this query. Look whether one answers it, or ask for the reply again."
+#: The letter says that something does not stand in the papers, though some of them were out of reach.
+_NOT_FOUND = re.compile(r"\b(?:not|cannot be|could not be|no\b.{0,40}\b(?:is|was|are|were)) (?:found|located|identified)\b|\bnot (?:stated|given|contained) in\b|\b(?:is|are) silent\b|\b(?:not|never) find\b"
+                        r"|\bno (?:other |further |later )?(?:clauses?|provisions?|bid answers?)\b|\bnothing in (?:the|any|schedule|this standard)\b", re.IGNORECASE)  # fmt: skip
+#: ... and what a paper does not say. Counted over 199 stored letters (28 Dec 2026): the same words mostly speak of the letter or the query, so the paper has to be the one that says it.
+_SAYS_NOTHING = re.compile(r"\b(?:do|does) not (?:state|give|say|specify|require|ask|address|contain|cover|mention|define|set)\b|\b(?:is|are) not (?:held|available)\b|\b(?:has|have|gives?|contains?|sets?|states?) no\b", re.IGNORECASE)
+_SPEAKER = re.compile(r"\b(?:(?P<paper>documents?|papers?|contract|clauses?|standards?|specifications?|library|bid answers?|schedules?|annex(?:es)?|data ?sheets?|editions?|revisions?|notices?)"
+                      r"|letters?|repl(?:y|ies)|answers?|quer(?:y|ies)|tqs?|cfcs?|requests?|forms?|contractors?|company|vendors?|suppliers?|it|this|that|which)\b", re.IGNORECASE)  # fmt: skip
+_PAPER = re.compile(r"\b(?:documents?|papers?|contract|clauses?|standards?|specifications?|drawings?|pages?|library|bid answers?|records?|schedules?|data ?sheets?|requirements?|letters?|notices?|repl(?:y|ies)|answers?|editions?|revisions?|cop(?:y|ies)|attachments?|registers?|lists?|tables?|quer(?:y|ies)|tqs?|cfcs?|held)\b", re.IGNORECASE)
+
+
+def _not_found(text: str) -> bool:
+    """A sentence says so of the papers ("No defect was found" is about the work, "the letter gives no date" about the letter)."""
+    for x in re.split(r"(?<=[.;])\s+|\n", text):
+        if _NOT_FOUND.search(x) and _PAPER.search(x):
+            return True
+        if (m := _SAYS_NOTHING.search(x)) and (who := [*_SPEAKER.finditer(x[: m.start()])]) and who[-1]["paper"]:
+            return True
+    return False
+
+
+OUT_OF_REACH = "the letter says that something was not found, but {n} held paper(s) could not be read or handed to the AI. Where one of them could hold it, look there before you approve."
+
+
+#: The same without such a sentence: words never catch every way to say it (re-check of 28 Dec 2026), so the engineer sees it with every reply. It holds nothing. Counted, never
+#: named: whoever opens the reply later may not be allowed to know of the paper.
+NOT_ALL_READ = "{n} held paper(s) could not be read or handed to the AI for this reply. If the subject could stand in one of them, look there."
+#: The list of decisions settles cost or time, and code sees it in no sentence of the letter (re-check of 28 Dec 2026: words alone miss some).
+COST_UNSEEN = "the AI's list of decisions settles cost or time, and the app did not find the sentence of the letter that says so. Read the letter for cost and time before you approve."
+
+
+def _letter_part(answer: str, *more: str) -> str:
+    """The letter itself, without the lists and the notes round it, and what else is named ("notes")."""
+    parts = parts_of(technical_query_second_reader.split(answer)[1])
+    return plain_marks("\n".join(line for k in ("evaluation", "resolution", *more) for line in parts[k]))
+
+
+def _cost_unseen(decisions: list | None, letter: str) -> list[str]:
+    """`COST_UNSEEN` when the list settles cost or time and no sentence of the letter is held for it (or, where only the question asks for it, leaves it open)."""
+    from .technical_query_unsupported import sentences
+
+    if not technical_query_second_reader.settles_cost(decisions):
+        return []
+    text = _letter_part(letter)
+    marked = technical_query_second_reader.settles_cost(decisions, asked=False)  # a list that says so outright is not answered by "this reply does not decide the schedule"
+    seen = any(technical_query_cost.states(text[a:b]) or (not marked and technical_query_cost.leaves_open(text[a:b])) for a, b in sentences(text))
+    return [] if seen else [COST_UNSEEN]
+
+
 def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], gate, may_open: frozenset[str], points: list[str] | None = None, had: str = "") -> str:
     """COMPANY's written answers to the bidders nearest this query, chosen by code (`technical_query_bid_answers`), each with the page to open.
     `may_open`: the papers the session can open; no other is shown. `points`: the second engineer's questions, looked for instead of the query; `had`: what the writer was given before, not shown twice.
     Why (25 Dec 2026): 14 of 41 approved answers rest on one, and twice the session wrote that none was found; the words of the query are not the
-    words of the record. A help: "" when the contract holds no record or it cannot be read (logged by its class)."""
+    words of the record. "" when the contract holds none; `BID_NOT_SEARCHED` when the search failed: the session and the engineer are told."""
     from . import technical_query_auto
     from . import technical_query_bid_answers as B
     from .technical_query_contracts import contracts_in_use
@@ -408,14 +515,15 @@ def bid_answers(item: dict[str, Any], question: str, readable: frozenset[str], g
         given = gate(frozenset(e["document_id"] for e in found)) if found else frozenset()
     except Exception as exc:  # noqa: BLE001 - a help, never a reason to lose the reply
         log.info("technical query: the answers to bidders were not listed (%s)", type(exc).__name__)
-        return ""
+        return "" if points else BID_NOT_SEARCHED
     shown = []
     for e in found:
         if e["document_id"] in given:
             text = " ".join(e["text"].split())
             shown.append(f"- document_id {e['document_id']}, page {e['page_start']}: {text if len(text) <= BID_CHARS else text[:BID_CHARS].rsplit(' ', 1)[0] + ' [goes on: open the page]'}")
     shown = [x for x in shown if x not in had.splitlines()]
-    return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join(shown)) if shown else ""
+    rule = [LATER_ANSWER] if settings.technical_query_whole_clauses_enabled else []
+    return (BID_ANSWERS_AGAIN if points else BID_ANSWERS).format(answers="\n".join([*rule, *shown])) if shown else ""
 
 
 def _progress(query_id: str, stop: threading.Event, began: float):
@@ -498,21 +606,32 @@ def written(query_id: str, item: dict[str, Any], question: str, *, allowed, atta
         if answer.ended != claude_session.FINISHED:
             raise NotWritten(answer.ended)
         answer = replace(answer, seconds=round(answer.seconds + collected, 1), kept_back=answer.kept_back + (sheet or {}).get("kept_back", 0))
-        first, more, read_too, seen_too = [], {}, frozenset(), frozenset()
+        first, more, read_too, seen_too, decided = [], {}, frozenset(), frozenset(), technical_query_second_reader.split(answer.text)[0]
         if second:
             other = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own)
-            third = library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) if settings.technical_query_two_second_readers_enabled else None
-            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, third=third,
+            beside = 0 if not settings.technical_query_two_second_readers_enabled else 3 if settings.technical_query_four_second_readers_enabled else 1
+            others = [library_reader.Reader(scope.readable | may_open, hand_over=gate, note=reader._note, bare=own) for _ in range(beside)]
+            answer, first, more, seen_too = _second_read(brief, whole, "\n\n".join(p for p in (company_way_of_deciding.WAY, task, given, remark) if p), answer, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, others=others,
+                                                           out_of_work=lambda orders: _deleted("", scope.readable, gate, reader.ids, orders), lay=lambda text, points, had: _whole(text, points, had, scope.readable, gate, reader.ids), query=f"{task}\n{given}",
                                                            again=lambda points: bid_answers(item, question, scope.readable, gate, reader.ids, points, given),
                                                            plain="" if remark else "\n\n".join(p for p in (task, given) if p))  # an engineer's remark has decided: nobody chooses again
             read_too = frozenset(d for d, _p in other.opened)
+    away = reader.unread | reader.withheld | gate.refused
+    gap = [OUT_OF_REACH.format(n=len(away))] if away and _not_found(_letter_part(answer.text, "notes")) else []
+    if (unseen := _cost_unseen(decided, answer.text)) and not any(COST_UNSEEN in x for x in first):
+        first = [*technical_query_second_reader.notes(unseen), *first]
+    notes_named: set[str] = set()
+    first = [*technical_query_second_reader.notes(_deleted(answer.text, scope.readable, gate, reader.ids, named=notes_named)), *first]
+    first = [*technical_query_second_reader.notes([*([BID_NOT_SEARCHED_NOTE] if given == BID_NOT_SEARCHED else []), *gap]), *first]
     made = _made(scope, reader, answer, task, own, clauses, examples, first, more)  # the task without the old reply: a number that stood only there is still said beside the new one
+    if away and not gap:
+        made["beside"].append(NOT_ALL_READ.format(n=len(away)))
     if second and technical_query_sheet.enabled() and not sheet:
         made["beside"].append(technical_query_sheet.NOT_MADE)
     if sheet:  # its words may stand in a note: each paper of it is named, so an old reply is handed over only where all may be read
         made["named"] |= {e["document_id"] for e in [*sheet["rules"], *sheet["changes"]]} & reader.ids
         made["beside"] += [technical_query_sheet.HALF] if sheet["half"] else []
-    made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too}
+    made |= {"opened": made["opened"] | read_too, "named": made["named"] | seen_too | notes_named}
     return {**made, "clauses": clauses, "named": made["named"] | behind | learned_from, "behind_replies": behind_replies}
 
 
@@ -548,51 +667,64 @@ def _sheet(matter: str, given: str, ids: frozenset[str], gate, reader, *, run, s
     return sheet, seconds
 
 
-def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _second_read(brief: str, whole: str, matter: str, answer, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "", out_of_work=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     """(the reply without its list of decisions, written again once where a point was proven; the first notes about its decisions; their
     sources; the papers its points name). `matter`: the query as the second reader gets it (no earlier decisions as examples); `other`: the
     second reader's own look into the library; `plain`: the query alone, for the one who chooses between readings ("": nobody does); `again`: the bid answers nearest some questions;
-    `third`: the look of another second reader beside the first (None: one reads). A fault in here never costs the letter: it is held as not read a second time."""
+    `others`: the looks of further second readers beside the first (none: one reads). A fault in here never costs the letter: it is held as not read a second time."""
     from . import errors
 
     R = technical_query_second_reader
     letter = replace(answer, text=R.split(answer.text)[1])
     try:
-        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, third=third)
+        return _attacked(brief, whole, matter, answer, letter, reader, other, run=run, stop=stop, heard=heard, sheet=sheet, plain=plain, again=again, others=others, lay=lay, query=query, out_of_work=out_of_work)
     except NotWritten:
         raise
     except Exception as exc:  # noqa: BLE001 - logged by type; the first letter is kept and held for the engineer
         return errors.fell_back("technical_query_direct: the second reading failed; the first letter is kept and held", exc, (letter, R.notes([R.NOT_READ]), {}, frozenset()))
 
 
-def _looks(task: str, other, third, *, run, stop, heard) -> list[Any]:
-    """The second reading, or two side by side when `third` has a look into the library of its own (`other` counts for both afterwards). One that
-    fails leaves the other; both failing is a fault, as with one."""
+def _looks(matter: str, reply: str, other, others, *, run, stop, heard, laid: str = "") -> list[Any]:
+    """The second reading, or two or four side by side, each of `others` with a look into the library of its own (`other` counts for all afterwards). One
+    that fails leaves the rest; all failing is a fault, as with one. `laid`, the clauses cut out whole, goes to one that compares clauses only: with them
+    in both hands two worked half as long, opened fewer pages and found less (nine letters, 27 Dec 2026). Four: one
+    compares the clauses, the others have a field each (`FIELDS`)."""
     from . import errors
 
     R = technical_query_second_reader
 
-    def look(brief: str, eyes, step: str = R.STEP):
-        return run(brief, task, eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
+    def look(brief: str, eyes, step: str = R.STEP, beside_it: str = ""):
+        return run(brief, "\n\n".join(x for x in (matter, beside_it, reply) if x), eyes, step=step, feature=claude_host.TECHNICAL_QUERY, seconds=R.SECONDS, stop=stop, heard=heard)
 
-    if third is None:
-        return [look(R.BRIEF, other)]
-    with ThreadPoolExecutor(2, thread_name_prefix="tq-second") as pool:
-        both = [pool.submit(look, R.CLAUSES + R.BRIEF, other), pool.submit(look, R.OTHER_END + R.BRIEF, third, R.STEP_TOO)]
-        failed = [b.exception() for b in both]
-    other.opened |= third.opened
-    other.pictured |= third.pictured
+    if not others:
+        return [look(R.BRIEF, other, beside_it=laid)]
+    ways = ((R.CLAUSES, R.STEP, laid), *((way, f"{R.STEP}-{n}", "") for n, way in enumerate((R.OTHER_END,) if len(others) == 1 else R.FIELDS, 2)))
+    with ThreadPoolExecutor(1 + len(others), thread_name_prefix="tq-second") as pool:
+        every = [pool.submit(look, way + R.BRIEF, eyes, step, given) for (way, step, given), eyes in zip(ways, (other, *others), strict=False)]
+        failed = [x.exception() for x in every]
+    for eyes in others:
+        other.opened |= eyes.opened
+        other.pictured |= eyes.pictured
     if all(failed):
         raise failed[0]
-    return [errors.fell_back("technical_query_direct: one of two second readings failed; the other goes on", e, claude_session.Answer()) if e else b.result() for b, e in zip(both, failed, strict=True)]
+    return [errors.fell_back("technical_query_direct: one of the second readings failed; the rest goes on", e, claude_session.Answer()) if e else x.result() for x, e in zip(every, failed, strict=True)]
 
 
-def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, third=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
+def _pages_cited(letter: str) -> set[tuple[str, int]]:
+    """The pages the letter's sources name; none when it could not be read."""
+    try:
+        return {(s["document_id"], s["page"]) for s in sources_of(parts_of(letter)["sources"]).values()}
+    except NotWritten:
+        return set()
+
+
+def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other, *, run, stop, heard, sheet=None, plain: str = "", again=None, others=(), lay=None, query: str = "", out_of_work=None) -> tuple[Any, list[str], dict[int, dict], frozenset[str]]:
     R = technical_query_second_reader
 
     def proven(document_id: str, page: int, quote: str) -> bool:
         with connect() as conn:
-            return bool(checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)["words"])
+            found = checked_source(conn, {"document_id": document_id, "page": page, "clause": "", "quote": quote, "picture": False}, other)
+        return bool(found["words"] or found["table"])
 
     def left_out(listed: list | None) -> list[str]:
         return technical_query_sheet.unaccounted(sheet, listed) if sheet else []
@@ -602,12 +734,14 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         matter = f"{matter}\n\n{technical_query_sheet.SECOND}{technical_query_sheet.shown(sheet)}"
     decisions = R.split(answer.text)[0]
     found = R.faults(decisions)
-    looked = _looks(f"{matter}\n\nTHE REPLY TO CHECK:\n{answer.text}", other, third, run=run, stop=stop, heard=heard)
+    looked = _looks(matter, f"THE REPLY TO CHECK:\n{answer.text}", other, others, run=run, stop=stop, heard=heard, laid=lay(answer.text, [], matter) if lay else "")
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
     reads = [R.objections(x.text, proven) if x.ended == claude_session.FINISHED else None for x in looked]
     read = R.join(reads) if len(reads) > 1 else reads[0]
     points, cut = read or ([], 0)
+    if settings.technical_query_whole_clauses_enabled:  # measured together with it
+        R.duties(points, _pages_cited(letter.text))
     sources = {n: {"document_id": o["document_id"], "page": o["page"], "paper": "", "clause": "", "quote": o["quote"], "picture": False}
                for n, o in enumerate(points, R.FIRST_SOURCE) if o["proven"]}  # fmt: skip
     told = [(o, R.said(o, f" [S{n}]" if n in sources else "")) for n, o in enumerate(points, R.FIRST_SOURCE)]
@@ -615,7 +749,7 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     lines = [*(line for o, line in told if not R.advice_only(o)), *found, *unread, *([R.CUT.format(n=cut)] if cut else [])]
     beside = [*(R.advice(line) for o, line in told if R.advice_only(o))]
     named = frozenset(o["document_id"] for o in points) & other.ids
-    letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked))
+    letter = replace(letter, seconds=answer.seconds + max(x.seconds for x in looked), kept_back=answer.kept_back + sum(x.kept_back for x in looked))
     chosen, seconds = _chosen(plain, decisions, points, [t for _o, t in told], other, proven, run=run, stop=stop, heard=heard) if read is not None and plain else (None, 0.0)
     letter = replace(letter, seconds=round(letter.seconds + seconds, 1))
     if chosen:  # the clause decided; a rule of ours decides only what nobody chose on
@@ -631,7 +765,10 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     back = [*(chosen["back"] if chosen else []), *mended, *mend, *(R.UNSOURCED + x for x in _unsourced(letter.text))]
     if not back:
         return letter, [*R.notes(lines), *beside], sources, named
-    once_more = R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
+    if out_of_work:  # a reader asked for a system that a design note had taken out, and the writer obeyed (28 Dec 2026)
+        back += [technical_query_whole_clause.OUT_OF_WORK + x for x in out_of_work([o["better"] for o in points])]
+    single = settings.technical_query_changes_only_enabled and not sheet and not chosen
+    once_more = technical_query_changes.task(back, answer.text) if single else R.BACK.format(points="\n".join(f"- {b}" for b in back), reply=answer.text)
     if chosen and chosen["back"]:
         once_more = f"{once_more}\n\n{technical_query_chooser.FOLLOW}"
     if chosen and chosen["kept"]:
@@ -640,9 +777,16 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
         once_more = f"{once_more}\n\n{technical_query_sheet.AGAIN}"
     if again and (asked := [o["question"] or o["better"] for o in points if o["about"] != "not asked"]) and (more := again(asked)):
         once_more = f"{once_more}\n\n{more}"
+    if lay and (beside_it := lay(answer.text, points, f"{whole}\n{once_more}")):
+        once_more = f"{once_more}\n\n{beside_it}"
     new = run(brief, f"{whole}\n\n{once_more}", reader, step=STEP, feature=claude_host.TECHNICAL_QUERY, seconds=SECONDS, stop=stop, heard=heard)
     if stop.is_set():
         raise NotWritten(claude_session.STOPPED)
+    put, single_holds, single_notes = None, [], []
+    if single and new.ended == claude_session.FINISHED:  # every word that no change names stays the first letter's
+        put = technical_query_changes.put_in(answer.text, new.text, back)
+        whole_again, single_holds, single_notes = put or ("", [], [])
+        new = replace(new, text=whole_again)
     after, text = R.split(new.text)
     C = technical_query_chooser
     done = C.followed(chosen["changed"], after) if chosen else frozenset()
@@ -658,10 +802,10 @@ def _attacked(brief: str, whole: str, matter: str, answer, letter, reader, other
     told_now = list(told_now.values())
     beside = [*beside, *(f"- {x}" for x in told_now if not R.weighs(x))]
     still = [*hold, *(x for x in told_now if R.weighs(x)), *_gone(letter.text, text), *(f for f in _undecided(R.faults(after), after, settled) if f not in found),
-             *R.after_mending(decisions, after), *left_out(after)]  # fmt: skip
+             *R.after_mending(decisions, after), *left_out(after), *_cost_unseen(after, text), *(_added(letter.text, text, query, sources, other.ids) if lay or single else []), *single_holds]  # fmt: skip
     agreed = {c["line"] for c in chosen["kept"] if c["decision"] in settled} if chosen else set()
-    new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=answer.kept_back + new.kept_back)
-    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *R.notes([R.REWRITTEN]), *beside], sources, named  # nobody reads the second letter again: it always holds
+    new = replace(new, text=text, seconds=letter.seconds + new.seconds, kept_back=letter.kept_back + new.kept_back)
+    return new, [*R.notes(still), *R.notes([whole_lines.get(x, x) for x in lines if x not in agreed], again=True), *R.notes([whole_lines.get(x, x) for x in lines if x in agreed]), *([] if single else R.notes([R.REWRITTEN])), *beside, *single_notes], sources, named  # nobody reads the second letter again: it always holds
 
 
 def _chosen(matter: str, decisions, points, told: list[str], reader, proven, *, run, stop, heard) -> tuple[dict[str, Any] | None, float]:
@@ -706,9 +850,13 @@ def _unsourced(letter: str) -> list[str]:
     return [" ".join(text[a:b].split()) for a, b in found]
 
 
+#: A sentence of the evaluation that speaks of a danger: it does not leave without a word.
+_DANGER = re.compile(r"\b(?:hazard\w*|unsafe|danger\w*|explo\w+|flammable|toxic|h[2\u2082]s|confined space|electric(?:al)? shock|leak\w*|ignit\w+|fire|blast|overpressure\w*|surge|gas[ -]test\w*|asphyxia\w*)\b", re.IGNORECASE)
+
+
 def _gone(first: str, second: str) -> list[str]:
     """What the second letter no longer has, each as a note that holds: a sentence of the first one without a source (a refusal of cost or a safety
-    condition may have gone with it), and an order that names a page (unseen CFCs, 27 Dec 2026: a required lining went as "not asked")."""
+    condition may have gone with it), a danger in the evaluation, and an order that names a page (unseen CFCs, 27 Dec 2026: a required lining went as "not asked")."""
     from .technical_query_unsupported import sentences
 
     parts = parts_of(second)  # read whole before (`_written_whole`)
@@ -726,12 +874,87 @@ def _gone(first: str, second: str) -> list[str]:
         return any(2 * len(words(said) & words(x)) >= len(words(said)) for x in now)
 
     try:
-        orders = plain_marks("\n".join(parts_of(first)["resolution"]))
+        orders, why = (plain_marks("\n".join(parts_of(first)[k])) for k in ("resolution", "evaluation"))
     except NotWritten:  # the first letter could not be read: nothing to compare
-        orders = ""
+        orders = why = ""
     lost = [" ".join(orders[a:b].split()) for a, b in sentences(orders) if re.search(r"\[S\d", orders[a:b]) and not kept(orders[a:b])]
+    lost += [" ".join(why[a:b].split()) for a, b in sentences(why) if re.search(r"\[S\d", why[a:b]) and _DANGER.search(why[a:b]) and not kept(why[a:b])]
     # the numbers of the first letter's sources name other pages now
     return [*(R.REMOVED + said for said in _unsourced(first) if not any(there(said, x) for x in now)), *(R.LEFT + re.sub(r"[\"\u201c\u201d]", "", _MARK.sub("", said)) for said in lost)]
+
+
+def _whole(letter: str, points: list[dict[str, Any]], had: str, readable: frozenset[str], gate, may_open: frozenset[str]) -> str:
+    """The clauses the letter and the proven points cite, each whole, and the bid answers that name a paper the letter uses (`technical_query_whole_clause`).
+    A help: "" when it is switched off or fails (logged by its class)."""
+    from . import errors
+    from .technical_query_contracts import contracts_in_use
+
+    W = technical_query_whole_clause
+    if not settings.technical_query_whole_clauses_enabled:
+        return ""
+    try:
+        parts = parts_of(letter)
+        named = W.first_those_of([o for o in points if o["proven"]], list(sources_of(parts["sources"]).values()))
+        ids = gate(frozenset(s["document_id"] for s in named) & may_open)
+        with connect() as conn:
+            clauses, uncut = W.whole_clauses(conn, named, ids)
+            used = "\n".join([*parts["evaluation"], *parts["resolution"], *(" ".join(str(x or "") for x in r) for d in sorted(ids) for r in conn.execute(
+                "SELECT d.filename, c.title, c.document_number FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?", (d,))), *(s.get("paper") or "" for s in named), *(str(o.get(k) or "") for o in points for k in ("question", "letter", "better", "why", "quote"))])
+            numbers = W.numbers_of(used)
+            contracts = sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))
+            record = W.bid_answers(conn, contracts)
+            answers = W.answers_naming(record, numbers)
+            near = W.nearest(W.design_notes(conn, contracts), record, [f"{o['question']} {o['better']}" for o in points]) if points else []  # by the letter's orders it found nothing
+        given = gate(frozenset(e["document_id"] for e in [*answers, *near]) & may_open)
+        return W.laid(clauses, [e for e in answers if e["document_id"] in given], had, uncut, W.WRITER_CHARS if points else W.ALL_CHARS, [e for e in near if e["document_id"] in given])
+    except Exception as exc:  # noqa: BLE001 - logged by type; the letter is checked without it, as before
+        return errors.fell_back("technical_query_direct: the whole clauses were not laid out", exc, "")
+
+
+def _deleted(letter: str, readable: frozenset[str], gate, may_open: frozenset[str], orders: list[str] | None = None, named: set[str] | None = None) -> list[str]:
+    """A warning for each order that a design note seems to have taken out of the work (a stored letter ordered a deleted system, 28 Dec 2026). A help: [] when it fails."""
+    from . import errors
+    from .technical_query_contracts import contracts_in_use
+    from .technical_query_unsupported import sentences
+
+    W = technical_query_whole_clause
+    try:
+        if orders is None:
+            text = plain_marks(_BRACKET.sub(" ", "\n".join(parts_of(letter)["resolution"])))
+            orders = [" ".join(text[a:b].split()) for a, b in sentences(text)]
+        with connect() as conn:
+            found = W.deleted_items(W.design_notes(conn, sorted(gate.lets_out(frozenset(contracts_in_use(readable)) & may_open))), orders, letter)
+        given = gate(frozenset(n["document_id"] for n, _order in found) & may_open) if found else frozenset()
+        if named is not None:
+            named |= {n["document_id"] for n, _order in found} & given
+        said = W.DELETED if letter else W.OUT
+        return [said.format(name=n["name"], page=n["page_start"], document_id=n["document_id"], order=technical_query_second_reader._plain(order)) for n, order in found if n["document_id"] in given]
+    except Exception as exc:  # noqa: BLE001 - logged by type; the letter stands without this look, as before
+        return errors.fell_back("technical_query_direct: the design notes were not compared with the orders", exc, [])
+
+
+def _added(first: str, second: str, asked: str, sources: dict[int, dict], ids: frozenset[str]) -> list[str]:
+    """What the second writing brought in and its page does not carry."""
+    from . import errors
+    from .technical_query_unsupported import sentences
+
+    def said(parts: dict[str, list[str]]) -> list[str]:
+        text = plain_marks("\n".join([*parts["evaluation"], *parts["resolution"]]))
+        return [text[a:b] for a, b in sentences(text)]
+
+    if not (settings.technical_query_whole_clauses_enabled or settings.technical_query_changes_only_enabled):
+        return []
+    try:
+        before, now = parts_of(first), parts_of(second)
+        named = sources_of(now["sources"]) | sources
+        with connect() as conn:
+            def page_of(n: int) -> str:
+                s = named.get(n)
+                return _page_text(conn, s["document_id"], s["page"], s["page"] + 1) if s and s["document_id"] in ids else ""
+
+            return technical_query_whole_clause.added(said(before), said(now), asked, page_of, named)
+    except Exception as exc:  # noqa: BLE001 - logged by type; every second letter is held for the engineer anyway
+        return errors.fell_back("technical_query_direct: what the second writing added was not compared", exc, [])
 
 
 def _weaker(first: str, second: str) -> bool:
@@ -820,6 +1043,7 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     """The letter with its sources found on their pages, in the stored form of every reply."""
     from .answer import QUERY_QUOTE_LABEL
     from .technical_query_reply_format import HEADINGS, NOTES_HEADING
+    from .technical_query_unsupported import sentences
     from .verified_passages import hits_from_evidence
 
     parts = parts_of(answer.text)
@@ -828,7 +1052,8 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
     letter_lines = [*parts["evaluation"], *parts["resolution"]]
     used = list(dict.fromkeys(int(n) for line in [*letter_lines, *parts["notes"], *first] for n in _MARK.findall(line)))
     numbers: dict[int, int] = {}  # the session's source number -> the reply's
-    rows, basis, pictures, context, unseen_clauses, lost = [], [], [], [], [], []
+    rows, basis, pictures, tables, context, unseen_clauses, lost = [], [], [], [], [], [], []
+    shown: set[int] = set()  # the sources that only a picture shows
     papers: set[str] = set()
     with connect() as conn:
         for n in used:
@@ -840,7 +1065,10 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
             name = _name(conn, s) if s["document_id"] in reader.ids else ""
             if s["seen"]:
                 numbers[n] = 0  # a picture shows it: no quote to find, said beside the reply
-                pictures.append(name)
+                if s["table"] and s["document_id"] not in scope.authority:
+                    context.append(name)  # a table of the contractor's own paper is no source of COMPANY's position either
+                (tables if s["table"] else pictures).append(name)
+                shown |= set() if s["table"] else {n}
                 basis.append((n, f"- {name}"))
                 continue
             stored = s["words"] and s["document_id"] in scope.authority and scope.store(conn, {
@@ -897,14 +1125,23 @@ def _made(scope, reader, answer, task: str, own: frozenset[str], clauses: list[d
         beside.append(KEPT_BACK_NOTE.format(n=answer.kept_back))
     if pictures:
         beside.append(PICTURE_NOTE.format(names="; ".join(dict.fromkeys(pictures))))
+        whole = re.sub(r"([.!?])((?:[ \t]*\[S\d[^\[\]\n]{0,900}\])+)", r"\2\1", "\n".join(letter_lines))  # a mark behind the full stop is that sentence's
+        said = [whole[a:b] for a, b in sentences(whole)]
+        beside += [PICTURE_SENTENCE.format(sentence=_MARK.sub("", x).strip()) for x in said if shown & {int(n) for n in _MARK.findall(x)}]
+    if tables:
+        beside.append(TABLE_NOTE.format(names="; ".join(dict.fromkeys(tables))))
     if context:
         beside.append(CONTEXT_NOTE.format(names="; ".join(dict.fromkeys(context))))
-    if unseen_clauses:
-        beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
     if lost:
         beside.append(LOST_QUOTE_NOTE.format(names="; ".join(dict.fromkeys(lost))))
     if lone := lone_numbers("\n".join(letter_lines), f"{texts} {task} " + " ".join(f"{s['page']} {s['clause']}" for n, s in named.items() if n in numbers)):
+        places = clause_numbers("\n".join(letter_lines))
+        unseen_clauses += [n for n in lone if n in places]
+        lone = [n for n in lone if n not in places]
+    if lone:
         beside.append(NUMBERS_NOTE.format(numbers=", ".join(lone[:20])))
+    if unseen_clauses:
+        beside.append(CLAUSE_NOTE.format(names="; ".join(dict.fromkeys(unseen_clauses))))
     result = {"answer_type": "generated", "answer": "\n".join(out).strip(), "cited": sorted({n for n in numbers.values() if n}), "passages": passages,
               "model": f"{claude_host.MODEL_PREFIX} {answer.model}".strip(), "not_found": not rows, "page_texts": page_texts}  # fmt: skip
     return {"result": result, "evidence_ids": [r["id"] for r in rows], "beside": beside, "texts": texts, "named": frozenset(papers), "opened": frozenset(d for d, _p in reader.opened) | own}

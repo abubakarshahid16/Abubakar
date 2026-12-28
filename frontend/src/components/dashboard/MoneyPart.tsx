@@ -4,8 +4,9 @@
  * what a delay costs and what we may hold on to, in dollars worked out by code from words proven on their page; and the days that decide about money. The
  * price cut is an estimate in whole weeks and says so, and what the app does not hold is said. A server without it, or a reader who may not see it: the part stays away.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 
+import { useLast } from "./lastFigures";
 import { readMoney, startMoney, type Money, type TermPage } from "../../api/money";
 import type { Today } from "../../api/today";
 import { formatSaudi, saudiDay } from "../../format/when";
@@ -44,11 +45,11 @@ function Reading({ t, by, told }: { t: Today; by: string; /** The page has said 
 
 /** The money part's figures and reading, and its points as cards: the first one that is a risk stands among the day's decisions (`lead`), the others here. */
 export function useMoneyPart(today: string | undefined, onOpen: Open) {
-  const [money, setMoney] = useState<Money | null>(null);
-  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here && r.ok) setMoney(r.data); }); return () => { here = false; }; }, [today]);
+  const [money, setMoney] = useLast<Money | null>("money", null);
+  useEffect(() => { if (!today) return undefined; let here = true; void readMoney().then((r) => { if (here) setMoney(r.ok ? r.data : null); }); return () => { here = false; }; }, [today, setMoney]);
   const read = useCallback(() => readMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
   const start = useCallback(() => startMoney().then((r) => (r.ok ? { ...r, data: r.data.reading } : r)), []);
-  const reading = useReading(read, start, !!today), t = reading.today;
+  const reading = useReading("money-reading", read, start, !!today), t = reading.today;
   const made = t?.state === "ready" && t.made_at ? t.made_at : null;
   const day = made ? saudiDay(made) ?? today : today, on = day === today || !day ? "today" : longDay(day);
   const by = made ? `The AI\u2019s reading, ${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : "";
@@ -62,7 +63,7 @@ export function useMoneyPart(today: string | undefined, onOpen: Open) {
   // it stands apart from the reading, among what is counted: so it says itself whose words it is, of when, and who checks
   const lead: Decision | undefined = at < 0 ? undefined : { ...cards[at]!, when: "Most at risk", note: `${by}. The contract person checks it before anyone acts.${cards[at]!.note ? ` ${cards[at]!.note}` : ""}` };
   const calm = !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.length > 0;
-  return { money, points, sure: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.every((c) => !!c.side) && age <= FRESH_DAYS, old: age > FRESH_DAYS, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
+  return { money, points, sure: !!made && !reading.lost && !t!.trouble && t!.dropped === 0 && t!.cards.every((c) => !!c.side) && age <= FRESH_DAYS, /** Nothing went wrong, nothing is running, no point was taken back: its own lines may stand behind a fold. */ calm, unproven: t?.note?.includes("Not proven") ? /Not proven[^.]*(?:\.\d[^.]*)*\./.exec(t.note)?.[0] : undefined, time: made ? `${on} at ${formatSaudi(made).split(", ")[1] ?? ""}` : undefined, waiting: !today || reading.waiting, reading, made, by, lead };
 }
 
 /** Whose words the points about money are, what speaks against them, and how to ask again. */
@@ -72,7 +73,7 @@ export function MoneyReading({ part: { reading, made, by }, told = false }: { pa
       {t ? <ReadingAsk reading={reading} again={!!made} againWords="Read the letters and the contract again" question={QUESTION} busy="The AI is reading the questions, the letters and the contract. This takes a few minutes." what={made ? "The AI reads everything again. This takes a few minutes." : "The AI reads the questions, the letters and the contract, and answers in a few minutes. The contract person checks it before anyone acts."} /> : null}</>;
 }
 
-export function MoneyPart({ part, told = false }: { part: ReturnType<typeof useMoneyPart>; /** The next day's meaning stands among the day's decisions: here it is said behind a fold. */ told?: boolean }) {
+export function MoneyPart({ part, told = false, rightsTold = false }: { part: ReturnType<typeof useMoneyPart>; /** The reading of the money stands among the day's decisions. */ told?: boolean; /** The rights that run out are on the page above: the next day's meaning is not said again here. */ rightsTold?: boolean }) {
   const { money, points, reading, lead } = part, t = reading.today;
   if (!money || (!money.terms && !t)) return null;
   const terms = money.terms, gone = missingWords(money), late = terms?.late ?? null, next = terms ? nextDay(terms) : undefined;
@@ -102,9 +103,9 @@ export function MoneyPart({ part, told = false }: { part: ReturnType<typeof useM
             </Insight> : null}
           </WideAndNarrow>
           {terms.days.length + (held.length > 0 ? 0 : terms.limits.length) > 0 ? (
-            <Insight testId="money-days" title={daysTitle(terms)}>
+            <Insight testId="money-days" title={rightsTold ? "The contract\u2019s dates" : daysTitle(terms)}>
               <Stack gap={4}>
-                {next && meansRows(next.means).length > 0 ? told ? <Fold title={`What ${dayInWords(next.day)} means, and who acts`} testId="money-next-day">{meaning}</Fold> : meaning : null}
+                {next && meansRows(next.means).length > 0 && !rightsTold ? meaning : null /* told among the rights that run out */}
                 <TimeLine label="Days that decide about money" moments={momentsOf(terms).map((m) => ({ key: m.key, when: m.when, name: m.name, gap: m.gap, state: m.state, words: <TimeWords lines={m.lines} source={m.at ? <Page at={m.at} /> : null} /> }))} />
                 {held.length > 0 ? null : limits}
               </Stack>

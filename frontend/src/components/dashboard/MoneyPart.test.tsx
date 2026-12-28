@@ -2,6 +2,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { forgetLast } from "./lastFigures";
+
 import { readMoney, type Money } from "../../api/money";
 import { Decisions } from "../kit/KitManager";
 import { actOn, matterOf, Why } from "./cardActs";
@@ -30,7 +32,7 @@ function Page({ onOpen }: { onOpen: () => void }) {
   return <>{part.lead ? <Decisions id="d" title="To decide" decisions={[part.lead]} /> : null}<MoneyPart part={part} /></>;
 }
 const show = () => { const onOpen = vi.fn(); render(<Page onOpen={onOpen} />); return onOpen; };
-beforeEach(() => answer(MONEY));
+beforeEach(() => { forgetLast(); return answer(MONEY); });
 
 it("shows what a delay costs, when the next money day comes, and says who acts with one button a card", async () => {
   const onOpen = show();
@@ -199,4 +201,17 @@ describe("the button of a point about a letter", () => {
   it("opens the question first when the title names it", () => {
     expect(actOn(card("Answer TQ-5 now", [], { letters: [theirs] }), vi.fn()).go).toBe("Open TQ-5");
   });
+});
+
+it("the next day's meaning is left out only where the rights that run out are really on the page", async () => {
+  const at = MONEY.terms!.days[0]!.at, means = { for_us: "After it KJO pays nothing for a conflict.", do: "Note each report.", who: "Contract person" };
+  answer({ ...MONEY, terms: { ...MONEY.terms!, days: [{ id: "conflicts", day: "2026-03-20", left: 10, at, means }] } } as never);
+  function Part({ rights }: { rights: boolean }) { return <MoneyPart part={useMoneyPart("2026-03-10", () => undefined)} told rightsTold={rights} />; }
+  const { unmount } = render(<Part rights={false} />);
+  expect(await screen.findByText(means.for_us)).toBeInTheDocument(); // the reading of the day is allowed, but shows nothing yet
+  expect(screen.getByText(/^Next important date: 20 March 2026/)).toBeInTheDocument();
+  unmount();
+  render(<Part rights />);
+  expect(await screen.findByText("The contract\u2019s dates")).toBeInTheDocument();
+  expect(screen.queryByText(means.for_us)).toBeNull();
 });

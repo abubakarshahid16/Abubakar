@@ -200,7 +200,7 @@ def test_the_session_that_opens_the_papers_gets_them_too_and_they_prove_no_numbe
     assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == "" and "spec" not in gate.given
     assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset({"std"})) == ""  # the session cannot open it
     monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
-    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == ""
+    assert D.bid_answers(item, "x", frozenset(readable), gate, frozenset(readable)) == D.BID_NOT_SEARCHED
 
 
 def test_a_paper_is_searched_for_its_record_once_and_again_when_it_is_read_in_anew(library, monkeypatch):  # noqa: F811
@@ -214,3 +214,42 @@ def test_a_paper_is_searched_for_its_record_once_and_again_when_it_is_read_in_an
         assert B.entries(conn, ["std"]) == [] and len(looked) == 2  # what one person may read never brings another paper in
         conn.execute("UPDATE pages SET rowid = rowid + 1000 WHERE document_id='spec'")
         assert B.entries(conn, ["spec", "std"]) == first and len(looked) == 3
+
+
+def test_a_scanned_record_is_read_from_its_recognised_words(library):  # noqa: F811
+    with db.connect() as conn:
+        for n in (2, 3):
+            conn.execute("INSERT OR REPLACE INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec',?,'',0,0)", (n,))
+            conn.execute("INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, mean_conf, low_conf_boxes, box_count, seconds, recognised_at, batch_no) "
+                         "VALUES ('spec', ?, ?, 90, 'e', 'm', 300, 0.9, 0, 1, 1, 'x', 0)", (n, FENCE if n == 2 else GATE))  # fmt: skip
+    with db.connect() as conn:
+        B._SEEN.clear()
+        assert B.records_of(conn, ["spec"])["spec"][1] == {2, 3}
+
+
+def test_a_search_that_failed_is_said_and_never_taken_for_none_found(library, monkeypatch):  # noqa: F811
+    from app import technical_query_direct as D
+
+    from .test_tq_direct import PLAN, TESTED, draft, letter, played
+
+    monkeypatch.setattr(B, "nearest", lambda *a: 1 / 0)
+    run = played(letter([PLAN, TESTED]))
+    seen = []
+
+    def listen(system, task, reader, **kw):
+        seen.append(task)
+        return run(system, task, reader, **kw)
+
+    answer = draft(*library, listen)["result"]["answer"]
+    assert D.BID_NOT_SEARCHED in seen[0] and "could not search COMPANY's written bid answers" in answer.split("Notes")[-1]
+
+
+def test_only_the_passages_of_papers_with_bid_answers_are_read(library):  # noqa: F811
+    _record()
+    asked: list[str] = []
+    with db.connect() as conn:
+        conn.set_trace_callback(asked.append)
+        found = B.entries(conn, ["spec", "std"])
+        conn.set_trace_callback(None)
+    chunks = [q for q in asked if "FROM chunks" in q]
+    assert found and len(chunks) == 1 and "'spec'" in chunks[0] and "'std'" not in chunks[0]

@@ -284,6 +284,50 @@ def test_a_cited_standard_the_library_holds_is_not_counted_missing():
     assert body["standards_referenced_missing"] == 1
 
 
+def test_what_each_paper_names_is_remembered_until_its_text_changes_and_agrees_with_the_slow_way(monkeypatch):
+    """28 Dec 2026: every opening read and searched the whole text of every submittal. The figures are the same, the text is read once."""
+    from app import applicability, datasheets, standards_inventory
+
+    texts = {"doc_a": "Design per SAES-L-132 and API RP 520 Pt-1.", "doc_b": "To 32-SAMSS-004, API 520 Part 1, ASME B31.3 and SAES L 132."}
+    held = _document("doc_l132", "COMPANY_STANDARD")
+    _document("doc_contract", "CONTRACT_DOCUMENT")
+
+    def write(doc, n, text):
+        with db.connect() as conn:
+            conn.execute("INSERT INTO chunks (id,document_id,filename,ordinal,page_start,page_end,text,token_count,content_hash)"
+                         " VALUES (?,?,'x.pdf',?,1,1,?,10,?)", (f"{doc}-{n}", doc, n, text, f"{doc}-{n}"))
+
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET filename='SAES-L-132.pdf' WHERE id='doc_l132'")
+    for doc, text in texts.items():
+        write(_document(doc, "CONTRACTOR_SUBMITTAL"), 0, text)
+    write("doc_contract", 0, "ISO 15156 applies.")  # a contract is no submittal: not in these two figures
+    allowed = ("doc_a", "doc_b", held, "doc_contract")
+
+    def slow_way():
+        library, named, missing = applicability._library(frozenset(allowed)), set(), set()
+        for text in texts.values():
+            names = applicability.rule_names(datasheets.referenced_standards(text))
+            named |= {applicability.normalise_identifier(n) for n in names}
+            missing |= {applicability.normalise_identifier(n) for n in applicability.missing_references(library, names)}
+        return len(named), len(missing)
+
+    read = []
+    real = standards_inventory.read_citations
+    monkeypatch.setattr(standards_inventory, "read_citations", lambda doc, families: read.append(doc) or real(doc, families))
+
+    def figures(*ids):
+        body = _dashboard(*ids)
+        return body["standards_referenced_total"], body["standards_referenced_missing"]
+
+    assert figures(*allowed) == slow_way() and sorted(read) == ["doc_a", "doc_b"]
+    assert figures(*allowed) == slow_way() and len(read) == 2  # nothing read again
+    write("doc_a", 1, "Also NFPA 30.")
+    texts["doc_a"] += " Also NFPA 30."
+    assert figures(*allowed) == slow_way() and read[2:] == ["doc_a"]
+    assert figures("doc_a", held)[0] < figures(*allowed)[0]  # what is remembered of a paper is never told to who may not read it
+
+
 def test_V2_only_the_latest_review_of_each_paper_is_counted_and_the_card_says_so():
     """V2 (audit): 87 runs over 5 papers made "82 awaiting a decision" and "81 need attention". Each paper counts once,
     by its latest run; the older runs are reported apart."""

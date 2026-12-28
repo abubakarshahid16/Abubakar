@@ -108,7 +108,7 @@ def test_the_mailbox_import_reads_a_word_attachment_but_not_a_picture(monkeypatc
         "id": "q1",
         "messages": [
             {
-                "provider_message_id": "m1",
+                "id": "row1", "provider_message_id": "m1",
                 "attachments": [
                     {"id": "s1", "document_id": None},
                     {"id": "s2", "document_id": None},
@@ -117,6 +117,7 @@ def test_the_mailbox_import_reads_a_word_attachment_but_not_a_picture(monkeypatc
         ]
     }
     monkeypatch.setattr(W, "import_message", lambda *a, **k: (stored, False))
+    monkeypatch.setattr(W, "_papers_in", lambda _message: (set(), False))  # nothing is stored here
     client = SimpleNamespace(
         message=lambda mid: message,
         raw_message=lambda mid: b"raw",
