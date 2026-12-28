@@ -142,12 +142,12 @@ class T(unittest.TestCase):
                  "moved": base[4 * M:8 * M] + base[:4 * M] + base[8 * M:], "shifted": b"!" + base, "one byte": base[:7 * M] + b"?" + base[7 * M + 1:]}
         most = {"grown": 2.3 * M, "shrunk": 0.2 * M, "small now": 5.3 * M, "moved": 0.2 * M, "shifted": 12.5 * M, "one byte": 0.2 * M}
         for name, content in cases.items():
-            with self.subTest(name):
-                (self.data / "big.bin").write_bytes(content)
-                s = self.backup()
-                r = self.send(s, restore=False)
-                self.good(r, s, restore=False)
-                self.assertLess(r.done["bytes_sent"], most[name])
+            print(name)  # pytest shows it when it fails; a subTest is counted as one more run by GitHub's count
+            (self.data / "big.bin").write_bytes(content)
+            s = self.backup()
+            r = self.send(s, restore=False)
+            self.good(r, s, restore=False)
+            self.assertLess(r.done["bytes_sent"], most[name])
 
     def test_cut_connection_goes_on(self):
         (self.data / "big.bin").write_bytes(self.rnd.randbytes(12 * M))
@@ -332,11 +332,11 @@ sys.exit(subprocess.run([sys.executable,"-B",{str(PROG)!r},"serve"]).returncode)
         s = self.backup()
         for pattern in ("*", "rag_*", "*.sqlite", "rag_intelligence.sqlite", "uploads", "upload?/", "uploads/p1.pdf", "page_images",
                         "*.lock", "technical_query_mail/deep", "query_*", "[q]uery_returns"):
-            with self.subTest(pattern):
-                self.nothing(self.send(s, out=[pattern]), s, "which must always go")
+            print(pattern)  # pytest shows it when it fails; a subTest is counted as one more run by GitHub's count
+            self.nothing(self.send(s, out=[pattern]), s, "which must always go")
         for pattern in ("/uploads", "../x", "", " / "):
-            with self.subTest(pattern):
-                self.nothing(self.send(s, out=[pattern]), s, "not a path inside the data folder")
+            print(pattern)  # pytest shows it when it fails; a subTest is counted as one more run by GitHub's count
+            self.nothing(self.send(s, out=[pattern]), s, "not a path inside the data folder")
         r = self.send(s, "--private", self.d / "not-there.json")
         self.assertEqual(r.returncode, 2)
         self.assertIn("private file is missing", r.stderr)
