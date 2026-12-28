@@ -134,7 +134,12 @@ def files_missing(conn, query_id: str) -> str | None:
         "'%.docx' OR LOWER(a.filename) LIKE '%.zip') AND NOT EXISTS (SELECT 1 FROM query_attachments b JOIN query_messages n ON n.id = b.message_id "
         "WHERE n.query_id = m.query_id AND n.is_inbound = 1 AND n.received_at > m.received_at AND b.filename = a.filename AND (b.document_id IS NOT NULL "
         "OR b.scan_status = 'zip_opened')) ORDER BY a.rowid", (query_id, UNREADABLE, FLAGGED, NOT_OPENED))]  # fmt: skip
-    return f"Not read, so this reply does not know what stands in it: {', '.join(names)}. Open the e-mail and look." if names else None
+    out = [f"Not read, so this reply does not know what stands in it: {', '.join(names)}. Open the e-mail and look."] if names else []
+    if conn.execute(  # beside a person's work nothing is written again by itself
+            "SELECT 1 FROM query_events WHERE query_id = ? AND event = 'attachment_linked' AND created_at > (SELECT MAX(created_at) FROM query_drafts WHERE query_id = ?)",
+            (query_id, query_id)).fetchone():  # fmt: skip
+        out.append("A file of the e-mail was added after this reply was written: this reply does not know it.")
+    return " ".join(out) or None
 
 
 def lines(conn, item: dict) -> list[str]:

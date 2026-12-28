@@ -210,6 +210,46 @@ def test_a_late_file_is_used_although_another_one_stops_the_import_again(poll, m
     assert _files()["two.pdf"][0] and len(again) == 2
 
 
+def test_a_file_still_to_come_when_another_late_one_was_used_is_used_too(poll, monkeypatch):
+    again = []
+
+    def refresh(q, *_a, **_k):
+        again.append(q)
+        with db.connect() as conn:
+            conn.execute("UPDATE query_evidence_jobs SET created_at='2099-01-01T00:00:00Z' WHERE query_id=?", (q,))
+
+    monkeypatch.setattr("app.technical_query_auto.refresh", refresh)
+    client = _Gmail([("form.pdf", GOOD), ("one.pdf", _pdf(["Invented first"])), ("two.pdf", _pdf(["Invented second"]))])
+    get, broken = client.attachment, {"one.pdf": ValueError("x")}
+
+    def ask(message, name):
+        if name in broken:
+            raise broken[name]
+        return get(message, name)
+
+    client.attachment = ask
+    _by_hand(client, last_try=True)
+    with db.connect() as conn:  # two.pdf is as if it had not been there yet
+        conn.execute("UPDATE query_attachments SET document_id=NULL, scan_status='pending' WHERE filename='two.pdf'")
+    broken = {"two.pdf": httpx.ConnectError("no network")}
+    with pytest.raises(httpx.ConnectError):
+        _by_hand(client)
+    broken = {}
+    _by_hand(client)
+    assert len(again) == 2
+    _by_hand(client)
+    assert len(again) == 2  # nothing new came
+
+
+def test_a_file_added_after_the_reply_of_a_person_is_said_beside_it(poll):
+    poll(_Gmail([("form.pdf", GOOD)]))
+    with db.connect() as conn:
+        q = conn.execute("SELECT query_id FROM query_messages WHERE provider_message_id='m1'").fetchone()[0]
+        assert technical_query_unread.files_missing(conn, q) is None
+        conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES ('d1',?,1,'b','2020-01-01T00:00:00Z')", (q,))
+        assert "added after this reply" in technical_query_unread.files_missing(conn, q)
+
+
 def test_a_file_sent_again_later_is_not_called_unread(poll):
     poll(_Gmail([("enclosure.pdf", NO_PDF), ("form.pdf", GOOD)]))
     with db.connect() as conn:

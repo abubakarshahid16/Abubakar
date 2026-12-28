@@ -184,6 +184,15 @@ def _papers_in(message_id: str) -> tuple[set[str], bool]:
     return {r["id"] for r in rows if r["document_id"] or r["split_at"]}, any(_given_up(r) for r in rows)
 
 
+def _prepared_since(query_id: str, at: str | None) -> bool:
+    """The query was prepared after this e-mail was stored: without the files that were still to come."""
+    from . import technical_query_jobs
+
+    with connect() as conn:
+        job = technical_query_jobs.latest(conn, query_id)
+    return bool(job and at and str(job["created_at"]) >= str(at))
+
+
 #: The e-mails whose papers Google did not hand over once, while the app looked for a letter.
 _WAITED: set[tuple[str, str]] = set()
 
@@ -294,7 +303,8 @@ def _process_message(
             else:
                 log.warning("gmail import: an attachment was not stored (%s)", type(exc).__name__)
                 _not_stored(stored["id"], GIVEN_UP)
-    came_late = waited and bool(_papers_in(stored_message["id"])[0] - before)  # a file given up before is here now: the e-mail is looked at again
+    # a file came that a reply was prepared without: the e-mail is looked at again
+    came_late = bool(_papers_in(stored_message["id"])[0] - before) and (waited or _prepared_since(item["id"], stored_message.get("created_at")))
     if failed and not came_late:  # the other files are in; the reply is prepared when this one is too
         raise failed
     if came_late:
