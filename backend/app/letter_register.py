@@ -3,6 +3,7 @@ that it loads back here (`letter_log`) with the same values. Every text is writt
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from io import BytesIO
 from typing import Any
@@ -41,6 +42,11 @@ def _status(row: dict[str, Any]) -> str | None:
     return said or ("Closed" if state == letters.CLOSED else "Open")
 
 
+def _written(number: str, raw: dict[str, str]) -> str:
+    """A number as the log wrote it, else with the four digits the log reader needs."""
+    return raw.get(letters.key(number)) or re.sub(r"-L-(\d+)", lambda m: f"-L-{int(m[1]):04d}", number)
+
+
 def _stage(row: dict[str, Any]) -> str | None:
     if row["aside"] in ("cancelled", "duplicate"):
         return "Cancelled" if row["aside"] == "cancelled" else "Duplicate Request"
@@ -49,13 +55,13 @@ def _stage(row: dict[str, Any]) -> str | None:
 
 def _line(n: int, row: dict[str, Any], logged: dict, seen: set[str]) -> list[Any]:
     # confirmed links, and the replies the log itself names; a refused one is not among the row's replies, a hidden one is never written
-    named = {letters.key(n) for n in logged.get("replies", [])}
+    named = {letters.key(n): n for n in logged.get("replies", [])}
     replies = [r for r in row["replies"] if (r["link"] == letters.CONFIRMED or r["letter"] in named) and not r["letter"].startswith("hidden-")]
     wanted = row["reply_needed"]
     return [
         n, row["reference"], _day(row["dated"]), " ".join(a for a in logged.get("answers", []) if letters.key(a) in seen), row["subject"],
         None if wanted is None else "Yes" if wanted else "No", _day(row["due"]), row["person"], row["sent_to"], row["came_back"],
-        " ".join(r["reference"] for r in replies), _day(logged.get("replied_on")), _stage(row), _status(row), row["their_status"], row["note"],
+        " ".join(_written(r["reference"], named) for r in replies), _day(logged.get("replied_on")), _stage(row), _status(row), row["their_status"], row["note"],
     ]  # fmt: skip
 
 
