@@ -18,6 +18,7 @@ from .. import (
     letter_log,
     letter_mail,
     letter_reader,
+    letter_register,
     letter_reply,
     letter_reply_docx,
     letter_stages,
@@ -540,6 +541,17 @@ def get_checks_file(scope: access.AccessScope = Depends(access.current_scope)) -
     if not found:
         raise HTTPException(status_code=404, detail="no letter of ours was checked yet")
     return _word(letter_reply_docx.checks(found, len(ours) - len(found), technical_query_inbox.today()), "our-letters-checked")
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/api/letters/register.xlsx", response_class=Response, responses={200: {"content": {_XLSX: {"schema": {"type": "string", "format": "binary"}}}}})
+def get_register(scope: access.AccessScope = Depends(access.current_scope)) -> Response:
+    """The letter register as an Excel file, with the column names of an office's own log."""
+    _administrator(scope)
+    name = f"letter-register-{technical_query_inbox.today().isoformat()}.xlsx"
+    return Response(letter_register.workbook(_rows(scope)), media_type=_XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.post("/api/letters/write", response_model=LettersOut, responses=schemas.ERRORS_422)

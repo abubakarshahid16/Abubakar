@@ -9,7 +9,7 @@ import type { Result } from "../../api/client";
 import { lettersApi, type Letter, type LetterKind, type Letters } from "../../api/letters";
 import { findIn } from "../../format/findIn";
 import { formatDay } from "../../format/when";
-import { Fold, LinkButton, Notice, ShowMore, SectionTitle, Small, Stack, StatusChip, TextField } from "../kit/Kit";
+import { Fold, LinkButton, Notice, ShowMore, SectionTitle, Small, Stack, StatusChip, TextField, ButtonLink, Row } from "../kit/Kit";
 import { Band, ChipGroups, CountChip, ListAndRecord, ListBar, RecordTable, TypeLabel } from "../kit/KitInsight";
 import { PaperSign } from "../kit/PaperSign";
 import { ReadTheLetters } from "./LetterAsks";
@@ -96,6 +96,7 @@ export function LettersList({ start = "open", asked = null }: { start?: LetterFi
         <div ref={listRef} className="kit-wrap-last">
           <Stack gap={4} label="Every letter">
             <SectionTitle>Every letter</SectionTitle>
+            {data.may_change ? <Row><ButtonLink size="sm" href="/api/letters/register.xlsx">Register as Excel</ButtonLink></Row> : null}
             {data.may_change ? <ReadTheLetters letters={data} onRead={take} /> : null}
             {data.may_change ? <WriteTheLetters letters={data} ours={filter === "ours"} onRead={take} /> : null}
             <ChipGroups label="Which letters" groups={[{ name: "Ours to do", chips: chips(["open", "late", "confirm"]) }, { name: "Under way and finished", chips: chips(["written", "done"]) }, { name: "Other lists", chips: chips(["ours", "all"]) }]} />

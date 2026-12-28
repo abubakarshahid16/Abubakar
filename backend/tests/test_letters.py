@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi import HTTPException
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from starlette.datastructures import UploadFile
 
 from app import access, db, letter_log, letter_reader, letter_stages, letters
@@ -1106,3 +1106,26 @@ def test_a_note_alone_does_not_reopen_a_letter_whose_reply_is_linked():
     letters.link(A + "15", B + "14-31", True, "u1")
     before = _row(A + "15")["state"]
     assert _stage_of(note="filed")["state"] == before == letters.ANSWERED
+
+
+def test_the_register_as_excel_loads_back_with_the_same_values(monkeypatch):
+    monkeypatch.setattr(tq, "enabled", lambda: True)
+    rows, _ = letter_log.read(
+        _office_log(
+            (MINE + "00015", date(2031, 12, 1), "PUMPS", "Y", date(2031, 12, 11), "To: AAA", "REF-2", "3. In Evaluation - PMT", "Open", "Under sign"),
+            (MINE + "00016", date(2031, 12, 2), "VALVES", "N", None, None, None, None, "Info", None),
+        )
+    )
+    letters.load_log(rows, "u1")
+    letters.stage(A + "15", "u1", {"note": "=1+1"})
+    got = api.get_register(scope=ALL())
+    assert got.headers["content-disposition"].endswith('.xlsx"')
+    again, left = letter_log.read(got.body)
+    assert left == 0 and [r.reference for r in again] == [r.reference for r in rows]
+    first = again[0]
+    assert (first.subject, first.dated, first.due, first.reply_wanted, first.sent_to, first.came_back, first.their_status, first.status) == (
+        "PUMPS", date(2031, 12, 1), date(2031, 12, 11), True, "To: AAA", "REF-2", "Under sign", "Open")
+    assert first.stage == "3. In evaluation, project team"
+    assert (again[1].status, again[1].reply_wanted) == ("Info", False)
+    cells = [c for row in load_workbook(io.BytesIO(got.body))["Contractor IN"].iter_rows() for c in row]
+    assert not [c for c in cells if c.data_type == "f"]
