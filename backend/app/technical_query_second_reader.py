@@ -9,7 +9,7 @@ alone and in one pass, its own note named the stricter one, and no check after t
   4. What is proven and does not ask less of the contractor goes back to the writer once (first trial, 26 Dec 2026: a point that the letter
      "asks too much" talked the writer out of the right reading; a quote that stands on its page does not make the point right). That point
      is an ordinary note. Every question the second letter answers otherwise is said in a note that holds
-     (`changes`); one that asks less on a matter of safety is not used (`first_stays`).
+     (`changes`), with both answers; one that asks less on a matter of safety comes first.
   5. The other points stay the first notes, in the words that hold approval, also after the second writing: only the engineer clears them. A
      second reading that did not finish holds as well.
 None of this changes a word of the letter. Way back: TECHNICAL_QUERY_SECOND_READER_ENABLED=false.
@@ -122,7 +122,7 @@ _WAYS = re.compile(r"\b(open|close|above|below|before|after|upstream|downstream|
 #: Words that turn an answer when one takes the place of another; one of them only added or dropped is another wording.
 _SWAPS = re.compile(r"\b(contractor|company|vendor|include|approve|manual|automatic|carbon|stainless|one|two|three|four|five|six|half|double|single|all|each)(?:s|d|ed)?\b")
 _COSTS = re.compile(r"\b(?:costs?|price|pay(?:s|ment)?|claim|time|schedule|delay)\b", re.IGNORECASE)
-DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, or asked less on a matter of safety, or could not be compared there. See whether an open point is right: then ask for the reply again with a remark."
+DROPPED = "a second letter was written after the second reading and is not used, because it was not whole, rested on a doubt alone and asked less, or could not be compared on a matter of safety. See whether an open point is right: then ask for the reply again with a remark."
 CUT = "{n} more point(s) of the second reader could not be read or are not shown here. Ask for the reply again, or compare the decisions with their pages."
 #: Two readings are taken for the same one from this share of common words and figures on.
 CLEAR = 0.3
@@ -424,58 +424,6 @@ def _alike(a: Any, b: Any) -> float:
     return len(one & two) / len(one | two) if one | two else 0.0
 
 
-def _easings(before: list | None, after: list | None, points: list[dict[str, Any]], decided: frozenset[str]):
-    """For each question of the first list that had an easier reading: ("less", the decision, the reading now used), or ("unknown", ...) when it
-    cannot be compared (its id is gone, or its reading is written in quite other words)."""
-    used = {str(d.get("id") or ""): d["readings"][d["used"] - 1]["says"] for d in after}
-    lighter = {str(d.get("id") or "") for d in after if d["readings"][d["used"] - 1]["asks"] == "less"}
-    ids = [_key(d) for d in before]
-    for d in before:
-        mine_only = _key(d) and ids.count(_key(d)) == 1  # one id for two questions, or none: nothing is let through
-        named = [o for o in points if o["proven"] and mine_only and _names(o, _key(d))]
-        if named and any(map(_may_ask_less, named)) and all(o["effect"] != "unsafe" and o["asks"] != "more" for o in named):
-            continue
-        if mine_only and (_key(d) in decided or (_unasked(d) and str(d["id"]) not in used)):
-            continue
-        mine = d["readings"][d["used"] - 1]
-        easier = [r["says"] for r in d["readings"] if _ASKS[r["asks"]] < _ASKS[mine["asks"]]]
-        if not easier:
-            continue
-        now = used.get(str(d.get("id") or "no id"))
-        kept, less = _alike(now, mine["says"]), max(_alike(now, says) for says in easier)
-        if now is None or max(kept, less) < CLEAR or less == kept:
-            yield "unknown", d, now
-        elif less > kept and (str(d.get("id") or "") in lighter or _eases(mine["says"], now, easier)):
-            yield "less", d, now
-
-
-#: Words that can take back a part of what stands before them.
-_EITHER = re.compile(r"\b(?:or|unless|except\w*|may|only|instead|either|up to|at least one|optional\w*)\b", re.IGNORECASE)
-
-
-def _eases(mine: str, now: str, easier: list[str]) -> bool:
-    """The new answer is one of the easier readings, lacks a value of the old one, or takes something back ("or", "unless", another direction, a "no" more).
-    Likeness of words alone is no proof: "above the seal and above the roof" shares more words with an easier reading of the roof than with the old answer, and
-    a good second letter was thrown away for it (whole run of 28 Dec 2026). Such an answer is used and holds by name (`NEARER`)."""
-    from .technical_query_whole_clause import values_of
-
-    a, b = (re.sub(r"\b(?:not?|never) (?:less|lower|smaller|shorter) than\b", " ", _plain(x, whole=True).casefold()) for x in (mine, now))
-    one, two = set(_SWAPS.findall(a)), set(_SWAPS.findall(b))
-    return (any(same_words(now, x) for x in easier) or bool(set(values_of(a)) - set(values_of(b))) or len(_EITHER.findall(b)) > len(_EITHER.findall(a))
-            or bool(set(_WAYS.findall(a)) - set(_WAYS.findall(b)) and set(_WAYS.findall(b)) - set(_WAYS.findall(a))) or sense(a)[1] != sense(b)[1]
-            or bool(one - two and two - one))  # fmt: skip
-
-
-def eased(before: list | None, after: list | None, points: list[dict[str, Any]] = (), decided: frozenset[str] = frozenset()) -> bool | None:
-    """The second list uses, for a question of the first (the same id), the reading the first one named as asking less than its own. None: a
-    question that had an easier reading cannot be compared. A decision on something a later contract paper removed (`points`) may ask less, and
-    one nobody asked may go: both are said in a note. `decided`: the ids a clause decided otherwise (`technical_query_chooser`), also said."""
-    if NO_LIST in faults(before) or NO_LIST in faults(after):
-        return None
-    ways = [way for way, _d, _now in _easings(before, after, points, decided)]
-    return True if "less" in ways else None if ways else False
-
-
 def sense(text: str) -> tuple[list[str], int]:
     """The figures of a sentence and how often it says no: what must stay when its other words change."""
     bare = re.sub(r"\[[^\[\]]{0,60}\]|\b(?:clause|section|paragraph|table|page)s?\s+[\d.]*\d", " ", text, flags=re.IGNORECASE)
@@ -538,9 +486,9 @@ def _nearer_easier(d: dict[str, Any], now: str) -> bool:
     return bool(easier) and max(easier) > _alike(now, mine["says"])
 
 
-def changes(before: list | None, after: list | None, grounds: dict[str, str]) -> dict[str, str]:
+def changes(before: list | None, after: list | None, grounds: dict[str, str], danger: frozenset[str] = frozenset()) -> dict[str, str]:
     """{id: the note} for each question the second letter answers with another reading than the first, whatever it asks (a decision that
-    is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it. Marks of 26 and 27 Dec 2026: the three second letters that an earlier
+    is gone is said by `after_mending`), and for each question only the second one decides; safety and what asks less come first. `grounds`: what a page said on it; `danger`: the ids that are a matter of safety (`on_safety`). Marks of 26 and 27 Dec 2026: the three second letters that an earlier
     rule threw away because they asked less were each the better one, so the engineer is told now."""
     if NO_LIST in faults(before) or NO_LIST in faults(after):
         return {"": NOT_COMPARED}
@@ -550,7 +498,7 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
         if theirs is None or same_words(mine["says"], theirs["says"]):
             continue
         asks = next((x["asks"] for x in d["readings"] if same_words(x["says"], theirs["says"])), theirs["asks"])
-        more = (SAFETY if _hazard(d) or theirs["hazard"] else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else NEARER if _nearer_easier(d, theirs["says"]) else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
+        more = (SAFETY if _hazard(d) or theirs["hazard"] or _key(d) in danger else "") + (LESS if _ASKS[asks] < _ASKS[mine["asks"]] else NEARER if _nearer_easier(d, theirs["says"]) else "") + (OTHER if _turns(mine["says"], theirs["says"]) else "") + (COST if _COSTS.search(str(d.get("question"))) else "") + grounds.get(_key(d), "")
         out[_key(d) if _key(d) not in out else f"{_key(d)} {n}"] = CHANGED.format(question=_plain(d.get("question")) or "not named", mine=_plain(mine["says"]), now=_plain(theirs["says"]), more=more)
     for n, d in enumerate(after):
         mine = d["readings"][d["used"] - 1]
@@ -559,29 +507,28 @@ def changes(before: list | None, after: list | None, grounds: dict[str, str]) ->
     return dict(sorted(out.items(), key=lambda x: (SAFETY not in x[1], LESS not in x[1], not weighs(x[1]))))
 
 
-def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]]) -> bool:
-    """The second letter asks less on a matter of safety, whoever decided it, or its list is unreadable and the first one
-    had an easier answer to a hazard: the first letter stays."""
-    def safety(d: dict[str, Any]) -> bool:
-        return _hazard(d) or _key(d) in marked or any(o["effect"] == "unsafe" and (_names(o, _key(d)) if o["decision"] else _of(o, d)) for o in points)
+def on_safety(before: list | None, after: list | None, points: list[dict[str, Any]]) -> frozenset[str]:
+    """The ids of the first list's decisions that are a matter of safety, whoever says so: either list, or a point the second reader calls unsafe."""
+    if NO_LIST in faults(before):
+        return frozenset()
+    marked = {_key(d) for d in after if _hazard(d)} - {""} if NO_LIST not in faults(after) else set()
 
     def _of(o: dict[str, Any], d: dict[str, Any]) -> bool:
         """A point that names no decision speaks of this one: else one such point made every decision of the letter a matter of safety."""
         asked = f"{d.get('question')} {d['readings'][d['used'] - 1]['says']}"
         return _alike(o["question"], d.get("question")) >= CLEAR or _shared(f"{o['question']} {o['letter']} {o['better']}", asked) >= 0.5
 
-    marked: set[str] = set()
-    if NO_LIST in faults(before):
+    return frozenset(_key(d) for d in before if _hazard(d) or _key(d) in marked or any(o["effect"] == "unsafe" and (_names(o, _key(d)) if o["decision"] else _of(o, d)) for o in points))
+
+
+def first_stays(before: list | None, after: list | None, points: list[dict[str, Any]]) -> bool:
+    """The first letter stays only where nobody can see what the second one changed: its list is unreadable, and the first one had an easier answer on a
+    matter of safety. A second letter that asks less on safety is used and said by name (`changes`: both answers, and the approval waits): dropping it
+    threw away every other correction with it. The dropped letters that were read against the clause (27 and 28 Dec 2026) were each the better one."""
+    if NO_LIST in faults(before) or NO_LIST not in faults(after):
         return False
-    if NO_LIST in faults(after):
-        return any(safety(d) and any(_ASKS[x["asks"]] < _ASKS[d["readings"][d["used"] - 1]["asks"]] for x in d["readings"]) for d in before)
-    marked = {_key(d) for d in after if _hazard(d)} - {""}
-
-    def new_and_less(d: dict[str, Any]) -> bool:  # a new answer that the second list itself calls easier
-        mine, theirs = d["readings"][d["used"] - 1], _now(d, after)
-        return bool(theirs) and _ASKS[theirs["asks"]] < _ASKS[mine["asks"]] and not same_words(mine["says"], theirs["says"])
-
-    return any(way == "less" and safety(d) for way, d, _now in _easings(before, after, points, frozenset())) or any(safety(d) and new_and_less(d) for d in before)
+    danger = on_safety(before, after, points)
+    return any((_hazard(d) or _key(d) in danger) and any(_ASKS[x["asks"]] < _ASKS[d["readings"][d["used"] - 1]["asks"]] for x in d["readings"]) for d in before)
 
 
 _FIGURE = re.compile(r"(?<![\w.])\d{1,20}(?:[.,]\d{1,20}){0,6}")

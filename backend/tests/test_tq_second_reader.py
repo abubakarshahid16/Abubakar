@@ -168,23 +168,22 @@ def test_s8_a_point_that_would_ask_less_never_goes_back_and_is_an_ordinary_note(
     assert len(run.seen) == 2 and "not changed for this" in notes_of(made)[0] and "Plan 11 is enough" in notes_of(made)[0] and not held(made)
 
 
-def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_not_used(library, on):
-    # the second list calls both readings "more", so its own choice looks like the strictest (first trial, 26 Dec 2026)
-    turned = choice(used=2, readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "more"}])
-    run = sessions(full(choice()), json.dumps([point()]), full(turned, evaluation="Plan 11 is accepted [S1]."))
+@pytest.mark.parametrize("effect", ["wrong", "unsafe"])
+def test_s9_a_second_letter_with_an_easier_reading_on_safety_is_used_and_said_first(library, on, effect):
+    # one such answer threw the whole second letter away, with every correction in it (two of fifteen letters, 28 Dec 2026)
+    turned = choice(used=2, asked="hazard", readings=[{"says": "Plan 53B for all pumps", "asks": "more"}, {"says": "Plan 11 for small pumps only", "asks": "less"}])
+    run = sessions(full(choice()), json.dumps([point(effect=effect)]), full(turned, evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
-    assert len(run.seen) == 3 and "Plan 53B is required" in made["result"]["answer"] and "Plan 11 is accepted" not in made["result"]["answer"]
-    assert "written again" not in notes_of(made)[0] and held(made)
+    assert len(run.seen) == 3 and "Plan 11 is accepted" in made["result"]["answer"] and held(made)
+    (line,) = [x for x in notes_of(made) if "answers this question otherwise" in x or R.NOW in x]
+    assert "Plan 53B for all pumps" in line and "Plan 11 for small pumps only" in line and R.SAFETY.strip() in line and R.LESS.strip() in line
 
 
-def test_s9_the_readings_are_compared_by_the_questions_id():
-    other = {"id": "D2", "question": "Which flush plan is needed?", "used": 1, "why": "x", "readings": [{"says": "Plan 11 for small pumps", "asks": "more"}]}
-    same = choice(question="In other words", readings=[{"says": "Plan 53B for all of the pumps", "asks": "more"}])
-    assert R.eased([choice()], [other, same]) is False  # another question's words say nothing about this one (second trial, 26 Dec 2026)
-    assert R.eased([choice(used=2)], [choice(used=1)]) is False
-    assert R.eased([choice()], [other]) is None and R.eased([choice()], [choice(id=None)]) is None
-    assert R.eased([choice()], [choice(readings=[{"says": "something quite different", "asks": "more"}])]) is None
-    assert R.eased(None, [choice()]) is None and R.eased([choice()], None) is None
+def test_s9_a_point_that_a_reader_calls_unsafe_makes_the_changed_answer_a_matter_of_safety():
+    danger = R.on_safety([choice()], [choice(used=2)], _read(point(effect="unsafe"))[0])
+    (line,) = R.changes([choice()], [choice(used=2)], {}, danger).values()
+    assert R.SAFETY in line and R.LESS in line and R.weighs(line)
+    assert not R.on_safety([choice()], [choice(used=2)], []) and not R.on_safety(None, None, [])
 
 
 def test_s9_a_second_letter_that_cannot_be_compared_is_used_and_says_so(library, on):
@@ -409,9 +408,8 @@ def test_s18_without_the_later_papers_words_or_when_unsafe_it_does_not_go_back(l
 def test_s18_only_the_decision_named_may_ask_less_and_nothing_else_speaks_against_it(library, on, more):
     run = sessions(full(choice()), json.dumps([point(**{**GONE, **m}) for m in more]), full(choice(used=2), evaluation="Plan 11 is accepted [S1]."))
     made = draft(*library, run)
-    unused = "Plan 11 is accepted" not in made["result"]["answer"]
-    assert len(run.seen) == 3 and held(made) and (unused or any("answers this question otherwise" in x or R.NOW in x for x in notes_of(made)))
-    assert unused or not any(m.get("effect") == "unsafe" for m in more)
+    assert len(run.seen) == 3 and held(made) and "Plan 11 is accepted" in made["result"]["answer"]
+    assert any("answers this question otherwise" in x or R.NOW in x for x in notes_of(made))
 
 
 PAINT = choice(id="D2", question="Which paint?", asked="no", readings=[{"says": "Two coats", "asks": "same"}])
@@ -760,24 +758,20 @@ def _roof(says, asks="more"):
     return [{**ROOF, "used": 3, "readings": [*ROOF["readings"], {"says": says, "asks": asks}]}]
 
 
-def test_s28_an_answer_that_asks_the_same_and_more_is_not_taken_for_less():
+def test_s28_an_answer_nearer_to_an_easier_one_is_used_and_held_by_name():
     hazard = _read(point(decision="D2"))[0]
-    assert not R.first_stays([ROOF], _roof("300 mm above the invented membrane and also above the finished roof, whichever is higher"), hazard)
-    told = R.changes([ROOF], _roof("300 mm above the finished roof and the invented membrane of the roof"), {})
-    assert any(R.NEARER in x and R.weighs(x) for x in told.values())  # used, and held by name
-    assert not R.first_stays([{**ROOF, "readings": [{"says": "under code 77 measured not less than 300 mm from above the highest invented membrane", "asks": "more"}, ROOF["readings"][1]]}],
-                             _roof("300 mm above the finished roof and above the membrane, where both stand"), hazard)
-    for says in ("300 mm above the invented membrane or above the finished roof", "200 mm above the finished roof and the invented membrane", "300 mm above the finished roof",
-                 "300 mm above the invented membrane is not needed above the finished roof"):  # fmt: skip
-        assert R.first_stays([ROOF], _roof(says), hazard), says
-    assert R.first_stays([ROOF], _roof("300 mm above the invented membrane and above the finished roof", "less"), hazard)
+    for says in ("300 mm above the finished roof and the invented membrane of the roof", "300 mm above the invented membrane or above the finished roof", "200 mm above the finished roof and the invented membrane",
+                 "300 mm above the finished roof", "300 mm above the invented membrane is not needed above the finished roof"):  # fmt: skip
+        assert not R.first_stays([ROOF], _roof(says), hazard)
+        assert all(R.weighs(x) and says in x for x in R.changes([ROOF], _roof(says), {}, R.on_safety([ROOF], _roof(says), hazard)).values()), says
 
 
 def test_s28_a_hazard_that_names_no_decision_reaches_only_the_decision_it_speaks_of():
     easier = [{**ROOF, "used": 2}]
-    other, same = _read(point(decision="", question="Is a gas test needed?", letter="is silent", better="A gas test comes before entry"))[0], _read(point(decision="", question="From where is the upstand measured?"))[0]
-    assert not R.first_stays([ROOF], easier, other) and R.first_stays([ROOF], easier, same)
+    other, same = _read(point(decision="", question="Is a gas test needed?", letter="is silent", better="A gas test comes before entry", effect="unsafe"))[0], _read(point(decision="", question="From where is the upstand measured?", effect="unsafe"))[0]
+    assert not R.on_safety([ROOF], easier, other) and R.on_safety([ROOF], easier, same)
     assert any(R.LESS in x for x in R.changes([ROOF], easier, {}).values())  # it is said, and holds
+    assert R.first_stays([ROOF], None, same) and not R.first_stays([ROOF], None, other)  # no list to compare with
 
 
 def _read(*points, good=True):
